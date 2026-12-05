@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, model_validator
 from openclass_core.models import BoardDocument
 from openclass_core.services.board_segment_index import build_board_segment_index
 from openclass_core.services.rich_document import build_document, document_to_markdown
+from .rich_patches import UnmappedRichRange, splice_document
 BoardMutationAction = Literal['edit', 'write', 'delete']
 BoardContentExtent = Literal['sentence', 'paragraph', 'section', 'article', 'whole_board']
 BoardMutationDestination = Literal['current_lesson', 'new_lesson', 'unresolved']
@@ -110,6 +111,7 @@ class BoardMutationExecutionResult(BaseModel):
     status: MutationExecutionStatus
     document: BoardDocument
     audit: BoardMutationAudit
+    authored_blocks: list[int] = Field(default_factory=list, exclude=True)
 
 @dataclass(frozen=True)
 class _Patch:
@@ -141,9 +143,13 @@ def execute_board_mutation_plan(plan: BoardMutationPlan, document: BoardDocument
         citation_error = validate_board_citation_pairs(next_markdown)
         if citation_error:
             return _rejected(plan, original, current_commit_id=current_commit_id, current_document_hash=current_document_hash, reason=citation_error)
-        next_document = build_document(title=original.title, normalize_citations=False, content_text=next_markdown, document_id=original.id, page_settings=original.page_settings.model_copy(deep=True))
-        from openclass_core.services.existing_board.preserved_visual_nodes import restore_untouched_visual_nodes
-        next_document = restore_untouched_visual_nodes(original, next_document, patches)
+        def parse_fragment(fragment):
+            return build_document(title=original.title, document_id=original.id, page_settings=original.page_settings,
+                                  content_text=fragment, normalize_citations=False).content_json["content"]
+        next_document, authored = splice_document(original, markdown, next_markdown, patches, parse_fragment)
+    except UnmappedRichRange:
+        return _rejected(plan, original, current_commit_id=current_commit_id,
+                         current_document_hash=current_document_hash, reason="unmapped_rich_range")
     except Exception:
         return _rejected(plan, original, current_commit_id=current_commit_id, current_document_hash=current_document_hash, reason='document_rebuild_failed')
     if document_to_markdown(next_document) != next_markdown:
@@ -152,7 +158,7 @@ def execute_board_mutation_plan(plan: BoardMutationPlan, document: BoardDocument
         return _rejected(plan, original, current_commit_id=current_commit_id, current_document_hash=current_document_hash, reason='diff_outside_authorized_scope')
     next_hash = board_document_hash(next_document)
     audit = BoardMutationAudit(plan_id=plan.plan_id, status='applied', reason='applied', base_commit_id=plan.base_commit_id, current_commit_id=current_commit_id, document_hash_before=current_document_hash, document_hash_after=next_hash, extent=plan.extent, destination=plan.destination, confirmation_status=plan.confirmation_status, applied_operation_ids=[operation.operation_id for operation in plan.operations], authorized_scopes=[MutationScopeAudit(operation_id=patch.operation_id, action=patch.action, start=patch.start, end=patch.end, replacement_hash=mutation_text_hash(patch.replacement)) for patch in sorted(patches, key=lambda item: item.operation_index)], document_changed=True)
-    return BoardMutationExecutionResult(status='applied', document=next_document, audit=audit)
+    return BoardMutationExecutionResult(status='applied', document=next_document, audit=audit, authored_blocks=authored)
 
 def _canonical_patch(patch: _Patch, document: BoardDocument) -> _Patch:
     content = patch.replacement

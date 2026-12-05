@@ -490,7 +490,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
     def _transaction_exists(self, archive: RidocArchiveV3, transaction_id: str) -> bool:
         return any((node.transaction_id == transaction_id for node in archive.nodes.values())) or any((record.get('transaction_id') == transaction_id for graph in archive.package.lessons.values() for record in graph.merge_records))
 
-    def commit_turn(self, *, owner_user_id: str, package_id: str, lesson_id: str, expected_revision: str, transaction_id: str, user_message: str, assistant_message: str, assistant_source: str='', document: BoardDocument | None=None, new_lesson: Lesson | None=None, document_source: str='ai', document_label: str='Document update', evidence_ids: list[str] | None=None, resource_refs: list[str] | None=None, evidence_payloads: dict[str, dict] | None=None, asset_payloads: dict[str, bytes] | None=None, decision_metadata: dict[str, Any] | None=None, package_metadata: dict[str, Any] | None=None, lesson_metadata: dict[str, Any] | None=None, branch_action_kind: Literal['regenerate', 'fork'] | None=None, branch_source_node_id: str='') -> RidocWorkspaceRecord:
+    def commit_turn(self, *, owner_user_id: str, package_id: str, lesson_id: str, expected_revision: str, transaction_id: str, user_message: str, assistant_message: str, assistant_source: str='', document: BoardDocument | None=None, new_lesson: Lesson | None=None, document_source: str='ai', refresh_bound_data: bool=False, document_label: str='Document update', evidence_ids: list[str] | None=None, resource_refs: list[str] | None=None, evidence_payloads: dict[str, dict] | None=None, asset_payloads: dict[str, bytes] | None=None, decision_metadata: dict[str, Any] | None=None, package_metadata: dict[str, Any] | None=None, lesson_metadata: dict[str, Any] | None=None, branch_action_kind: Literal['regenerate', 'fork'] | None=None, branch_source_node_id: str='') -> RidocWorkspaceRecord:
         transaction = transaction_id.strip()
         user = user_message.strip()
         assistant = assistant_message.strip()
@@ -568,6 +568,13 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             input_state = _write_input_state(archive, lesson_id, input_sequence, parent_id)
             current_document = input_state['document']
             result_document = document.model_copy(update={'title': current_document.title}) if document is not None else None
+            projected_refs = set()
+            if refresh_bound_data and result_document is not None and new_lesson is None:
+                from .interactive_visuals.table_binding import archive_table_edit, visual_resource_refs
+                result_document, generated = archive_table_edit(current_document, result_document, owner_user_id,
+                                                                archive, strict=True)
+                archive.assets.update(generated)
+                projected_refs = visual_resource_refs(archive, current_document, result_document)
             current_ref = store_document(archive.documents, current_document)
             identity = hashlib.sha256(transaction.encode('utf-8')).hexdigest()[:24]
             message_id = f'm_{identity}'
@@ -580,7 +587,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             if result_document is not None and document_changed(current_document, result_document):
                 after_ref = store_document(archive.documents, result_document)
                 document_id = f'c_{identity}'
-                change = RidocDocumentNode(id=document_id, lesson_id=lesson_id, branch_name=branch_name, parent_ids=[message_id], created_at=message.created_at, transaction_id=transaction, label=document_label, source=document_source, before_document_ref=current_ref, after_document_ref=after_ref, action_id=f'action_{identity}', evidence_ids=list(evidence_ids or []), resource_refs=list(resource_refs or []), branch_origin_kind=branch_action_kind, branch_origin_node_id=source_node.id if source_node is not None else '', learning_context_node_ids=[] if input_state['legacy'] else input_sequence, document_action={} if input_state['legacy'] else build_document_action(current_document, result_document, versions=input_state['versions'], document_version=input_state['document_version'], structure_version=input_state['structure_version'], allow_local=document_source == 'manual'))
+                change = RidocDocumentNode(id=document_id, lesson_id=lesson_id, branch_name=branch_name, parent_ids=[message_id], created_at=message.created_at, transaction_id=transaction, label=document_label, source=document_source, before_document_ref=current_ref, after_document_ref=after_ref, action_id=f'action_{identity}', evidence_ids=list(evidence_ids or []), resource_refs=sorted(set(resource_refs or []) | projected_refs), branch_origin_kind=branch_action_kind, branch_origin_node_id=source_node.id if source_node is not None else '', learning_context_node_ids=[] if input_state['legacy'] else input_sequence, document_action={} if input_state['legacy'] else build_document_action(current_document, result_document, versions=input_state['versions'], document_version=input_state['document_version'], structure_version=input_state['structure_version'], allow_local=document_source == 'manual'))
                 archive.nodes[f'{lesson_id}/{document_id}'] = change
                 if is_v34(archive):
                     capture_node(archive, change, input_state)
@@ -840,6 +847,14 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
         return commit_sequence_mutation(self, owner_user_id, package_id, expected_revision, transaction, merge)
 
     def commit_document(self, *, owner_user_id: str, package_id: str, lesson_id: str, expected_revision: str, transaction_id: str, document: BoardDocument, source: str='manual', label: str='Document update', scope_block_ids: list[str] | None=None, branch_action_kind: Literal['regenerate', 'fork'] | None=None, branch_source_node_id: str='') -> RidocWorkspaceRecord:
+        from .interactive_visuals.table_binding import archive_table_edit, visual_resource_refs
+
+        def candidate(base, archive, original_input=None):
+            proposed = document.model_copy(update={"title": base.title})
+            if source == "manual" and not scope_block_ids:
+                return archive_table_edit(base, proposed, owner_user_id, archive, original_input=original_input)
+            return proposed, {}
+
         transaction = transaction_id.strip()
         if not transaction:
             raise RidocV3Error('RIDOC C transactions require an identity')
@@ -859,7 +874,8 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             if branch.head_node_id != existing_change.id:
                 raise RidocV3ConflictError('RIDOC manual edit session is no longer at the branch head')
             current_document = BoardDocument.model_validate(current.documents[existing_change.after_document_ref])
-            result_document = document.model_copy(update={'title': current_document.title})
+            original_input = BoardDocument.model_validate(current.documents[existing_change.before_document_ref])
+            result_document, resources = candidate(current_document, current, original_input)
             if not document_changed(current_document, result_document):
                 if source == 'manual' and document.title.strip() and (document.title.strip() != graph.title) and (branch_action_kind is None or document.title.strip() != current_document.title):
                     return self.mutate(owner_user_id, package_id, expected_revision, lambda archive: _set_lesson_title(archive, lesson_id, document.title))
@@ -886,6 +902,9 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                     raise RidocV3ConflictError('The document change is no longer at the end of the learning sequence')
                 state = _write_input_state(archive, lesson_id, sequence[:-1], node.parent_ids[0])
                 node.document_action = {} if state['legacy'] else build_document_action(state['document'], result_document, versions=state['versions'], document_version=state['document_version'], structure_version=state['structure_version'], allow_local=node.source == 'manual')
+                previous_roots = visual_resource_refs(archive, current_document)
+                archive.assets.update(resources)
+                node.resource_refs = sorted((set(node.resource_refs) - previous_roots) | visual_resource_refs(archive, original_input, result_document))
                 node.after_document_ref = store_document(archive.documents, result_document)
                 if is_v34(archive):
                     capture_node(archive, node, state)
@@ -922,7 +941,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                 diverging = True
             input_state = _write_input_state(archive, lesson_id, input_sequence, parent_id)
             current_document = input_state['document']
-            result_document = document.model_copy(update={'title': current_document.title})
+            result_document, resources = candidate(current_document, archive)
             content_changed = document_changed(current_document, result_document)
             rename_requested = source == 'manual' and bool(document.title.strip()) and (document.title.strip() != graph.title) and (branch_action_kind is None or document.title.strip() != current_document.title)
             if branch_action_kind is not None and rename_requested and (not content_changed):
@@ -936,11 +955,12 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                 branch.learning_order_merged = inherited_merged
             elif diverging:
                 branch_name, branch = create_document_divergence_branch(graph, transaction)
+            archive.assets.update(resources)
             before_ref = store_document(archive.documents, current_document)
             after_ref = store_document(archive.documents, result_document)
             identity = hashlib.sha256(transaction.encode('utf-8')).hexdigest()[:24]
             node_id = f'c_{identity}'
-            node = RidocDocumentNode(id=node_id, lesson_id=lesson_id, branch_name=branch_name, parent_ids=[parent_id], created_at=now_iso(), transaction_id=transaction, label=label, source=source, before_document_ref=before_ref, after_document_ref=after_ref, action_id=f'action_{identity}', scope_block_ids=list(scope_block_ids or []), branch_origin_kind=branch_action_kind, branch_origin_node_id=source_node.id if source_node is not None else '', learning_context_node_ids=[] if input_state['legacy'] else input_sequence, document_action={} if input_state['legacy'] else build_document_action(current_document, result_document, versions=input_state['versions'], document_version=input_state['document_version'], structure_version=input_state['structure_version'], allow_local=source == 'manual'))
+            node = RidocDocumentNode(id=node_id, lesson_id=lesson_id, branch_name=branch_name, parent_ids=[parent_id], created_at=now_iso(), transaction_id=transaction, label=label, source=source, before_document_ref=before_ref, after_document_ref=after_ref, resource_refs=sorted(visual_resource_refs(archive, current_document, result_document)), action_id=f'action_{identity}', scope_block_ids=list(scope_block_ids or []), branch_origin_kind=branch_action_kind, branch_origin_node_id=source_node.id if source_node is not None else '', learning_context_node_ids=[] if input_state['legacy'] else input_sequence, document_action={} if input_state['legacy'] else build_document_action(current_document, result_document, versions=input_state['versions'], document_version=input_state['document_version'], structure_version=input_state['structure_version'], allow_local=source == 'manual'))
             archive.nodes[f'{lesson_id}/{node_id}'] = node
             if is_v34(archive):
                 capture_node(archive, node, input_state)

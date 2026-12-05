@@ -32,6 +32,7 @@ class MutationBindingExecutionResult(BaseModel):
     document: BoardDocument
     document_changed: bool = False
     atomic_operation_count: int = 0
+    authored_blocks: list[int] = Field(default_factory=list, exclude=True)
     bound_plan: BoardMutationPlan | None = None
     execution_audit: BoardMutationAudit | None = None
 
@@ -328,7 +329,7 @@ def _binding_identity(operation: MutationPlannerOperationDraft) -> tuple[str, ..
     return (operation.operation_id, binding.lesson_id, binding.document_id, binding.segment_id, binding.text_hash, binding.position)
 
 def _from_execution(plan: BoardMutationPlan, execution: BoardMutationExecutionResult) -> MutationBindingExecutionResult:
-    return MutationBindingExecutionResult(status=execution.status, reason=execution.audit.reason, document=execution.document.model_copy(deep=True), document_changed=execution.audit.document_changed, atomic_operation_count=len(plan.operations) if execution.status == 'applied' else 0, bound_plan=plan.model_copy(deep=True), execution_audit=execution.audit.model_copy(deep=True))
+    return MutationBindingExecutionResult(status=execution.status, reason=execution.audit.reason, document=execution.document.model_copy(deep=True), document_changed=execution.audit.document_changed, atomic_operation_count=len(plan.operations) if execution.status == 'applied' else 0, authored_blocks=execution.authored_blocks, bound_plan=plan.model_copy(deep=True), execution_audit=execution.audit.model_copy(deep=True))
 
 def _rejected(document: BoardDocument, *, reason: str) -> MutationBindingExecutionResult:
     return MutationBindingExecutionResult(status='rejected', reason=reason, document=document.model_copy(deep=True), document_changed=False)

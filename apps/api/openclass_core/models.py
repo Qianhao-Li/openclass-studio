@@ -328,6 +328,7 @@ class LearningRequirementSheet(BaseModel):
     source_grounding: LearningSourceGrounding = Field(default_factory=LearningSourceGrounding)
 
 class BoardTaskRequirementSheet(BaseModel):
+    refresh_bound_data: bool = Field(default=False, exclude_if=lambda flag: not flag)
     teach_after_mutation: bool = False
     task_id: str = Field(default_factory=lambda: new_id('boardtask'))
     board_workflow: BoardWorkflow = 'act_on_existing_board'

@@ -12,6 +12,8 @@ from openclass_core.services.docx_quality_check import assert_docx_export_qualit
 from openclass_core.services.docx_styles import apply_textbook_docx_styles
 
 def export_docx(document: BoardDocument, path: Path, *, owner_user_id: str='', asset_resolver: Callable[[str], tuple[str, bytes] | None] | None=None) -> Path:
+    from .existing_board.data_dependencies import export_data_notes
+    document = export_data_notes(document)
     target = DocxDocument()
     apply_textbook_docx_styles(target)
     rd._apply_page_settings(target, document.page_settings)

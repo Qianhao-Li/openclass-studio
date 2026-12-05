@@ -163,6 +163,8 @@ def _meaningful_tiptap_node(value: object) -> bool:
     return isinstance(content, list) and bool(content)
 
 def export_html(document: BoardDocument, path: Path, *, owner_user_id: str='', asset_resolver: Callable[[str], tuple[str, bytes] | None] | None=None, archive: RidocArchiveV3 | None=None) -> Path:
+    from .existing_board.data_dependencies import export_data_notes
+    document = export_data_notes(document)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(standalone_html(document, owner_user_id=owner_user_id, asset_resolver=asset_resolver, archive=archive), encoding='utf-8')
     return path

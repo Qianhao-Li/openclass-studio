@@ -326,3 +326,26 @@ test("selected equations open interactive plots with the local renderer", async 
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("the hosted measurement course recalculates offline and preserves the formatted note", async ({ page, context }) => {
+  await context.route("**/*", route => {
+    const host = new URL(route.request().url()).hostname;
+    return ["127.0.0.1", "localhost"].includes(host) ? route.continue() : route.abort();
+  });
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await page.getByLabel("Import RIDOC file").setInputFiles(path.resolve(__dirname, "../../../apps/api/tests/fixtures/bound-measurements.ridoc"));
+  const editor = page.locator(".ProseMirror").first();
+  const figure = editor.locator('[data-type="interactive-visual-block"]');
+  const visible = figure.frameLocator("iframe").frameLocator("iframe");
+  await expect(visible.getByText("April 46 m/s", { exact: true })).toBeVisible();
+  const saved = page.waitForResponse(r => /\/document\/save(?:\?|$)/.test(r.url()) && r.request().method() === "POST");
+  await editor.getByRole("cell", {name:"46", exact:true}).locator("p").fill("49");
+  expect((await saved).ok()).toBeTruthy();
+  await expect(visible.getByText("April 49 m/s", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(visible.getByText("April 49 m/s", { exact: true })).toBeVisible();
+  const note = editor.getByText("Calibrated observation.", {exact:true});
+  await expect(note).toHaveCSS("font-size", "24px");
+  await expect(note.locator("xpath=ancestor::p[1]")).toHaveCSS("text-align", "right");
+});

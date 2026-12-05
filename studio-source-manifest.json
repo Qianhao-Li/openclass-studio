@@ -15,7 +15,7 @@
     },
     {
       "path": "apps/api/openclass_core/models.py",
-      "sha256": "efe67772a22d44e3d424380e77dc00a9fab16fef20d3e3fccc3a9927959994d2",
+      "sha256": "aa2f0a09d64212e25878524024b059d5b33c1dd49c7ed51dc5e5cfd42743139a",
       "source": "apps/api/app/models.py",
       "facade": true
     },
@@ -369,7 +369,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/chat_service.py",
-      "sha256": "fbbc482c2bc4f7c75e2512a0a7f94c6b2aff6193215dde9590f0545389512775",
+      "sha256": "5b51485942492f719a433fc839d77be65cbb0b9757e6cbd3c1c52090cf2b4e81",
       "source": "apps/api/app/services/chat_service.py",
       "facade": true
     },
@@ -477,7 +477,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/docx_exporter.py",
-      "sha256": "2594309a40250078d1817efa0ac4bce86dcc2c7cb65476c2ab587fd02c267fa8",
+      "sha256": "deb42f20f53b5223a28f49a809b4148238454cdb21682e1373bf8a91d87c1f11",
       "source": "apps/api/app/services/docx_exporter.py",
       "facade": true
     },
@@ -497,6 +497,12 @@
       "path": "apps/api/openclass_core/services/existing_board/__init__.py",
       "sha256": "fe5f82a4541feefac956bb8a2c2a3d3dd411dc6c3a7c5b021b0eb24c27e6725e",
       "source": "apps/api/app/services/existing_board/__init__.py",
+      "facade": true
+    },
+    {
+      "path": "apps/api/openclass_core/services/existing_board/data_dependencies.py",
+      "sha256": "78b92f1c1c5bca8c6d9871845e6fc6fb4e7d699fbcdad2367266ab3cb8f9ecf2",
+      "source": "apps/api/app/services/existing_board/data_dependencies.py",
       "facade": true
     },
     {
@@ -543,13 +549,13 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/mutation_binding.py",
-      "sha256": "91d6d0d6e17c41b0c03a640ef8578b8ddc6306aeb99a08bf31809a847a4f4c71",
+      "sha256": "48ec88a25403649651fbc87d9c3972bdaa963c07deaff8075248ee00f7c52013",
       "source": "apps/api/app/services/existing_board/mutation_binding.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/mutation_plan.py",
-      "sha256": "65b28c53fde577fc0c414f9095d2b3283736c78d1732efcd74d03cb55a5dbdcf",
+      "sha256": "099d787c227dd200fc5d3a038e06fa207f111c7f098cf31fcd88ac0f9aff2fcf",
       "source": "apps/api/app/services/existing_board/mutation_plan.py",
       "facade": true
     },
@@ -566,14 +572,14 @@
       "facade": true
     },
     {
-      "path": "apps/api/openclass_core/services/existing_board/preserved_visual_nodes.py",
-      "sha256": "7728258600f54ef761c92fbfd58b11b290174f782cba1a47f9c46064b28a9169",
-      "source": "apps/api/app/services/existing_board/preserved_visual_nodes.py",
+      "path": "apps/api/openclass_core/services/existing_board/rich_patches.py",
+      "sha256": "db489ed03bb46d72526c7b80e2cb41679a1e3a79a4a47a5d9578eb35c50d129f",
+      "source": "apps/api/app/services/existing_board/rich_patches.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/task_manager.py",
-      "sha256": "ae566082f61c0f12d8669bb3717992c5e6bb311204ff99490080fd804f2886c3",
+      "sha256": "78cd5b2161c80e60cb54a64ebedeaf62c13f4e21d11c1bff6ac6b22860c44b82",
       "source": "apps/api/app/services/existing_board/task_manager.py",
       "facade": true
     },
@@ -585,8 +591,14 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/workflow.py",
-      "sha256": "d7595bb97163b027c59cac0bbf9e82d234c64e5efec55f726eb0335aa3287134",
+      "sha256": "e8c3966ab753482b70609ff06f76308bb4c0d48da08721db4d0030f539c8d6aa",
       "source": "apps/api/app/services/existing_board/workflow.py",
+      "facade": true
+    },
+    {
+      "path": "apps/api/openclass_core/services/existing_board/write_scope.py",
+      "sha256": "56244b2dcd1a08b9c531e78148fa0e2fb874bc1d3c41f75cf5bf9edc3a2ec788",
+      "source": "apps/api/app/services/existing_board/write_scope.py",
       "facade": true
     },
     {
@@ -951,7 +963,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/html_document_export.py",
-      "sha256": "f8481fb77abf94ec2a93a65c224d3ea762aae752e1fc3bc9c2bd8809aad00c51",
+      "sha256": "5ed2f0c0dd6d36598cbd943de7952d4039a51e260ef0ddf11add7aa7936943bd",
       "source": "apps/api/app/services/html_document_export.py",
       "facade": true
     },
@@ -959,6 +971,18 @@
       "path": "apps/api/openclass_core/services/image_ocr.py",
       "sha256": "9df82198d6c29d1cf1db705a69cd61db8f801bb85858b48c0686f69d23427146",
       "source": "apps/api/app/services/image_ocr.py",
+      "facade": true
+    },
+    {
+      "path": "apps/api/openclass_core/services/interactive_visuals/table_binding.py",
+      "sha256": "7190deef1fedbdeadaeb1fd95bdc5c4ae47ad923f83fe4a4adca0da1f8af05ec",
+      "source": "apps/api/app/services/interactive_visuals/table_binding.py",
+      "facade": true
+    },
+    {
+      "path": "apps/api/openclass_core/services/interactive_visuals/table_cells.py",
+      "sha256": "f8988a9f636a91bb52aa202ebaf8503c549da09d1f301472cadfc0aff3649313",
+      "source": "apps/api/app/services/interactive_visuals/table_readings.py",
       "facade": true
     },
     {
@@ -1268,16 +1292,40 @@
       "facade": true
     },
     {
+      "path": "apps/api/openclass_core/services/pi_catalog_refinement_extension.ts",
+      "sha256": "72b8640ac20b7b90b4320d8e14a1126ce8b392747884898c0c9ec792b2c6a573",
+      "source": "apps/api/app/services/pi_catalog_refinement_extension.ts",
+      "facade": false
+    },
+    {
       "path": "apps/api/openclass_core/services/pi_provider_catalog.py",
       "sha256": "7b476356aaad55f90d0575a4537353e7a846f508d6a1547d5cbf4bd6ac3ede36",
       "source": "apps/api/app/services/pi_provider_catalog.py",
       "facade": true
     },
     {
+      "path": "apps/api/openclass_core/services/pi_runtime_settings_extension.ts",
+      "sha256": "a3e85f8c543dc15e9916d8685c12f513b6d372d936dde7c671d9d980e4c6f056",
+      "source": "apps/api/app/services/pi_runtime_settings_extension.ts",
+      "facade": false
+    },
+    {
+      "path": "apps/api/openclass_core/services/pi_source_agent_extension.ts",
+      "sha256": "490d265c55f46d900634aef5a34633c91baa1595f72c44471eabc67a2aa90104",
+      "source": "apps/api/app/services/pi_source_agent_extension.ts",
+      "facade": false
+    },
+    {
       "path": "apps/api/openclass_core/services/pi_source_runtime.py",
       "sha256": "0735358d4288306535e3e0faa8e277603c4125e08e76b29cd0e774cb493de1e7",
       "source": "apps/api/app/services/pi_source_runtime.py",
       "facade": true
+    },
+    {
+      "path": "apps/api/openclass_core/services/pi_teaching_agent_extension.ts",
+      "sha256": "55ee4279ffb928e844c5559b2fde4c2fd291eb7d16dc1892192dc8d1043631e2",
+      "source": "apps/api/app/services/pi_teaching_agent_extension.ts",
+      "facade": false
     },
     {
       "path": "apps/api/openclass_core/services/published_courses.py",
@@ -1353,7 +1401,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/rich_document/core.py",
-      "sha256": "c5568e30978ac4c91a1580180746a0bba99c1589352ad4d294b1b48394b79536",
+      "sha256": "d831b129b1a2f6cf270d4796355a4add917583b68020e63c3fb0db368fa9416a",
       "source": "apps/api/app/services/rich_document/core.py",
       "facade": true
     },
@@ -1569,7 +1617,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/ridoc_turns.py",
-      "sha256": "905e0e9bd5381f2c9e91f6b902270ee8b9be1661946c2943128e3a9d2940af74",
+      "sha256": "85d68e81a2b3569950afd8fe2693d710240d7bcbc0a06aa999801095a8f73f62",
       "source": "apps/api/app/services/ridoc_turns.py",
       "facade": true
     },
@@ -1629,7 +1677,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/ridoc_workspace_store.py",
-      "sha256": "6ccf7c2f1acb23950fa6ae9493d4b4662f2145ef29fa18850f551050a7c0f063",
+      "sha256": "3151d9ae68553ca5fd728b73502d6c1a4e7dca047ce369199c3bbbece8f1f0b1",
       "source": "apps/api/app/services/ridoc_workspace_store.py",
       "facade": true
     },
@@ -2504,8 +2552,98 @@
       "facade": true
     },
     {
+      "path": "integrations/anythingllm/catalog-owned.test.cjs",
+      "sha256": "e720c676d080d14bf38ebf801f949b5a77a83672774219b8fc4dc3ec91e55d1f",
+      "source": "integrations/anythingllm/catalog-owned.test.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/catalog.cjs",
+      "sha256": "19730bf120ad95aac71ce0a1cb3b82a896a3b3317cbcd8e8c4dff84059fcfbc6",
+      "source": "integrations/anythingllm/catalog.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/collector.cjs",
+      "sha256": "f652c1c219fb1f03fee72c0d91d42c14c57e89ee6e2f13c991f784993f87affc",
+      "source": "integrations/anythingllm/collector.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/contracts.cjs",
+      "sha256": "eda351365f0cc27d34f4ef968725d5c6cee71b9f3b299a1ee49afbd3e33cbd83",
+      "source": "integrations/anythingllm/contracts.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/contracts.test.cjs",
+      "sha256": "a30a11d552f2c2f9c74ae2c75b476326d33432067c86652b18b1e8e4c036bd89",
+      "source": "integrations/anythingllm/contracts.test.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/index.cjs",
+      "sha256": "e3f74dc9e22b692b7bad2bd17b326a3ff689cd123e771d8a20b69886e89f58a1",
+      "source": "integrations/anythingllm/index.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/index.test.cjs",
+      "sha256": "892c4f3d44888ab7a3d1d3bfa48e17fb58b31f911afc8c0a99cbc5f9b69efc14",
+      "source": "integrations/anythingllm/index.test.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/io.cjs",
+      "sha256": "8743bd3559c7dba7b9a6478475a93cd6de5da871c35e1931988656f800664705",
+      "source": "integrations/anythingllm/io.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/package-lock.json",
+      "sha256": "3f46b5dd3fa8258d95ecea304c949dae9621ff5c877b8a80908170874b09a150",
+      "source": "integrations/anythingllm/package-lock.json",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/package.json",
+      "sha256": "3aad0316cdcd4caf2e1db00ed99ea9f1e4d0aefac9511055678aaddb66db6166",
+      "source": "integrations/anythingllm/package.json",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/pi-refinement-transfer.test.cjs",
+      "sha256": "55e702d0db470c26db95945f16c078a74f08f531c2f73bc52d5b11244b40ea37",
+      "source": "integrations/anythingllm/pi-refinement-transfer.test.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/server.cjs",
+      "sha256": "da2af2bf06a2781f5499ba8438e5696b5a73d864e9a02054374f8c45f0328b43",
+      "source": "integrations/anythingllm/server.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/store.cjs",
+      "sha256": "ced4fa3743e44bb2a33c8dc5751f9705964adc8534dafeda83df3ed403ac9ef3",
+      "source": "integrations/anythingllm/store.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/token-chunks.cjs",
+      "sha256": "bb662683b4110b8163fc00c3b39ab061f616844a530c33fa45b096c995477de9",
+      "source": "integrations/anythingllm/token-chunks.cjs",
+      "facade": false
+    },
+    {
+      "path": "integrations/anythingllm/token-chunks.test.cjs",
+      "sha256": "13aa40267016f4e24fbc1f59b9602bac64b4f75ab38b8cbf1a1794f4036ae9ac",
+      "source": "integrations/anythingllm/token-chunks.test.cjs",
+      "facade": false
+    },
+    {
       "path": "packages/studio-ui/src/app/globals.css",
-      "sha256": "02a9b20080450aee6a35fe40dde495515fe88c5dff47397c9e9031e2510a9801",
+      "sha256": "389814be49435e300015402300dedf065ffff7f51037263571a6ef0ea7e9735d",
       "source": "apps/web/src/app/globals.css",
       "facade": true
     },
@@ -2540,6 +2678,12 @@
       "facade": true
     },
     {
+      "path": "packages/studio-ui/src/components/course-studio.tsx",
+      "sha256": "bb26d48e69fbce71d0c52f36049f2ee4e3511e63f0bbdaf5ab1d7713ad601e20",
+      "source": "apps/web/src/components/course-studio.tsx",
+      "facade": true
+    },
+    {
       "path": "packages/studio-ui/src/components/course-studio/anythingllm-directory-summary.tsx",
       "sha256": "0a3df5c77fe79faed7ff4cd4e38bc8f6854e3e9838f444a6e497c8feb8623436",
       "source": "apps/web/src/components/course-studio/anythingllm-directory-summary.tsx",
@@ -2549,6 +2693,12 @@
       "path": "packages/studio-ui/src/components/course-studio/authenticated-image.ts",
       "sha256": "4eee47c62eed59194174dbf982e098da5719821ca38c0fcb48173ed37194e7ae",
       "source": "apps/web/src/components/course-studio/authenticated-image.ts",
+      "facade": true
+    },
+    {
+      "path": "packages/studio-ui/src/components/course-studio/board-block-identity.ts",
+      "sha256": "e969cb5a776dfd136ace0a1c32a8cd3ffa87605a4c4d85ac48b228b9cb292fb7",
+      "source": "apps/web/src/components/course-studio/board-block-identity.ts",
       "facade": true
     },
     {
@@ -2804,6 +2954,12 @@
       "facade": true
     },
     {
+      "path": "packages/studio-ui/src/components/course-studio/interactive-visual-block.ts",
+      "sha256": "368c6b84a437dc961050c533d6c4b05d1531b16d01abd306f8550c5f1fd442c1",
+      "source": "apps/web/src/components/course-studio/interactive-visual-block.ts",
+      "facade": true
+    },
+    {
       "path": "packages/studio-ui/src/components/course-studio/lesson-merge-order-editor.tsx",
       "sha256": "b663f35960afa1b8153e9d82ac9c3d7c6a104708b02f607f43d9a37b7fd30f90",
       "source": "apps/web/src/components/course-studio/lesson-merge-order-editor.tsx",
@@ -3033,7 +3189,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/word-board-editor.tsx",
-      "sha256": "ce55bfc736a3e9bac13cdcad0aa82e79b6a4a571454834188243b93dada7dbc3",
+      "sha256": "0f277b40242f5b614c8312a96e8ea93bf97a4cf32af811b20ae5d2bb5d72d980",
       "source": "apps/web/src/components/course-studio/word-board-editor.tsx",
       "facade": true
     },
@@ -3047,12 +3203,6 @@
       "path": "packages/studio-ui/src/components/course-studio/word-editor-toolbar.tsx",
       "sha256": "9b223eb44dc90b0bf5535dc8b0f558f8df2f1fe2d6c7608539d41586417922e8",
       "source": "apps/web/src/components/course-studio/word-editor-toolbar.tsx",
-      "facade": true
-    },
-    {
-      "path": "packages/studio-ui/src/components/course-studio.tsx",
-      "sha256": "bb26d48e69fbce71d0c52f36049f2ee4e3511e63f0bbdaf5ab1d7713ad601e20",
-      "source": "apps/web/src/components/course-studio.tsx",
       "facade": true
     },
     {
@@ -3762,120 +3912,6 @@
       "sha256": "0c70797834677d4e2b161ba7bb72f3178784c749876088637872a4b5dd148a62",
       "source": "apps/web/src/types/workspace-summary.ts",
       "facade": true
-    },
-    {
-      "path": "apps/api/openclass_core/services/pi_source_agent_extension.ts",
-      "sha256": "490d265c55f46d900634aef5a34633c91baa1595f72c44471eabc67a2aa90104",
-      "source": "apps/api/app/services/pi_source_agent_extension.ts",
-      "facade": false
-    },
-    {
-      "path": "apps/api/openclass_core/services/pi_teaching_agent_extension.ts",
-      "sha256": "55ee4279ffb928e844c5559b2fde4c2fd291eb7d16dc1892192dc8d1043631e2",
-      "source": "apps/api/app/services/pi_teaching_agent_extension.ts",
-      "facade": false
-    },
-    {
-      "path": "apps/api/openclass_core/services/pi_catalog_refinement_extension.ts",
-      "sha256": "72b8640ac20b7b90b4320d8e14a1126ce8b392747884898c0c9ec792b2c6a573",
-      "source": "apps/api/app/services/pi_catalog_refinement_extension.ts",
-      "facade": false
-    },
-    {
-      "path": "apps/api/openclass_core/services/pi_runtime_settings_extension.ts",
-      "sha256": "a3e85f8c543dc15e9916d8685c12f513b6d372d936dde7c671d9d980e4c6f056",
-      "source": "apps/api/app/services/pi_runtime_settings_extension.ts",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/catalog-owned.test.cjs",
-      "sha256": "e720c676d080d14bf38ebf801f949b5a77a83672774219b8fc4dc3ec91e55d1f",
-      "source": "integrations/anythingllm/catalog-owned.test.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/catalog.cjs",
-      "sha256": "19730bf120ad95aac71ce0a1cb3b82a896a3b3317cbcd8e8c4dff84059fcfbc6",
-      "source": "integrations/anythingllm/catalog.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/collector.cjs",
-      "sha256": "f652c1c219fb1f03fee72c0d91d42c14c57e89ee6e2f13c991f784993f87affc",
-      "source": "integrations/anythingllm/collector.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/contracts.cjs",
-      "sha256": "eda351365f0cc27d34f4ef968725d5c6cee71b9f3b299a1ee49afbd3e33cbd83",
-      "source": "integrations/anythingllm/contracts.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/contracts.test.cjs",
-      "sha256": "a30a11d552f2c2f9c74ae2c75b476326d33432067c86652b18b1e8e4c036bd89",
-      "source": "integrations/anythingllm/contracts.test.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/index.cjs",
-      "sha256": "e3f74dc9e22b692b7bad2bd17b326a3ff689cd123e771d8a20b69886e89f58a1",
-      "source": "integrations/anythingllm/index.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/index.test.cjs",
-      "sha256": "892c4f3d44888ab7a3d1d3bfa48e17fb58b31f911afc8c0a99cbc5f9b69efc14",
-      "source": "integrations/anythingllm/index.test.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/io.cjs",
-      "sha256": "8743bd3559c7dba7b9a6478475a93cd6de5da871c35e1931988656f800664705",
-      "source": "integrations/anythingllm/io.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/package-lock.json",
-      "sha256": "3f46b5dd3fa8258d95ecea304c949dae9621ff5c877b8a80908170874b09a150",
-      "source": "integrations/anythingllm/package-lock.json",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/package.json",
-      "sha256": "3aad0316cdcd4caf2e1db00ed99ea9f1e4d0aefac9511055678aaddb66db6166",
-      "source": "integrations/anythingllm/package.json",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/pi-refinement-transfer.test.cjs",
-      "sha256": "55e702d0db470c26db95945f16c078a74f08f531c2f73bc52d5b11244b40ea37",
-      "source": "integrations/anythingllm/pi-refinement-transfer.test.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/server.cjs",
-      "sha256": "da2af2bf06a2781f5499ba8438e5696b5a73d864e9a02054374f8c45f0328b43",
-      "source": "integrations/anythingllm/server.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/store.cjs",
-      "sha256": "ced4fa3743e44bb2a33c8dc5751f9705964adc8534dafeda83df3ed403ac9ef3",
-      "source": "integrations/anythingllm/store.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/token-chunks.cjs",
-      "sha256": "bb662683b4110b8163fc00c3b39ab061f616844a530c33fa45b096c995477de9",
-      "source": "integrations/anythingllm/token-chunks.cjs",
-      "facade": false
-    },
-    {
-      "path": "integrations/anythingllm/token-chunks.test.cjs",
-      "sha256": "13aa40267016f4e24fbc1f59b9602bac64b4f75ab38b8cbf1a1794f4036ae9ac",
-      "source": "integrations/anythingllm/token-chunks.test.cjs",
-      "facade": false
     },
     {
       "path": "third_party/anythingllm/LICENSE",
