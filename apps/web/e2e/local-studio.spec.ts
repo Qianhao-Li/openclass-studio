@@ -216,6 +216,17 @@ test("a sign-in failure keeps the local editor available and does not show a con
   await expect(page.locator(".ProseMirror").first()).toHaveAttribute("contenteditable", "true");
 });
 
+async function importTestLesson(page: Page, fixture: string, lessonId: string) {
+  await openLocalCourses(page);
+  const opened = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return response.request().method() === "GET" && url.pathname === "/api/course-package"
+      && url.searchParams.get("lesson_id") === lessonId && response.ok();
+  });
+  await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
+  await (await opened).finished();
+}
+
 test("a portable 3.7 course displays interactive readings and retains them after editing", async ({ page, context, baseURL }) => {
   const root = path.resolve(__dirname, "../../..");
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "studio-interactive-browser-"));
@@ -242,9 +253,7 @@ test("a portable 3.7 course displays interactive readings and retains them after
     });
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
     await page.goto("/studio");
-    await openLocalCourses(page);
-    await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
-    await expect.poll(() => new URL(page.url()).searchParams.get("lesson")).toBe(lessonId);
+    await importTestLesson(page, fixture, lessonId);
     const board = page.locator('.ProseMirror[contenteditable="true"]').filter({ hasText: marker });
 
     const visual = board.locator('[data-type="interactive-visual-block"]');
@@ -294,9 +303,7 @@ test("selected equations open interactive plots with the local renderer", async 
       return route.abort();
     });
     await page.goto("/studio");
-    await openLocalCourses(page);
-    await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
-    await expect.poll(() => new URL(page.url()).searchParams.get("lesson")).toBe(lessonId);
+    await importTestLesson(page, fixture, lessonId);
     const board = page.locator('.ProseMirror[contenteditable="true"]').filter({ hasText: marker });
     await expect(board).toBeVisible();
     const equations = board.locator(':scope > [data-type="block-math"]');
