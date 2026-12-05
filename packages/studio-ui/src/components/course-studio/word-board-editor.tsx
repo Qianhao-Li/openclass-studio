@@ -790,6 +790,7 @@ export function WordBoardEditor({
   const [pageZoom, setPageZoom] = useState(PAGE_ZOOM_DEFAULT);
   const [activeFormulaSelection, setActiveFormulaSelection] = useState<ActiveFormulaSelection | null>(null);
   const [plotEquation, setPlotEquation] = useState<BaseEquation | null>(null);
+  const [pointerPlot, setPointerPlot] = useState<BaseEquation | null>(null);
   const formulaToPlot = !readOnly && activeFormulaSelection?.documentId === document.id
     ? selectedEquation(activeFormulaSelection.latex)
     : null;
@@ -1899,14 +1900,22 @@ export function WordBoardEditor({
               type="button"
               aria-label="Plot formula"
               title={formulaToPlot ? "Plot the selected formula" : "Select a function to plot"}
-              disabled={!formulaToPlot}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                if (!formulaToPlot) return;
-                setActiveFormulaSelection(null);
-                setPlotEquation(formulaToPlot);
+              disabled={!formulaToPlot && !pointerPlot}
+              onPointerDown={(event) => {
+                if (event.button !== 0 || !formulaToPlot) return;
+                event.preventDefault();
+                setPointerPlot(formulaToPlot);
               }}
-              className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:text-gray-400"
+              onPointerCancel={() => setPointerPlot(null)}
+              onPointerLeave={() => setPointerPlot(null)}
+              onClick={() => {
+                const selected = pointerPlot ?? formulaToPlot;
+                setPointerPlot(null);
+                if (!selected) return;
+                setActiveFormulaSelection(null);
+                setPlotEquation(selected);
+              }}
+              className="ml-2 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:text-gray-400"
             >
               <ChartNoAxesCombined className="h-4 w-4" aria-hidden="true" />
               <span className="hidden min-[550px]:inline">Plot formula</span>
