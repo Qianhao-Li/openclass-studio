@@ -220,14 +220,19 @@ test("a portable 3.7 course displays interactive readings and retains them after
   const root = path.resolve(__dirname, "../../..");
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "studio-interactive-browser-"));
   try {
-    const fixture = process.env.OPENCLASS_STUDIO_INTERACTIVE_FIXTURE || path.join(directory, "chart.ridoc");
-    if (!process.env.OPENCLASS_STUDIO_INTERACTIVE_FIXTURE) {
-      execFileSync(path.join(root, ".venv/bin/python"), [
-        path.join(root, "apps/api/tests/test_studio_interactive_course.py"),
-        path.join(directory, "author"),
-        fixture,
-      ], { cwd: root, timeout: 60_000 });
-    }
+    const platformFixture = process.env.OPENCLASS_STUDIO_INTERACTIVE_FIXTURE;
+    const fixture = platformFixture || path.join(directory, "chart.ridoc");
+    const marker = platformFixture ? "Compare both regions." : "Read the chart in " + path.basename(directory) + ".";
+    const python = path.join(root, ".venv/bin/python");
+    const fixtureArgs = platformFixture
+      ? ["-c", [
+        "from pathlib import Path",
+        "import sys",
+        "from openclass_core.services.ridoc_v3 import read_ridoc_v3",
+        "print(read_ridoc_v3(Path(sys.argv[1])).package.lesson_order[0])",
+      ].join("\n"), fixture]
+      : [path.join(root, "apps/api/tests/test_studio_interactive_course.py"), path.join(directory, "author"), fixture, marker];
+    const lessonId = execFileSync(python, fixtureArgs, { cwd: root, encoding: "utf8", timeout: 60_000 }).trim();
     const external: string[] = [];
     await context.route("**/*", (route) => {
       const url = new URL(route.request().url());
@@ -239,8 +244,10 @@ test("a portable 3.7 course displays interactive readings and retains them after
     await page.goto("/studio");
     await openLocalCourses(page);
     await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
+    await expect.poll(() => new URL(page.url()).searchParams.get("lesson")).toBe(lessonId);
+    const board = page.locator('.ProseMirror[contenteditable="true"]').filter({ hasText: marker });
 
-    const visual = page.locator('.ProseMirror [data-type="interactive-visual-block"]').first();
+    const visual = board.locator('[data-type="interactive-visual-block"]');
     await expect(visual).toHaveAttribute("data-visual-ready", "true");
     const frame = visual.frameLocator("iframe").frameLocator("iframe");
     await expect(frame.getByText("North: 12 kWh")).toBeVisible();
@@ -250,14 +257,14 @@ test("a portable 3.7 course displays interactive readings and retains them after
     await expect(visual.getByRole("status")).toHaveText("Reading copied.");
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("South: 27 kWh");
 
-    const paragraph = page.locator(".ProseMirror > p").first();
+    const paragraph = board.locator(":scope > p").first();
     await paragraph.click();
     await page.keyboard.press("End");
     const saved = page.waitForResponse((response) => /\/document\/save(?:\?|$)/.test(response.url()) && response.request().method() === "POST");
     await page.keyboard.insertText(" Checked locally.");
     expect((await saved).ok()).toBeTruthy();
     await page.reload();
-    await expect(page.locator(".ProseMirror").first()).toContainText("Checked locally.");
+    await expect(board).toContainText("Checked locally.");
     await expect(visual).toHaveAttribute("data-visual-ready", "true");
     await expect(frame.getByText("North: 12 kWh")).toBeVisible();
     await expect(page.getByRole("group", { name: "Reply actions" }).first()).toBeVisible();
