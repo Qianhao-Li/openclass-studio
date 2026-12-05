@@ -197,7 +197,8 @@ export function BoardEditorPanel({
       ) : null}
 
       <WordBoardEditor
-        key={pendingHistoricalFork ? `historical-fork:${pendingHistoricalFork.startedAt}` : "current-board-editor"}
+        key={pendingHistoricalFork?.startedAt ?? activeLesson.id}
+        lessonId={activeLesson.id}
         document={document}
         readOnly={readOnly || isPreviewMode || isDraftPreviewMode}
         teachingFocus={teachingFocus}

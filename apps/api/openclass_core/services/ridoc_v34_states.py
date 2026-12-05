@@ -1,10 +1,12 @@
 """Independent, content-addressed states and actual branch C occurrences."""
 from __future__ import annotations
+
+from openclass_core.services.ridoc_versions import RANGE_VERSIONS
 from copy import deepcopy
 from typing import Any
 from openclass_core.models import BoardDocument
 from openclass_core.services.ridoc_document_actions import apply_document_action, initial_versions
-from openclass_core.services.ridoc_v3 import RIDOC_V34_SPEC_VERSION, RIDOC_V35_SPEC_VERSION, RIDOC_INDEPENDENT_STATE_SPEC_VERSIONS, RidocArchiveV3, RidocDocumentNode, RidocMergeEventNode, RidocMessageNode, RidocV3Error, content_hash, store_document
+from openclass_core.services.ridoc_v3 import RIDOC_V34_SPEC_VERSION, RIDOC_INDEPENDENT_STATE_SPEC_VERSIONS, RidocArchiveV3, RidocDocumentNode, RidocMergeEventNode, RidocMessageNode, RidocV3Error, content_hash, store_document
 from openclass_core.services.ridoc_v34_models import DocumentOccurrence, DocumentState, NodeRef
 
 def is_v34(archive: RidocArchiveV3) -> bool:
@@ -167,7 +169,7 @@ def saved_replay(archive: RidocArchiveV3, lesson_id: str, ids: list[str], *, bra
         refs[identity] = current['document_ref']
     if current is None:
         raise RidocV3Error('The learning sequence is missing C0')
-    if archive.manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION and ids == branch.learning_node_ids and branch.current_state_ref and (branch.document_cursor_node_id is None):
+    if archive.manifest.get('spec_version') in RANGE_VERSIONS and ids == branch.learning_node_ids and branch.current_state_ref and (branch.document_cursor_node_id is None):
         current = state_result(archive, branch.current_state_ref)
         documents[current['document_ref']] = current['document'].model_dump(mode='json')
     return {**current, 'document_refs': refs, 'documents': documents, 'blockers': []}
@@ -189,7 +191,7 @@ def set_sequence(archive: RidocArchiveV3, lesson_id: str, name: str, ids: list[s
     branch.learning_node_ids = list(ids)
     branch.document_occurrences = occurrences
     branch.replay_document_refs = {}
-    if archive.manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION:
+    if archive.manifest.get('spec_version') in RANGE_VERSIONS:
         added = [identity for identity in occurrences if identity not in original_occurrences]
         if added or not branch.current_state_ref:
             branch.current_state_ref = occurrences[next(reversed(occurrences))].after_state_ref
@@ -215,7 +217,7 @@ def replay_actions(archive: RidocArchiveV3, lesson_id: str, ids: list[str]) -> d
                 if retained is not None and (not changed_input):
                     occurrences[identity] = retained.model_copy(deep=True)
                     current = retained.after_state_ref
-                    if archive.manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION and identity == target_last_change and target.current_state_ref and (target.document_cursor_node_id is None):
+                    if archive.manifest.get('spec_version') in RANGE_VERSIONS and identity == target_last_change and target.current_state_ref and (target.document_cursor_node_id is None):
                         current = target.current_state_ref
                 else:
                     current = node.output_state_ref if isinstance(node, RidocDocumentNode) and node.initial else advance(edited, node, current or '')
@@ -236,7 +238,7 @@ def install_merge_plan(archive: RidocArchiveV3, lesson_id: str, name: str, plan:
     archive.document_states.update(plan['document_states'])
     archive.documents.update(plan['replay_documents'])
     archive.package.lessons[lesson_id].branches[name].document_occurrences = plan['document_occurrences']
-    if archive.manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION:
+    if archive.manifest.get('spec_version') in RANGE_VERSIONS:
         branch = archive.package.lessons[lesson_id].branches[name]
         branch.current_state_ref = plan.get('state_ref') or next(reversed(branch.document_occurrences.values())).after_state_ref
         branch.current_trace_ref = None

@@ -1,4 +1,5 @@
 "use client";
+import { SourceReferenceButton } from "./source-reference-button";
 
 import { isManagedSource } from "../../lib/source-backend";
 
@@ -7,7 +8,7 @@ import { mergePublishedCatalog, refinementIsActive, refinementOwnsCurrentJob } f
 import { SourceRefinementActions, SourceRefinementRun } from "./source-refinement-controls";
 
 import clsx from "clsx";
-import { BookOpen, Check, Download, FileText, GitFork, Pencil, RefreshCw, RotateCcw, Square, TextQuote, Trash2, UploadCloud, X } from "lucide-react";
+import { BookOpen, Check, Download, FileText, GitFork, Pencil, RefreshCw, RotateCcw, Square, Trash2, UploadCloud, X } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import { SourceBatchControls, type SourceSortOption } from "./source-batch-controls";
@@ -971,15 +972,11 @@ function SourceRow({
                 </button>
               ) : null}
               {wholeSourceReady && onSourceReference ? (
-                <button
-                  type="button"
-                  onClick={() => onSourceReference(createWholeSourceSelection(source))}
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-blue-600 transition hover:bg-blue-50"
-                  title="Questions and answers throughout the material"
-                  aria-label={`Use entire source for Q&A: ${source.title}`}
-                >
-                  <TextQuote className="h-3.5 w-3.5" />
-                </button>
+                <SourceReferenceButton
+        onClick={() => onSourceReference(createWholeSourceSelection(source))}
+        title="Questions and answers throughout the material"
+        label={`Use entire source for Q&A: ${source.title}`}
+      />
               ) : null}
               <button
                 type="button"

@@ -1,5 +1,7 @@
 """Deterministic in-memory History edits over one immutable session base."""
 from __future__ import annotations
+
+from openclass_core.services.ridoc_versions import INDEPENDENT_VERSIONS, RANGE_VERSIONS
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
@@ -61,7 +63,7 @@ def _step(archive: RidocArchiveV3, lesson_id: str, operation: dict[str, Any]) ->
     changes = [identity for identity in branch_sequence(archive, lesson_id, name) if isinstance(archive.nodes[f'{lesson_id}/{identity}'], RidocDocumentNode)]
     cursor = changes[changes.index(target) - 1] if direction == 'undo' else target
     set_document_cursor(archive, lesson_id, name, cursor, changes[-1])
-    if archive.manifest['spec_version'] not in {'3.4', '3.5'}:
+    if archive.manifest['spec_version'] not in INDEPENDENT_VERSIONS:
         archive.manifest['spec_version'] = RIDOC_V3_DOCUMENT_CURSOR_SPEC_VERSION
 
 def _create_branch(archive: RidocArchiveV3, lesson_id: str, operation: dict[str, Any]) -> None:
@@ -76,7 +78,7 @@ def _create_branch(archive: RidocArchiveV3, lesson_id: str, operation: dict[str,
         source = _text(source, 'from_node_id')
         if f'{lesson_id}/{source}' not in archive.nodes:
             raise RidocV3Error('RIDOC history node is unavailable')
-        if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+        if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
             original_branch = archive.nodes[f'{lesson_id}/{source}'].branch_name
             candidates = [name for name in graph.branches if source in branch_sequence(archive, lesson_id, name)]
             chosen = graph.current_branch if graph.current_branch in candidates else original_branch if original_branch in candidates else candidates[0] if candidates else None
@@ -88,14 +90,14 @@ def _create_branch(archive: RidocArchiveV3, lesson_id: str, operation: dict[str,
         else:
             inherited = sequence_at_node(archive, lesson_id, source)
     else:
-        if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+        if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
             from openclass_core.services.ridoc_v34_states import continuation_node_id
             source = continuation_node_id(archive, lesson_id)
         else:
             source = current.head_node_id
         inherited = applied_branch_sequence(archive, lesson_id) if current.document_cursor_node_id is not None else branch_sequence(archive, lesson_id)
-    graph.branches[name] = RidocBranch(name=name, head_node_id=source, base_node_id=source, learning_order_merged=source_branch.learning_order_merged, document_occurrences={key: value.model_copy(deep=True) for key, value in source_branch.document_occurrences.items()} if archive.manifest.get('spec_version') in {'3.4', '3.5'} else {})
-    if archive.manifest.get('spec_version') == '3.5' and operation.get('from_node_id') is None:
+    graph.branches[name] = RidocBranch(name=name, head_node_id=source, base_node_id=source, learning_order_merged=source_branch.learning_order_merged, document_occurrences={key: value.model_copy(deep=True) for key, value in source_branch.document_occurrences.items()} if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS else {})
+    if archive.manifest.get('spec_version') in RANGE_VERSIONS and operation.get('from_node_id') is None:
         from openclass_core.services.ridoc_v34_states import archive_state
         actual = archive_state(archive, lesson_id, source_branch.name)
         graph.branches[name].current_state_ref = actual['state_ref']
@@ -130,7 +132,7 @@ def _merge(archive: RidocArchiveV3, lesson_id: str, operation: dict[str, Any], *
     transaction = 'history-edit-merge:' + content_hash({'session_id': session_id, 'operation_id': operation_id})
     if any((record.get('transaction_id') == transaction for record in graph.merge_records)):
         raise RidocV3ConflictError('The merge operation identity has already been used')
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34_states import install_merge_plan
         install_merge_plan(archive, lesson_id, target_name, plan)
     else:
@@ -336,11 +338,11 @@ def pending_edit_draft(base_archive: RidocArchiveV3, default_lesson_id: str, ope
             save_checkpoint(verified_checkpoint)
         return (base_archive, base_archive, [], [], False)
     comparable_base = base_archive
-    if effective.manifest.get('spec_version') == '3.5' and base_archive.manifest.get('spec_version') != '3.5':
+    if effective.manifest.get('spec_version') in RANGE_VERSIONS and base_archive.manifest.get('spec_version') not in RANGE_VERSIONS:
         from openclass_core.services.ridoc_v35 import prepare_range_archive
         comparable_base = deepcopy(base_archive)
         prepare_range_archive(comparable_base)
-    elif effective.manifest.get('spec_version') == '3.4' and base_archive.manifest.get('spec_version') not in {'3.4', '3.5'}:
+    elif effective.manifest.get('spec_version') == '3.4' and base_archive.manifest.get('spec_version') not in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34 import upgrade_archive
         comparable_base = deepcopy(base_archive)
         upgrade_archive(comparable_base)

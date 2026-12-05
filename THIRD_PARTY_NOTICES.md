@@ -10,6 +10,8 @@ identify the precise versions used in a release.
   https://developers.openai.com/codex/auth . Subscription access and API billing
   are separate provider channels.
 - Tiptap/ProseMirror, React, Next.js and other browser dependencies: retain their shipped licenses.
+- JSXGraph, KaTeX, and modern-screenshot: preserve the notices supplied with the
+  bundled graphing, formula, and reading capture runtimes.
 - pypdf: BSD-3-Clause. pypdfium2: Apache-2.0/BSD-3-Clause; PDFium and its bundled
   dependencies have additional notices shipped in the wheel. Retain those notices
   in binary distributions.

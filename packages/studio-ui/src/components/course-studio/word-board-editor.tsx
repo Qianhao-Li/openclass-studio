@@ -27,6 +27,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Bold,
+  ChartNoAxesCombined,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -83,6 +84,8 @@ import {
   type SelectionPopoverPosition,
 } from "./selection-utils";
 import { FormulaInkPopover, type FormulaInkSubmitPayload } from "./formula-ink-popover";
+import { FormulaPlotPreview } from "./formula-plot-preview";
+import { selectedEquation, type BaseEquation } from "../../lib/formula-plot/equation";
 import {
   RibbonActionButton,
   RibbonTabButton,
@@ -95,6 +98,7 @@ import {
   CitationReference,
 } from "./citation-extension";
 import { ResourceVisualBlock } from "./resource-visual-block-extension";
+import { InteractiveVisualBlock } from "./interactive-visual-block";
 import { useStudioApi } from "../../contexts/studio-api-context";
 import { authenticatedImage } from "./authenticated-image";
 import { editorUpdateBelongsToDocument } from "../../hooks/course-studio/chat-turn-ui-state";
@@ -722,6 +726,7 @@ function activeFormulaSelectionFromEditor(
 
 export function WordBoardEditor({
   document,
+  lessonId,
   readOnly,
   teachingFocus,
   toolbarCollapsed,
@@ -738,6 +743,7 @@ export function WordBoardEditor({
   onFormulaInkSubmit,
 }: {
   document: BoardDocument;
+  lessonId: string;
   readOnly: boolean;
   teachingFocus?: BoardFocusRef | null;
   toolbarCollapsed: boolean;
@@ -764,9 +770,14 @@ export function WordBoardEditor({
 }) {
   const importRef = useRef<HTMLInputElement | null>(null);
   const studioApi = useStudioApi();
-  const scopedExtensions = useMemo(() => WORD_EDITOR_EXTENSIONS.map(extension =>
-    extension.name === ResourceVisualBlock.name ? ResourceVisualBlock.configure({ client: studioApi }) : extension instanceof Node && extension.name === "image" ? authenticatedImage(extension, studioApi) : extension
-  ), [studioApi]);
+  const scopedExtensions = useMemo(() => [
+    ...WORD_EDITOR_EXTENSIONS.map((extension) => {
+      if (extension.name === ResourceVisualBlock.name) return ResourceVisualBlock.configure({ client: studioApi });
+      if (extension instanceof Node && extension.name === "image") return authenticatedImage(extension, studioApi);
+      return extension;
+    }),
+    InteractiveVisualBlock.configure({ client: studioApi, lessonId }),
+  ], [lessonId, studioApi]);
   const ridocImportRef = useRef<HTMLInputElement | null>(null);
   const imageUploadRef = useRef<HTMLInputElement | null>(null);
   const pageScrollRef = useRef<HTMLDivElement | null>(null);
@@ -778,6 +789,11 @@ export function WordBoardEditor({
   const [isTableActive, setIsTableActive] = useState(false);
   const [pageZoom, setPageZoom] = useState(PAGE_ZOOM_DEFAULT);
   const [activeFormulaSelection, setActiveFormulaSelection] = useState<ActiveFormulaSelection | null>(null);
+  const [plotEquation, setPlotEquation] = useState<BaseEquation | null>(null);
+  const [pointerPlot, setPointerPlot] = useState<BaseEquation | null>(null);
+  const formulaToPlot = !readOnly && activeFormulaSelection?.documentId === document.id
+    ? selectedEquation(activeFormulaSelection.latex)
+    : null;
   const documentJson =
     document.content_json && Object.keys(document.content_json).length ? document.content_json : null;
   const editorContent = documentJson ?? (document.content_html.trim() || "<p></p>");
@@ -1880,6 +1896,30 @@ export function WordBoardEditor({
 
               Page(PAGE)
             </RibbonTabButton>
+            <button
+              type="button"
+              aria-label="Plot formula"
+              title={formulaToPlot ? "Plot the selected formula" : "Select a function to plot"}
+              disabled={!formulaToPlot && !pointerPlot}
+              onPointerDown={(event) => {
+                if (event.button !== 0 || !formulaToPlot) return;
+                event.preventDefault();
+                setPointerPlot(formulaToPlot);
+              }}
+              onPointerCancel={() => setPointerPlot(null)}
+              onPointerLeave={() => setPointerPlot(null)}
+              onClick={() => {
+                const selected = pointerPlot ?? formulaToPlot;
+                setPointerPlot(null);
+                if (!selected) return;
+                setActiveFormulaSelection(null);
+                setPlotEquation(selected);
+              }}
+              className="ml-2 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:text-gray-400"
+            >
+              <ChartNoAxesCombined className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden min-[550px]:inline">Plot formula</span>
+            </button>
           </div>
           <div className="custom-scrollbar flex items-center gap-3 overflow-x-auto px-5 py-3 whitespace-nowrap">
             {activeRibbonTab === "home" ? renderHomeRibbon() : null}
@@ -2013,6 +2053,7 @@ export function WordBoardEditor({
                   />
                 ) : null}
                 <EditorContent editor={editor} />
+                {plotEquation && <FormulaPlotPreview equation={plotEquation} onClose={() => setPlotEquation(null)} />}
               </div>
               {pageSettings.footer_text || currentPageNumberLabel ? (
                 <div className="word-editor__chrome word-editor__chrome--footer" style={pageChromeStyle}>

@@ -68,6 +68,30 @@ def _clear_transient_ai_state(lesson) -> None:
 def search_documents(q: str='', kind: BoardSegmentKind | None=None, limit: int=Query(20, ge=1, le=100), user: UserView=Depends(current_user)) -> DocumentSegmentSearchResponse:
     return DocumentSegmentSearchResponse(query=q, kind=kind, results=search_document_segments_for_user(user.id, q, kind=kind, limit=limit))
 
+@router.get('/api/documents/formula-preview')
+def get_formula_preview() -> dict[str, str]:
+    from openclass_core.services.interactive_visuals.runtime import formula_preview_shell
+
+    return {"shell": formula_preview_shell()}
+
+
+@router.get('/api/lessons/{lesson_id}/interactive-artifacts/{artifact_hash}')
+def get_interactive_artifact(lesson_id: str, artifact_hash: str, response: Response,
+                             user: UserView = Depends(current_user)) -> dict[str, str]:
+    from openclass_core.services.interactive_visuals.read_service import lesson_visuals, visual_view
+
+    if not is_ridoc_lesson_for_user(user.id, lesson_id):
+        raise HTTPException(status_code=404, detail='Interactive resource not found.')
+    archive = get_ridoc_workspace_store().load_archive(user.id, lesson_id=lesson_id)
+    if artifact_hash not in lesson_visuals(archive, lesson_id):
+        raise HTTPException(status_code=404, detail='Interactive resource not found.')
+    response.headers.update({'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+    try:
+        return visual_view(archive, artifact_hash)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail='The interactive resource could not be rendered.') from exc
+
+
 @router.get('/api/board-assets/{asset_id}/content')
 def get_board_asset_content(asset_id: str, request: Request, user: UserView=Depends(current_user)) -> Response:
     from openclass_core.services.ridoc_board_assets import read_owned_board_asset
@@ -299,7 +323,11 @@ def export_document_html(lesson_id: str, user: UserView=Depends(current_user)) -
         raise HTTPException(status_code=409, detail='The board document is empty and cannot be exported as HTML.')
     target_path = _unique_export_path('html')
     try:
-        export_html(document, target_path, owner_user_id=user.id)
+        archive = (
+            get_ridoc_workspace_store().load_archive(user.id, lesson_id=lesson_id)
+            if is_ridoc_lesson_for_user(user.id, lesson_id) else None
+        )
+        export_html(document, target_path, owner_user_id=user.id, archive=archive)
     except HtmlExportBudgetError as exc:
         target_path.unlink(missing_ok=True)
         raise HTTPException(status_code=413, detail=str(exc)) from exc

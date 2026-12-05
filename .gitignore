@@ -13,3 +13,4 @@ node_modules/
 build/
 dist/
 **/*.tsbuildinfo
+/.cache/interactive-visuals/

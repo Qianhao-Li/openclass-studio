@@ -1,5 +1,6 @@
 import clsx from "clsx";
-import { ChevronDown, ChevronRight, TextQuote } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { SourceReferenceButton } from "./source-reference-button";
 
 import {
   createSourceChapterSelection,
@@ -130,15 +131,11 @@ function SourceChapterNode({
           </span>
         ) : null}
         {onSourceReference && !directoryOnly && isVerified && !hasConflict ? (
-          <button
-            type="button"
-            onClick={() => onSourceReference(createSourceChapterSelection(source, node.chapter, catalog))}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-100 hover:text-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-            title="Reference to input box"
-            aria-label={`Reference chapter in composer: ${title || "Unnamed chapter"}`}
-          >
-            <TextQuote className="h-4 w-4" />
-          </button>
+          <SourceReferenceButton
+  onClick={() => onSourceReference(createSourceChapterSelection(source, node.chapter, catalog))}
+  title="Reference to input box"
+  label={`Reference chapter in composer: ${title || "Unnamed chapter"}`}
+/>
         ) : null}
       </div>
       {hasChildren && isExpanded ? (

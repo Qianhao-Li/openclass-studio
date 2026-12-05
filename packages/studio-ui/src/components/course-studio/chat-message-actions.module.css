@@ -1,0 +1,80 @@
+.actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: .0625rem;
+}
+
+.alignEnd { justify-content: flex-end; }
+
+.actions .action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  cursor: pointer;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  gap: .1875rem;
+  padding: 0;
+  border-radius: .3125rem;
+  font-size: .6875rem;
+  color: var(--muted);
+}
+
+.actions .action:hover { background: var(--surface-hover); color: var(--foreground); }
+.actions .action:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.actions .action > svg { width: .8125rem; height: .8125rem; }
+
+.actions .action[aria-pressed="true"],
+.actions .action[data-active] {
+  background: var(--surface-muted);
+  color: var(--foreground);
+}
+
+.caption { display: none; }
+
+@container message (min-width: 33rem) {
+  .actions .action:not(.iconOnly) { inline-size: auto; padding-inline: .25rem; }
+  .caption { display: inline; }
+}
+
+@media (pointer: coarse) {
+  .actions .action { min-inline-size: 2.75rem; min-block-size: 2.75rem; }
+}
+
+.menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  inline-size: max-content;
+  max-inline-size: min(17rem, calc(100vw - .5rem));
+  max-block-size: calc(100dvh - .5rem);
+  overflow-y: auto;
+  padding: .25rem;
+  background: var(--surface);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  box-shadow: 0 5px 18px rgb(0 0 0 / .14);
+}
+
+.menuItem {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: .375rem .625rem;
+  border-radius: .5rem;
+  font: 500 .8125rem/1.4 var(--font-space-grotesk);
+  text-align: start;
+  cursor: pointer;
+}
+.menuItem svg { flex-shrink: 0; }
+.menuItem:enabled:is(:hover, :focus-visible) { background: var(--surface-hover); }
+.menuItem:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.menuItem:disabled { color: var(--muted); cursor: default; }
+.menuItem small { display: block; font-size: .75rem; font-weight: 400; }
+.danger:enabled { color: var(--danger); }

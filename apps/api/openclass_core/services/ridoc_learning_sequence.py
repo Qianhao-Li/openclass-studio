@@ -4,6 +4,8 @@ Ordering metadata references the original facts; it never rewrites their causal
 parents, copies an exchange, creates a merge event, or resolves a stale action.
 """
 from __future__ import annotations
+
+from openclass_core.services.ridoc_versions import INDEPENDENT_VERSIONS
 from typing import Any
 from openclass_core.models import BoardDocument
 from openclass_core.services.ridoc_document_actions import DocumentActionBlocked, apply_document_action, initial_versions
@@ -21,7 +23,7 @@ def causal_ids(archive: RidocArchiveV3, lesson_id: str, heads: list[str]) -> set
         identity = pending.pop()
         if identity in found:
             continue
-        if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+        if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
             from openclass_core.services.ridoc_v34_states import resolve_ref
             if resolve_ref(archive, lesson_id, identity).status == 'deleted':
                 continue
@@ -63,7 +65,7 @@ def _legacy_input_version(archive: RidocArchiveV3, lesson_id: str, node) -> str:
     return ''
 
 def replay_sequence(archive: RidocArchiveV3, lesson_id: str, node_ids: list[str], *, _memo: dict[tuple[str, ...], dict[str, Any]] | None=None) -> dict[str, Any]:
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34_states import saved_replay
         return saved_replay(archive, lesson_id, node_ids)
     documents: dict[str, dict[str, Any]] = {}
@@ -128,13 +130,13 @@ def require_replay(result: dict[str, Any]) -> dict[str, Any]:
     return result
 
 def branch_replay(archive: RidocArchiveV3, lesson_id: str, branch_name: str | None=None) -> dict[str, Any]:
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34_states import saved_replay
         return saved_replay(archive, lesson_id, branch_sequence(archive, lesson_id, branch_name), branch_name=branch_name)
     return require_replay(replay_sequence(archive, lesson_id, branch_sequence(archive, lesson_id, branch_name)))
 
 def set_branch_sequence(archive: RidocArchiveV3, lesson_id: str, branch_name: str, node_ids: list[str]) -> None:
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34_states import set_sequence
         set_sequence(archive, lesson_id, branch_name, node_ids)
         return
@@ -147,7 +149,7 @@ def set_branch_sequence(archive: RidocArchiveV3, lesson_id: str, branch_name: st
         archive.manifest['spec_version'] = RIDOC_V3_LEARNING_SEQUENCE_SPEC_VERSION
 
 def sequence_document_refs(archive: RidocArchiveV3) -> set[str]:
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         return {value.document_ref for value in archive.document_states.values()}
     return {ref for graph in archive.package.lessons.values() for branch in graph.branches.values() for ref in branch.replay_document_refs.values()}
 
@@ -161,7 +163,7 @@ def build_merge_plan(archive: RidocArchiveV3, lesson_id: str, source_branch: str
             raise RidocV3Error('A branch being merged has undone board changes. Redo them first, or continue learning from the undone state in a new branch before merging')
     target_ids = branch_sequence(archive, lesson_id)
     source_ids = branch_sequence(archive, lesson_id, source_branch)
-    if archive.manifest.get('spec_version') not in {'3.4', '3.5'} and any((isinstance(_node(archive, lesson_id, identity), RidocMergeEventNode) for identity in [*target_ids, *source_ids])):
+    if archive.manifest.get('spec_version') not in INDEPENDENT_VERSIONS and any((isinstance(_node(archive, lesson_id, identity), RidocMergeEventNode) for identity in [*target_ids, *source_ids])):
         raise RidocV3Error('The legacy E merge has no verifiable action input version. Migrate it explicitly before merging')
     target_set = set(target_ids)
     common = target_set & set(source_ids)
@@ -179,7 +181,7 @@ def build_merge_plan(archive: RidocArchiveV3, lesson_id: str, source_branch: str
     fixed = lambda ids: [identity for identity in ids if not isinstance(_node(archive, lesson_id, identity), RidocMessageNode)]
     if not ordered or ordered[0] != default[0] or fixed(ordered) != fixed(default):
         raise RidocV3Error('Only the M reading order can be changed. C0 and document changes must retain their default order')
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34_states import replay_actions
         replay = replay_actions(archive, lesson_id, ordered)
     else:
@@ -188,10 +190,10 @@ def build_merge_plan(archive: RidocArchiveV3, lesson_id: str, source_branch: str
     for identity in ordered:
         node = _node(archive, lesson_id, identity)
         nodes.append({'id': identity, 'node_id': identity, 'kind': node.kind, 'title': node.user_message if isinstance(node, RidocMessageNode) else node.label, 'summary': node.assistant_message if isinstance(node, RidocMessageNode) else '', 'branch_name': node.branch_name, 'initial': isinstance(node, RidocDocumentNode) and node.initial})
-    return {'base_node_id': base, 'target_node_ids': target_ids, 'source_node_ids': source_ids, 'default_node_ids': default, 'ordered_node_ids': ordered, 'nodes': nodes, 'blockers': replay['blockers'], 'document': replay['document'], 'replay_document_refs': replay['document_refs'], 'replay_documents': replay['documents'], **({'document_states': replay['document_states'], 'document_occurrences': replay['document_occurrences'], 'state_ref': replay.get('state_ref')} if archive.manifest.get('spec_version') in {'3.4', '3.5'} else {})}
+    return {'base_node_id': base, 'target_node_ids': target_ids, 'source_node_ids': source_ids, 'default_node_ids': default, 'ordered_node_ids': ordered, 'nodes': nodes, 'blockers': replay['blockers'], 'document': replay['document'], 'replay_document_refs': replay['document_refs'], 'replay_documents': replay['documents'], **({'document_states': replay['document_states'], 'document_occurrences': replay['document_occurrences'], 'state_ref': replay.get('state_ref')} if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS else {})}
 
 def validate_learning_sequences(archive: RidocArchiveV3, lesson_id: str) -> None:
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34_validation import validate_archive
         validate_archive(archive)
         return

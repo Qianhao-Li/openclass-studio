@@ -81,6 +81,7 @@ export function useChatSpeech({ lessonId, messages }: UseChatSpeechOptions) {
     () => true
   );
   const [status, setStatus] = useState<SpeechPlaybackStatus>("idle");
+  const [speechMessageId, setSpeechMessageId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState("Waiting for new AI reply");
   const autoSpeakEnabled = speechAvailable && autoSpeechPreference;
   const [speechOptions, setSpeechOptions] = useState({ ...DEFAULT_SPEECH_OPTIONS, available: speechAvailable });
@@ -133,7 +134,7 @@ export function useChatSpeech({ lessonId, messages }: UseChatSpeechOptions) {
   }, [autoSpeakEnabled, releaseAudio]);
 
   const speakMessage = useCallback(
-    async (content: string) => {
+    async (content: string, messageId: string | null = null) => {
       if (!speechAvailable) return;
       const speechText = prepareSpeechText(content);
       if (!speechText) {
@@ -146,6 +147,7 @@ export function useChatSpeech({ lessonId, messages }: UseChatSpeechOptions) {
       releaseAudio();
       const controller = new AbortController();
       requestRef.current = controller;
+      setSpeechMessageId(messageId);
       setCurrentSpeechText(speechText);
       setCurrentTime(0);
       setDuration(0);
@@ -294,9 +296,9 @@ export function useChatSpeech({ lessonId, messages }: UseChatSpeechOptions) {
 
   const replayCurrentSpeech = useCallback(() => {
     if (currentSpeechText) {
-      void speakMessage(currentSpeechText);
+      void speakMessage(currentSpeechText, speechMessageId);
     }
-  }, [currentSpeechText, speakMessage]);
+  }, [currentSpeechText, speakMessage, speechMessageId]);
 
   const pauseSpeech = useCallback(() => {
     const audio = audioRef.current;
@@ -427,6 +429,7 @@ export function useChatSpeech({ lessonId, messages }: UseChatSpeechOptions) {
       requestRef.current?.abort();
       requestRef.current = null;
       releaseAudio();
+      setSpeechMessageId(null);
       setCurrentSpeechText("");
       setCurrentTime(0);
       setDuration(0);
@@ -442,7 +445,7 @@ export function useChatSpeech({ lessonId, messages }: UseChatSpeechOptions) {
     latestSeenAssistantIdRef.current = latestId;
     if (autoSpeakEnabled) {
       const timeoutId = window.setTimeout(() => {
-        void speakMessage(latestAssistantMessage.content);
+        void speakMessage(latestAssistantMessage.content, latestAssistantMessage.id);
       }, 0);
       return () => window.clearTimeout(timeoutId);
     }
@@ -461,6 +464,8 @@ export function useChatSpeech({ lessonId, messages }: UseChatSpeechOptions) {
     isSpeechLoading: status === "loading",
     isSpeechPlaying: status === "playing",
     isSpeechPaused: status === "paused",
+    speechStatus: status,
+    speechMessageId,
     speechStatusText: statusMessage,
     speechOptions,
     selectedVoice,

@@ -4,6 +4,8 @@ The caller owns permissions, revision checks, runtime identities and atomic disk
 replacement. These operations never persist a partial edit or generate history.
 """
 from __future__ import annotations
+
+from openclass_core.services.ridoc_versions import INDEPENDENT_VERSIONS
 from copy import deepcopy
 from typing import Any
 from openclass_core.models import now_iso
@@ -23,7 +25,7 @@ def _message(archive: RidocArchiveV3, lesson_id: str, node_id: str) -> RidocMess
     return node
 
 def _affected_branches(archive: RidocArchiveV3, lesson_id: str, node_id: str) -> list[str]:
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34 import reference_impact
         names = {item['branch_name'] for item in reference_impact(archive, lesson_id, node_id)}
         names.update((name for name, branch in archive.package.lessons[lesson_id].branches.items() if node_id in branch.learning_node_ids))
@@ -54,7 +56,7 @@ def preview_message_deletion(archive: RidocArchiveV3, lesson_id: str, node_id: s
     return {'lesson_id': lesson_id, 'node_id': node_id, 'ridoc_revision': archive.revision.value if archive.revision else '', 'user_message': target.user_message, 'assistant_message': target.assistant_message, 'affected_branches': _affected_branches(archive, lesson_id, node_id), 'retained_document_node_ids': [other_id for other_id in archive.package.lessons[lesson_id].node_order if isinstance((other := archive.nodes[f'{lesson_id}/{other_id}']), RidocDocumentNode) and (not other.initial) and (other.transaction_id == target.transaction_id)], 'blocked_reason': None}
 
 def _prune_unreferenced_objects(archive: RidocArchiveV3) -> None:
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34_references import prune_objects
         prune_objects(archive)
         return
@@ -78,7 +80,7 @@ def _prune_unreferenced_objects(archive: RidocArchiveV3) -> None:
 def delete_message_node(archive: RidocArchiveV3, lesson_id: str, node_id: str) -> dict[str, Any]:
     preview = preview_message_deletion(archive, lesson_id, node_id)
     target = _message(archive, lesson_id, node_id)
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34 import remove_nodes
         transaction = target.transaction_id
         remove_nodes(archive, {lesson_id: [node_id]})

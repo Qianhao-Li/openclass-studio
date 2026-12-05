@@ -215,3 +215,114 @@ test("a sign-in failure keeps the local editor available and does not show a con
   await page.getByRole("button", { name: "Close platform connection", exact: true }).click();
   await expect(page.locator(".ProseMirror").first()).toHaveAttribute("contenteditable", "true");
 });
+
+async function importTestLesson(page: Page, fixture: string, lessonId: string) {
+  await openLocalCourses(page);
+  const opened = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return response.request().method() === "GET" && url.pathname === "/api/course-package"
+      && url.searchParams.get("lesson_id") === lessonId && response.ok();
+  });
+  await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
+  await (await opened).finished();
+}
+
+test("a portable 3.7 course displays interactive readings and retains them after editing", async ({ page, context, baseURL }) => {
+  const root = path.resolve(__dirname, "../../..");
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "studio-interactive-browser-"));
+  try {
+    const platformFixture = process.env.OPENCLASS_STUDIO_INTERACTIVE_FIXTURE;
+    const fixture = platformFixture || path.join(directory, "chart.ridoc");
+    const marker = platformFixture ? "Compare both regions." : "Read the chart in " + path.basename(directory) + ".";
+    const python = path.join(root, ".venv/bin/python");
+    const fixtureArgs = platformFixture
+      ? ["-c", [
+        "from pathlib import Path",
+        "import sys",
+        "from openclass_core.services.ridoc_v3 import read_ridoc_v3",
+        "print(read_ridoc_v3(Path(sys.argv[1])).package.lesson_order[0])",
+      ].join("\n"), fixture]
+      : [path.join(root, "apps/api/tests/test_studio_interactive_course.py"), path.join(directory, "author"), fixture, marker];
+    const lessonId = execFileSync(python, fixtureArgs, { cwd: root, encoding: "utf8", timeout: 60_000 }).trim();
+    const external: string[] = [];
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (["127.0.0.1", "localhost"].includes(url.hostname)) return route.continue();
+      external.push(url.origin);
+      return route.abort();
+    });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
+    await page.goto("/studio");
+    await importTestLesson(page, fixture, lessonId);
+    const board = page.locator('.ProseMirror[contenteditable="true"]').filter({ hasText: marker });
+
+    const visual = board.locator('[data-type="interactive-visual-block"]');
+    await expect(visual).toHaveAttribute("data-visual-ready", "true");
+    const frame = visual.frameLocator("iframe").frameLocator("iframe");
+    await expect(frame.getByText("North: 12 kWh")).toBeVisible();
+    await frame.getByRole("button", { name: "Select South" }).click();
+    await expect(frame.getByText("South: 27 kWh")).toBeVisible();
+    await visual.getByRole("button", { name: "Copy reading" }).click();
+    await expect(visual.getByRole("status")).toHaveText("Reading copied.");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("South: 27 kWh");
+
+    const paragraph = board.locator(":scope > p").first();
+    await paragraph.click();
+    await page.keyboard.press("End");
+    const saved = page.waitForResponse((response) => /\/document\/save(?:\?|$)/.test(response.url()) && response.request().method() === "POST");
+    await page.keyboard.insertText(" Checked locally.");
+    expect((await saved).ok()).toBeTruthy();
+    await page.reload();
+    await expect(board).toContainText("Checked locally.");
+    await expect(visual).toHaveAttribute("data-visual-ready", "true");
+    await expect(frame.getByText("North: 12 kWh")).toBeVisible();
+    await expect(page.getByRole("group", { name: "Reply actions" }).first()).toBeVisible();
+    expect(external).toEqual([]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("selected equations open interactive plots with the local renderer", async ({ page, context }) => {
+  const root = path.resolve(__dirname, "../../..");
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "studio-formula-browser-"));
+  try {
+    const fixture = path.join(directory, "formulas.ridoc");
+    const marker = "Plot the equations in " + path.basename(directory) + ".";
+    const lessonId = execFileSync(path.join(root, ".venv/bin/python"), [
+      path.join(root, "apps/api/tests/test_studio_interactive_course.py"),
+      path.join(directory, "author"),
+      fixture,
+      marker,
+    ], { cwd: root, encoding: "utf8", timeout: 60_000 }).trim();
+    const external: string[] = [];
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (["127.0.0.1", "localhost"].includes(url.hostname)) return route.continue();
+      external.push(url.origin);
+      return route.abort();
+    });
+    await page.goto("/studio");
+    await importTestLesson(page, fixture, lessonId);
+    const board = page.locator('.ProseMirror[contenteditable="true"]').filter({ hasText: marker });
+    await expect(board).toBeVisible();
+    const equations = board.locator(':scope > [data-type="block-math"]');
+    await expect(equations).toHaveCount(2);
+    for (const [index, title] of ["y =", "z ="].entries()) {
+      await equations.nth(index).click();
+      const plotButton = page.getByRole("button", { name: "Plot formula" });
+      await expect(plotButton).toBeEnabled();
+      await plotButton.click({ timeout: 15_000 });
+      const preview = page.getByRole("dialog", { name: "Formula plot" });
+      await expect(preview).toBeVisible();
+      const plot = preview.frameLocator("iframe");
+      await expect(plot.locator("#oc-function-plot canvas")).toBeVisible();
+      await expect(plot.locator("#oc-title")).toContainText(title);
+      await preview.getByRole("button", { name: "Close plot" }).click();
+      await expect(preview).toHaveCount(0);
+    }
+    expect(external).toEqual([]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

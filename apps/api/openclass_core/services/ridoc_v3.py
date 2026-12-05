@@ -14,6 +14,7 @@ from openclass_core.models import BoardDocument, CoursePackage, now_iso
 from openclass_core.services.rich_document import document_changed
 from openclass_core.services.ridoc_lock import ridoc_file_lock
 from openclass_core.services.ridoc_v34_models import DocumentOccurrence, DocumentState, NodeRef
+from openclass_core.services.ridoc_versions import INDEPENDENT_VERSIONS, RANGE_VERSIONS
 RIDOC_V3_MEDIA_TYPE = 'application/vnd.openclass.ridoc+zip'
 RIDOC_V3_PROFILE = 'learning.course-package'
 RIDOC_V3_SPEC_VERSION = '3.0'
@@ -22,7 +23,7 @@ RIDOC_V3_LEARNING_SEQUENCE_SPEC_VERSION = '3.2'
 RIDOC_V3_DOCUMENT_CURSOR_SPEC_VERSION = '3.3'
 RIDOC_V34_SPEC_VERSION = '3.4'
 RIDOC_V35_SPEC_VERSION = '3.5'
-RIDOC_INDEPENDENT_STATE_SPEC_VERSIONS = {RIDOC_V34_SPEC_VERSION, RIDOC_V35_SPEC_VERSION}
+RIDOC_INDEPENDENT_STATE_SPEC_VERSIONS = INDEPENDENT_VERSIONS
 RIDOC_V3_CURSOR_SPEC_VERSIONS = {RIDOC_V3_DOCUMENT_CURSOR_SPEC_VERSION, *RIDOC_INDEPENDENT_STATE_SPEC_VERSIONS}
 RIDOC_V3_SEQUENCE_SPEC_VERSIONS = {RIDOC_V3_LEARNING_SEQUENCE_SPEC_VERSION, *RIDOC_V3_CURSOR_SPEC_VERSIONS}
 RIDOC_V3_SUPPORTED_SPEC_VERSIONS = {RIDOC_V3_SPEC_VERSION, RIDOC_V3_HISTORY_EDIT_SPEC_VERSION, *RIDOC_V3_SEQUENCE_SPEC_VERSIONS}
@@ -145,6 +146,7 @@ class RidocBranch(BaseModel):
     name: str = Field(min_length=1)
     head_node_id: str = Field(min_length=1)
     base_node_id: str = Field(min_length=1)
+    creation_order: int | None = Field(default=None, ge=0)
     archived: bool = False
     learning_node_ids: list[str] = Field(default_factory=list)
     replay_document_refs: dict[str, str] = Field(default_factory=dict)
@@ -425,7 +427,7 @@ def _validate_lesson_dag(archive: RidocArchiveV3, lesson: RidocLessonGraph, *, v
         if branch.document_cursor_node_id is not None:
             document_history_state(archive, lesson.id, branch.name)
 
-def validate_ridoc_v3(archive: RidocArchiveV3) -> None:
+def validate_ridoc_v3(archive: RidocArchiveV3, *, require_interactive_version: bool=False) -> None:
     verified_documents: set[str] = set()
     if archive.manifest.get('spec_version') not in RIDOC_V3_SUPPORTED_SPEC_VERSIONS:
         raise RidocV3Error('Unsupported RIDOC specification version')
@@ -437,6 +439,8 @@ def validate_ridoc_v3(archive: RidocArchiveV3) -> None:
         from openclass_core.services.ridoc_v34_validation import validate_archive
         try:
             validate_archive(archive)
+            from openclass_core.services.interactive_visuals.ridoc import validate_interactive_archive
+            validate_interactive_archive(archive, require_version=require_interactive_version)
         except RidocV3Error:
             raise
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
@@ -462,6 +466,10 @@ def validate_ridoc_v3(archive: RidocArchiveV3) -> None:
     referenced_evidence = {evidence for node in archive.nodes.values() for evidence in node.evidence_ids}
     if set(archive.evidence) != referenced_evidence:
         raise RidocV3Error('RIDOC may contain only evidence referenced by effective nodes')
+    if require_interactive_version:
+        from openclass_core.services.interactive_visuals.ridoc import validate_interactive_archive
+
+        validate_interactive_archive(archive, require_version=True)
 
 def _omit_absent_extensions(payload: dict, model: BaseModel, fields: tuple[str, ...]) -> None:
     for name in fields:
@@ -469,13 +477,16 @@ def _omit_absent_extensions(payload: dict, model: BaseModel, fields: tuple[str, 
             payload.pop(name, None)
 
 def _content_entries(archive: RidocArchiveV3) -> dict[str, bytes]:
+    from openclass_core.services.interactive_visuals.ridoc import prepare_interactive_archive
+
+    prepare_interactive_archive(archive)
     package = archive.package.model_dump(mode='json')
     for lesson_id, graph in archive.package.lessons.items():
         lesson = package['lessons'][lesson_id]
         _omit_absent_extensions(lesson, graph, ('merge_records',))
         for name, branch in graph.branches.items():
-            _omit_absent_extensions(lesson['branches'][name], branch, ('learning_node_ids', 'replay_document_refs', 'learning_order_merged', 'document_cursor_node_id'))
-    if archive.manifest.get('spec_version') != RIDOC_V35_SPEC_VERSION:
+            _omit_absent_extensions(lesson['branches'][name], branch, ('creation_order', 'learning_node_ids', 'replay_document_refs', 'learning_order_merged', 'document_cursor_node_id'))
+    if archive.manifest.get('spec_version') not in RANGE_VERSIONS:
         for lesson in package['lessons'].values():
             for branch in lesson['branches'].values():
                 branch.pop('current_state_ref', None)
@@ -503,7 +514,7 @@ def _content_entries(archive: RidocArchiveV3) -> dict[str, bytes]:
         entries['references/index.json'] = canonical_json_bytes({key: ref.model_dump(mode='json') for key, ref in archive.node_refs.items()})
         for digest, state in archive.document_states.items():
             entries[f'states/{digest}.json'] = canonical_json_bytes(state)
-    if archive.manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION:
+    if archive.manifest.get('spec_version') in RANGE_VERSIONS:
         for digest, proof in archive.range_proofs.items():
             entries[f'range-proofs/{digest}.json'] = canonical_json_bytes(proof)
         for digest, trace in archive.range_traces.items():
@@ -600,7 +611,7 @@ def _read_ridoc_v3(source_path: Path) -> RidocArchiveV3:
         raise RidocV3Error('RIDOC integrity metadata does not match its content')
     manifest = json.loads(payloads['manifest.json'])
     if manifest.get('spec_version') not in RIDOC_V3_SUPPORTED_SPEC_VERSIONS:
-        raise RidocV3Error('Unsupported RIDOC specification version; supported: 3.0–3.5')
+        raise RidocV3Error('Unsupported RIDOC specification version; supported: 3.0–3.7')
     package = RidocCoursePackageV3.model_validate(json.loads(payloads['package.json']))
     evidence = json.loads(payloads['evidence/index.json'])
     nodes: dict[str, RidocV3Node] = {}
@@ -611,7 +622,7 @@ def _read_ridoc_v3(source_path: Path) -> RidocArchiveV3:
     range_proofs: dict[str, dict[str, Any]] = {}
     range_traces: dict[str, dict[str, Any]] = {}
     for path, payload in payloads.items():
-        if manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION and path.startswith(('documents/', 'states/', 'range-proofs/', 'range-traces/')):
+        if manifest.get('spec_version') in RANGE_VERSIONS and path.startswith(('documents/', 'states/', 'range-proofs/', 'range-traces/')):
             if not re.fullmatch('(?:documents|states|range-proofs|range-traces)/[0-9a-f]{64}\\.json', path):
                 raise RidocV3Error('The RIDOC content-addressed object path is invalid')
         if path.startswith('nodes/') and path.endswith('.json'):
@@ -634,12 +645,12 @@ def _read_ridoc_v3(source_path: Path) -> RidocArchiveV3:
             document_states[PurePosixPath(path).stem] = DocumentState.model_validate(json.loads(payload))
         elif path == 'references/index.json':
             node_refs = {key: NodeRef.model_validate(value) for key, value in json.loads(payload).items()}
-        elif manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION and path.startswith('range-proofs/') and path.endswith('.json'):
+        elif manifest.get('spec_version') in RANGE_VERSIONS and path.startswith('range-proofs/') and path.endswith('.json'):
             range_proofs[PurePosixPath(path).stem] = json.loads(payload)
-        elif manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION and path.startswith('range-traces/') and path.endswith('.json'):
+        elif manifest.get('spec_version') in RANGE_VERSIONS and path.startswith('range-traces/') and path.endswith('.json'):
             range_traces[PurePosixPath(path).stem] = json.loads(payload)
         elif manifest.get('spec_version') in RIDOC_INDEPENDENT_STATE_SPEC_VERSIONS and path not in {'manifest.json', 'package.json', 'evidence/index.json'}:
             raise RidocV3Error('RIDOC contains undeclared learning objects')
     restored = RidocArchiveV3(manifest=manifest, package=package, nodes=nodes, documents=documents, evidence=evidence, assets=assets, revision=RidocRevision(value=revision), document_states=document_states, node_refs=node_refs, range_proofs=range_proofs, range_traces=range_traces)
-    validate_ridoc_v3(restored)
+    validate_ridoc_v3(restored, require_interactive_version=True)
     return restored

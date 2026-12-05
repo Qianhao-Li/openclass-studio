@@ -131,6 +131,7 @@ async function main() {
     }
     await command(python, ["-m", "pip", "install", "-e", ".[dev]"]);
     await command("npm", ["ci", "--ignore-scripts"]);
+    await command("npm", ["run", "build:board-visuals"]);
     return;
   }
   if (!fs.existsSync(python)) throw new Error("Run npm run studio:setup to install Studio first.");
