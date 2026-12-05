@@ -1,0 +1,5 @@
+export function object(value: unknown): Record<string, unknown> {
+  if (!value || Array.isArray(value) || typeof value !== "object")
+    throw new Error("Expected an object");
+  return value as Record<string, unknown>;
+}

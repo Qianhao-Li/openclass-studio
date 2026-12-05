@@ -1,5 +1,7 @@
 """Range History's draft adapter. Only the owning edit service writes courses."""
 from __future__ import annotations
+
+from openclass_core.services.ridoc_versions import INDEPENDENT_VERSIONS
 from copy import deepcopy
 from typing import Any
 from openclass_core.models import BoardDocument
@@ -13,7 +15,7 @@ def source_actions(archive, lesson_id: str, branch_name: str):
     return verified_source_actions(archive, lesson_id, branch_name, lambda: _source_actions(archive, lesson_id, branch_name))
 
 def _source_actions(archive, lesson_id: str, branch_name: str):
-    if archive.manifest.get('spec_version') not in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') not in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34 import upgrade_archive
         archive = deepcopy(archive)
         upgrade_archive(archive)

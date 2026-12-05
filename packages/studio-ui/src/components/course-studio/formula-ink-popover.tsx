@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Eraser, PenLine, RefreshCcw, Send, TextQuote, X } from "lucide-react";
+import { Box, ChartNoAxesCombined, Eraser, PenLine, RefreshCcw, Send, TextQuote, X } from "lucide-react";
 import { useState } from "react";
 
 import type { SelectionPopoverPosition } from "./selection-utils";
@@ -18,6 +18,7 @@ type FormulaInkPopoverProps = {
   sourceLatex: string;
   disabled?: boolean;
   onReference: () => void;
+  onPlot?: () => void;
   onGeometryReference: () => void;
   onSubmit: (payload: FormulaInkSubmitPayload) => boolean;
 };
@@ -27,6 +28,7 @@ export function FormulaInkPopover({
   sourceLatex,
   disabled = false,
   onReference,
+  onPlot,
   onGeometryReference,
   onSubmit,
 }: FormulaInkPopoverProps) {
@@ -100,6 +102,16 @@ export function FormulaInkPopover({
 
           Reference to graphics
         </button>
+        {onPlot && (
+          <>
+            <span className="h-5 w-px bg-gray-200" aria-hidden="true" />
+            <button type="button" onClick={onPlot}
+              className="inline-flex h-10 items-center gap-2 px-3.5 text-[13px] font-medium text-gray-800 transition-colors hover:bg-gray-50">
+              <ChartNoAxesCombined className="h-4 w-4" aria-hidden="true" />
+              Plot formula
+            </button>
+          </>
+        )}
       </div>
     );
   }

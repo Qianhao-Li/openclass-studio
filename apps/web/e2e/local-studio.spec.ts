@@ -215,3 +215,93 @@ test("a sign-in failure keeps the local editor available and does not show a con
   await page.getByRole("button", { name: "Close platform connection", exact: true }).click();
   await expect(page.locator(".ProseMirror").first()).toHaveAttribute("contenteditable", "true");
 });
+
+test("a portable 3.7 course displays interactive readings and retains them after editing", async ({ page, context, baseURL }) => {
+  const root = path.resolve(__dirname, "../../..");
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "studio-interactive-browser-"));
+  try {
+    const fixture = process.env.OPENCLASS_STUDIO_INTERACTIVE_FIXTURE || path.join(directory, "chart.ridoc");
+    if (!process.env.OPENCLASS_STUDIO_INTERACTIVE_FIXTURE) {
+      execFileSync(path.join(root, ".venv/bin/python"), [
+        path.join(root, "apps/api/tests/test_studio_interactive_course.py"),
+        path.join(directory, "author"),
+        fixture,
+      ], { cwd: root, timeout: 60_000 });
+    }
+    const external: string[] = [];
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (["127.0.0.1", "localhost"].includes(url.hostname)) return route.continue();
+      external.push(url.origin);
+      return route.abort();
+    });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
+    await page.goto("/studio");
+    await openLocalCourses(page);
+    await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
+
+    const visual = page.locator('.ProseMirror [data-type="interactive-visual-block"]').first();
+    await expect(visual).toHaveAttribute("data-visual-ready", "true");
+    const frame = visual.frameLocator("iframe").frameLocator("iframe");
+    await expect(frame.getByText("North: 12 kWh")).toBeVisible();
+    await frame.getByRole("button", { name: "Select South" }).click();
+    await expect(frame.getByText("South: 27 kWh")).toBeVisible();
+    await visual.getByRole("button", { name: "Copy reading" }).click();
+    await expect(visual.getByRole("status")).toHaveText("Reading copied.");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("South: 27 kWh");
+
+    const paragraph = page.locator(".ProseMirror > p").first();
+    await paragraph.click();
+    await page.keyboard.press("End");
+    const saved = page.waitForResponse((response) => /\/document\/save(?:\?|$)/.test(response.url()) && response.request().method() === "POST");
+    await page.keyboard.insertText(" Checked locally.");
+    expect((await saved).ok()).toBeTruthy();
+    await page.reload();
+    await expect(page.locator(".ProseMirror").first()).toContainText("Checked locally.");
+    await expect(visual).toHaveAttribute("data-visual-ready", "true");
+    await expect(frame.getByText("North: 12 kWh")).toBeVisible();
+    await expect(page.getByRole("group", { name: "Reply actions" }).first()).toBeVisible();
+    expect(external).toEqual([]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("selected equations open interactive plots with the local renderer", async ({ page, context }) => {
+  const root = path.resolve(__dirname, "../../..");
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "studio-formula-browser-"));
+  try {
+    const fixture = path.join(directory, "formulas.ridoc");
+    execFileSync(path.join(root, ".venv/bin/python"), [
+      path.join(root, "apps/api/tests/test_studio_interactive_course.py"),
+      path.join(directory, "author"),
+      fixture,
+    ], { cwd: root, timeout: 60_000 });
+    const external: string[] = [];
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (["127.0.0.1", "localhost"].includes(url.hostname)) return route.continue();
+      external.push(url.origin);
+      return route.abort();
+    });
+    await page.goto("/studio");
+    await openLocalCourses(page);
+    await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
+    const equations = page.locator('.ProseMirror [data-type="block-math"]');
+    await expect(equations).toHaveCount(2);
+    for (const [index, title] of ["y =", "z ="].entries()) {
+      await equations.nth(index).click();
+      await page.getByRole("button", { name: "Plot formula" }).click();
+      const preview = page.getByRole("dialog", { name: "Formula plot" });
+      await expect(preview).toBeVisible();
+      const plot = preview.frameLocator("iframe");
+      await expect(plot.locator("#oc-function-plot canvas")).toBeVisible();
+      await expect(plot.locator("#oc-title")).toContainText(title);
+      await preview.getByRole("button", { name: "Close plot" }).click();
+      await expect(preview).toHaveCount(0);
+    }
+    expect(external).toEqual([]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

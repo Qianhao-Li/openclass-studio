@@ -1,5 +1,7 @@
 """Native sequential C undo/redo. Original course facts are never rewritten."""
 from __future__ import annotations
+
+from openclass_core.services.ridoc_versions import INDEPENDENT_VERSIONS
 from typing import Any
 from openclass_core.models import RidocDocumentHistoryStepRequest, now_iso
 from openclass_core.services.ridoc_document_cursor import document_history_state, set_document_cursor
@@ -76,7 +78,7 @@ def step_document_history(store: Any, *, owner_user_id: str, package_id: str, le
         cursor = changes[position - 1] if request.direction == 'undo' else request.target_node_id
         previous = store._existing_index(owner_user_id, package_id)
         set_document_cursor(archive, lesson_id, graph.current_branch, cursor, changes[-1])
-        if archive.manifest.get('spec_version') not in {'3.4', '3.5'}:
+        if archive.manifest.get('spec_version') not in INDEPENDENT_VERSIONS:
             archive.manifest['spec_version'] = RIDOC_V3_DOCUMENT_CURSOR_SPEC_VERSION
         graph.updated_at = now_iso()
         new_revision = ridoc_revision_for_archive(archive)

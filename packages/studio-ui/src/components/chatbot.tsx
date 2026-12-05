@@ -11,14 +11,9 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Copy,
-  GitFork,
   LoaderCircle,
   MessageSquare,
   MoveUpRight,
-  PencilLine,
-  RefreshCcw,
-  Trash2,
   X,
 } from "lucide-react";
 
@@ -27,7 +22,7 @@ import {
   publicAgentActivityLabel,
   publicAgentActivityText,
 } from "../lib/agent-activity";
-import { writeTextToClipboard } from "../lib/clipboard";
+import { ChatMessageActions, type MessageActionsProps } from "./course-studio/chat-message-actions";
 import { markdownToChatHtml } from "../lib/markdown";
 import type {
   AgentActivityEvent,
@@ -186,12 +181,6 @@ export function CourseChatMessage({
   message,
   onContinueTeaching,
   onFollowUpSuggestion,
-  onStartEdit,
-  onRegenerate,
-  onFork,
-  onDelete,
-  deleteLabel = "Hide conversation",
-  deleteDisabledReason,
   isEditing = false,
   editingContent = "",
   onEditingContentChange,
@@ -199,16 +188,11 @@ export function CourseChatMessage({
   onSubmitEdit,
   onOpenSourceCitation,
   isEditDisabled = false,
-}: {
+  ...actions
+}: MessageActionsProps & {
   message: CourseChatMessageView;
   onContinueTeaching?: () => void;
   onFollowUpSuggestion?: (suggestion: string) => void;
-  onStartEdit?: () => void;
-  onRegenerate?: () => void;
-  onFork?: () => void;
-  onDelete?: () => void;
-  deleteLabel?: string;
-  deleteDisabledReason?: string | null;
   isEditing?: boolean;
   editingContent?: string;
   onEditingContentChange?: (value: string) => void;
@@ -217,7 +201,6 @@ export function CourseChatMessage({
   onOpenSourceCitation?: (citation: SourceCitation) => void | Promise<void>;
   isEditDisabled?: boolean;
 }) {
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
   const isAssistant = message.role === "assistant";
   const isPending = message.status === "pending";
   const isError = message.status === "error";
@@ -228,17 +211,8 @@ export function CourseChatMessage({
   const sourceCitations = message.sourceCitations ?? [];
   const hasContent = message.content.trim().length > 0;
 
-  async function copyMessage() {
-    if (!hasContent) {
-      return;
-    }
-    const succeeded = await writeTextToClipboard(message.content);
-    setCopyStatus(succeeded ? "copied" : "error");
-    window.setTimeout(() => setCopyStatus("idle"), 1600);
-  }
-
   return (
-    <article className={clsx("group flex gap-3", !isAssistant && "justify-end")}>
+    <article className={clsx("@container/message flex gap-3", !isAssistant && "justify-end")}>
       {isAssistant ? (
         <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-900 shadow-sm">
           {isPending ? (
@@ -409,68 +383,7 @@ export function CourseChatMessage({
           </div>
         ) : null}
 
-        {hasContent && !isEditing ? (
-          <div
-            className={clsx(
-              "flex items-center gap-1 opacity-0 transition group-hover:opacity-100",
-              !isAssistant && "justify-end"
-            )}
-          >
-            {!isAssistant && onStartEdit ? (
-              <button
-                type="button"
-                onClick={onStartEdit}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
-                title="edit this message"
-              >
-                <PencilLine className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-            {!isAssistant && onDelete ? (
-              <button
-                type="button"
-                onClick={onDelete}
-                disabled={Boolean(deleteDisabledReason)}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
-                aria-label={deleteLabel}
-                title={deleteDisabledReason || deleteLabel}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-            {isAssistant && onRegenerate ? (
-              <button
-                type="button"
-                onClick={onRegenerate}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
-                title="Regenerate answer"
-                aria-label="Regenerate answer"
-              >
-                <RefreshCcw className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-            {isAssistant && onFork ? (
-              <button
-                type="button"
-                onClick={onFork}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
-                title="Fork from here"
-                aria-label="Fork from here"
-              >
-                <GitFork className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => void copyMessage()}
-              aria-label={copyStatus === "copied" ? "Copied" : copyStatus === "error" ? "Copy failed" : "copy"}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-medium text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
-            >
-              {copyStatus === "copied" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copyStatus === "copied" ? "Copied" : copyStatus === "error" ? "Copy failed" : "copy"}
-            </button>
-          </div>
-        ) : null}
+        {hasContent && !isEditing && <ChatMessageActions message={message} {...actions} />}
       </div>
     </article>
   );

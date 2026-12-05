@@ -1,5 +1,7 @@
 """Branch-local document position over immutable, complete learning history."""
 from __future__ import annotations
+
+from openclass_core.services.ridoc_versions import INDEPENDENT_VERSIONS, RANGE_VERSIONS
 import hashlib
 from typing import Any
 from openclass_core.services.ridoc_learning_sequence import branch_sequence, replay_sequence, require_replay
@@ -8,7 +10,7 @@ from openclass_core.services.ridoc_v3 import RIDOC_V3_CURSOR_SPEC_VERSIONS, Rido
 def set_document_cursor(archive: RidocArchiveV3, lesson_id: str, branch_name: str, cursor: str, last: str) -> None:
     branch = archive.package.lessons[lesson_id].branches[branch_name]
     branch.document_cursor_node_id = None if cursor == last else cursor
-    if archive.manifest.get('spec_version') == '3.5':
+    if archive.manifest.get('spec_version') in RANGE_VERSIONS:
         occurrence = branch.document_occurrences[cursor]
         branch.current_state_ref = occurrence.after_state_ref
         branch.current_trace_ref = occurrence.output_trace_ref
@@ -22,7 +24,7 @@ def document_history_state(archive: RidocArchiveV3, lesson_id: str, branch_name:
     if branch is None:
         raise RidocV3Error('RIDOC branch is unavailable')
     sequence = branch_sequence(archive, lesson_id, name)
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34_states import saved_replay
         saved_replay(archive, lesson_id, sequence, branch_name=name)
     else:
@@ -43,7 +45,7 @@ def applied_branch_sequence(archive: RidocArchiveV3, lesson_id: str, branch_name
     return [identity for identity in branch_sequence(archive, lesson_id, branch_name) if identity not in withdrawn]
 
 def applied_branch_replay(archive: RidocArchiveV3, lesson_id: str, branch_name: str | None=None) -> dict[str, Any]:
-    if archive.manifest.get('spec_version') in {'3.4', '3.5'}:
+    if archive.manifest.get('spec_version') in INDEPENDENT_VERSIONS:
         from openclass_core.services.ridoc_v34_states import saved_replay
         return saved_replay(archive, lesson_id, applied_branch_sequence(archive, lesson_id, branch_name), branch_name=branch_name)
     return require_replay(replay_sequence(archive, lesson_id, applied_branch_sequence(archive, lesson_id, branch_name)))

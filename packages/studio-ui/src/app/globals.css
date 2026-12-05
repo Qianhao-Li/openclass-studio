@@ -1537,3 +1537,36 @@ select {
 }
 
 @source "../";
+
+.word-editor__interactive-visual {
+  margin-block: 1rem;
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+}
+.word-editor__interactive-visual > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.word-editor__interactive-visual button {
+  padding: .25rem .5rem;
+  border: 1px solid var(--border);
+  border-radius: .375rem;
+  cursor: pointer;
+}
+.word-editor__interactive-visual button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+.word-editor__interactive-visual iframe {
+  inline-size: 100%;
+  border: 0;
+}
+.word-editor__interactive-visual img { max-inline-size: 100%; }
+.word-editor__interactive-visual [role="status"],
+.word-editor__interactive-caption {
+  color: var(--muted);
+  font-size: .875rem;
+}

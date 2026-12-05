@@ -4,6 +4,8 @@ The objects below are content-addressed replay proofs, not another history. A
 proof can only derive from the original C or an already verified C occurrence.
 """
 from __future__ import annotations
+
+from openclass_core.services.ridoc_versions import RANGE_VERSIONS
 from copy import deepcopy
 from dataclasses import replace
 from typing import Any
@@ -20,7 +22,7 @@ def _copy_back(target: RidocArchiveV3, source: RidocArchiveV3) -> None:
 def prepare_range_archive(archive: RidocArchiveV3) -> None:
     """Upgrade only the supplied in-memory copy; readers never call this."""
     validate_ridoc_v3(archive)
-    if archive.manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION:
+    if archive.manifest.get('spec_version') in RANGE_VERSIONS:
         return
     edited = deepcopy(archive)
     upgrade_archive(edited)

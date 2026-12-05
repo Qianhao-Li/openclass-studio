@@ -14,6 +14,7 @@ import {
 import { useRef, useState, type Dispatch, type HTMLAttributes, type ReactNode, type RefObject, type SetStateAction } from "react";
 
 import { CourseChatMessage } from "../chatbot";
+import type { MessageSpeech } from "./chat-message-actions";
 import { ChatAttachmentChips, ChatAttachmentMenu } from "./chat-attachment-menu";
 import { CodexModelSettingsPicker } from "./codex-model-settings-picker";
 import {
@@ -483,7 +484,7 @@ type CourseStudioChatSidebarProps = {
   onSelectRealtimeModel: (option: AIModelOption) => void;
   onVoiceToggle: () => void | Promise<void>;
   onResolveCodexLiveTask: (delegationId: string, action: CodexLiveTaskAction) => boolean;
-  onSpeakMessage: (content: string) => void | Promise<void>;
+  speech?: MessageSpeech;
   onExitPreviewMode: () => void;
   onClearSelection: () => void;
   onUpdateComposerState: (updater: (current: LessonComposerState) => LessonComposerState) => void;
@@ -550,7 +551,7 @@ export function CourseStudioChatSidebar({
   onSelectRealtimeModel,
   onVoiceToggle,
   onResolveCodexLiveTask,
-  onSpeakMessage,
+  speech,
   onExitPreviewMode,
   onClearSelection,
   onUpdateComposerState,
@@ -618,7 +619,7 @@ export function CourseStudioChatSidebar({
           )}
         />
       </div>
-      <div className="flex-1 overflow-y-auto p-6 custom-scrollbar">
+      <div data-chat-scroll-area className="flex-1 overflow-y-auto p-6 custom-scrollbar">
         <div className="space-y-6">
           <CurrentNeedCard
             activeBoardTask={!isPreviewMode ? activeBoardTask : null}
@@ -658,6 +659,7 @@ export function CourseStudioChatSidebar({
               >
                 <CourseChatMessage
                   message={message}
+                  speech={speech}
                   onRegenerate={
                     ridocBranchingEnabled &&
                     !forkSourceMessage &&
@@ -732,18 +734,6 @@ export function CourseStudioChatSidebar({
                   }
                   onOpenSourceCitation={(citation) => openSourceCitation(citation)}
                 />
-                {message.role === "assistant" && message.status === "ready" && message.content.trim() ? (
-                  <button
-                    type="button"
-                    onClick={() => void onSpeakMessage(message.content)}
-                    className="ml-11 mt-1 inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[11px] text-gray-500 transition hover:bg-gray-100 hover:text-gray-900"
-                    aria-label="Report this reply"
-                  >
-                    <Volume2 className="h-3 w-3" />
-
-                    broadcast
-                  </button>
-                ) : null}
               </div>
             ))}
             <CodexLiveLoadingMessage state={codexLiveTaskState} statusText={voiceStatusText} />

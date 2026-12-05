@@ -1,8 +1,10 @@
 """Explicit reference impact and permanent entity removal without retargeting."""
 from __future__ import annotations
+
+from openclass_core.services.ridoc_versions import RANGE_VERSIONS
 from copy import deepcopy
 from typing import Any, Iterator
-from openclass_core.services.ridoc_v3 import RIDOC_V35_SPEC_VERSION, RidocArchiveV3, RidocDocumentNode, RidocMessageNode, RidocV3Error
+from openclass_core.services.ridoc_v3 import RidocArchiveV3, RidocDocumentNode, RidocMessageNode, RidocV3Error
 from openclass_core.services.ridoc_v34_states import upgrade_archive
 _METADATA_REFS = {'merge_base_commit_id', 'merge_base_node_id', 'merge_target_head_commit_id', 'merge_source_head_commit_id', 'document_parent_commit_id', 'history_branch_source_node_id', 'branch_origin_node_id'}
 
@@ -155,7 +157,7 @@ def remove_nodes(archive: RidocArchiveV3, pending: dict[str, list[str]]) -> list
             if node.branch_origin_node_id in ids:
                 node.branch_origin_deleted = True
         for branch in graph.branches.values():
-            if edited.manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION:
+            if edited.manifest.get('spec_version') in RANGE_VERSIONS:
                 from openclass_core.services.ridoc_v34_states import archive_state
                 branch.current_state_ref = archive_state(edited, lesson_id, branch.name)['state_ref']
             original = list(branch.learning_node_ids)

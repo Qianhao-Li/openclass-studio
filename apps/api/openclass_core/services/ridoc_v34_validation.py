@@ -1,14 +1,16 @@
 """Validate independent saved facts without inventing deleted producers."""
 from __future__ import annotations
+
+from openclass_core.services.ridoc_versions import RANGE_VERSIONS
 from dataclasses import replace
 from openclass_core.models import BoardDocument
 from openclass_core.services.ridoc_document_actions import initial_versions, objects
-from openclass_core.services.ridoc_v3 import RIDOC_V35_SPEC_VERSION, RidocArchiveV3, RidocDocumentNode, RidocMessageNode, RidocV3Error, _reject_runtime_metadata, content_hash
+from openclass_core.services.ridoc_v3 import RidocArchiveV3, RidocDocumentNode, RidocMessageNode, RidocV3Error, _reject_runtime_metadata, content_hash
 from openclass_core.services.ridoc_v34_references import node_reference_ids, state_producers
 from openclass_core.services.ridoc_v34_states import advance, resolve_ref, saved_replay, state
 
 def validate_archive(archive: RidocArchiveV3) -> None:
-    range_format = archive.manifest.get('spec_version') == RIDOC_V35_SPEC_VERSION
+    range_format = archive.manifest.get('spec_version') in RANGE_VERSIONS
     if not range_format and (archive.range_proofs or archive.range_traces or any((branch.current_state_ref or branch.current_trace_ref or any((occurrence.range_proof_ref or occurrence.input_trace_ref or occurrence.output_trace_ref for occurrence in branch.document_occurrences.values())) for graph in archive.package.lessons.values() for branch in graph.branches.values()))):
         raise RidocV3Error('Range replay proofs and independent current branch states require RIDOC 3.5')
     if archive.manifest.get('replay_mode') != 'independent_document_states':

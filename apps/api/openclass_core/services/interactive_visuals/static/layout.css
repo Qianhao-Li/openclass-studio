@@ -1,0 +1,68 @@
+body>main[data-oc-layout="adjacent"]{display:grid;grid-template-columns:minmax(0,1fr) 260px;grid-template-areas:"title title" "scene controls" "status status" "notes notes";gap:12px 16px;align-items:start;max-width:1440px;padding:16px;margin:auto}
+body>main[data-oc-layout]>#oc-title{grid-area:title;margin:0}
+body>main[data-oc-layout]>#oc-scene{grid-area:scene;min-width:0}
+body>main[data-oc-layout]>#oc-panel{grid-area:controls;position:sticky;top:12px;align-self:start;min-width:0;max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;padding:12px;border:1px solid #cbd9e5;border-radius:10px;background:#f5f9fc;box-shadow:0 2px 8px #1838520a;z-index:2}
+#oc-panel>#oc-panel-title{margin:0 0 12px;font:600 13px/1.4 system-ui;color:#23465e}
+#oc-panel[data-scrollable="true"]>#oc-panel-title::after{content:" · 可滚动 / Scroll";font-weight:400;font-size:11px;color:#607486}
+#oc-panel>#oc-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:0}
+#oc-panel #oc-controls>label{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-width:0;font-size:12px}
+#oc-panel #oc-controls>label>span{grid-column:1/-1}
+#oc-panel #oc-controls input[type=range]{width:100%;min-width:0}
+#oc-panel #oc-controls output{white-space:nowrap;font-size:11px;font-variant-numeric:tabular-nums}
+#oc-panel #oc-controls label:has(>input[type=range]){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#oc-panel #oc-controls label:has(>input[type=range])>span{grid-column:1;grid-row:1}
+#oc-panel #oc-controls label:has(>input[type=range])>output{grid-column:2;grid-row:1;text-align:end;white-space:normal;overflow-wrap:anywhere}
+#oc-panel #oc-controls label>input[type=range]{grid-column:1/-1;grid-row:2;box-sizing:border-box;margin-inline:0;touch-action:pan-y}
+#oc-panel #oc-controls select{width:100%;min-width:0;grid-column:1/-1}
+#oc-panel #oc-controls label:has(select)>output,#oc-panel #oc-controls label:has(input[type=checkbox])>output{display:none}
+#oc-panel #oc-controls label:has(input[type=checkbox]){grid-template-columns:auto 1fr}
+#oc-panel #oc-controls label:has(input[type=checkbox])>span{grid-column:2;grid-row:1}
+#oc-panel #oc-controls input[type=checkbox]{grid-column:1;grid-row:1}
+#oc-panel>#oc-timeline{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #d8e3ec;font-size:12px;align-items:center}
+#oc-panel #oc-timeline>[data-current-stage]{order:0;grid-column:1/-1;font-weight:600;overflow-wrap:anywhere}
+#oc-panel #oc-timeline>[data-action=play]{order:1;grid-column:1}
+#oc-panel #oc-timeline>[data-action=speed]{order:2;grid-column:2}
+#oc-panel #oc-timeline>[data-action=seek]{order:3;grid-column:1/-1;min-width:0;width:100%}
+#oc-panel #oc-timeline>output:not([data-current-stage]){order:4;grid-column:1/-1;font-variant-numeric:tabular-nums}
+#oc-panel #oc-timeline>small{order:5;grid-column:1/-1;color:#607486}
+#oc-panel #oc-timeline>select:not([data-action=speed]){order:6;grid-column:1/-1;min-width:0;width:100%}
+#oc-panel #oc-timeline>[data-action=reset]{order:7;grid-column:1/-1}
+body>main[data-oc-layout]>#oc-status{grid-area:status;margin:0}
+body>main[data-oc-layout]>details{grid-area:notes}
+@media(max-width:959px){
+ body>main[data-oc-layout="adjacent"]{grid-template-columns:minmax(0,1fr);grid-template-areas:"title" "controls" "scene" "status" "notes";gap:10px;padding:10px}
+ body>main[data-oc-layout]>#oc-panel{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:8px 14px;top:0;max-height:min(44dvh,360px);margin-top:0!important;padding:10px}
+ #oc-panel>#oc-panel-title{grid-column:1/-1;margin:0}
+ #oc-panel>#oc-controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+ #oc-panel>#oc-timeline{margin:0;padding:0 0 0 12px;border-top:0;border-left:1px solid #d8e3ec;gap:6px}
+}
+@media(max-width:519px){
+ body>main[data-oc-layout]>#oc-panel{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;max-height:min(56dvh,460px);overflow:hidden}
+ #oc-panel>#oc-controls{grid-template-columns:minmax(0,1fr);min-height:0;overflow:auto;overscroll-behavior:contain}
+ #oc-panel>#oc-timeline{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 0;border-left:0;border-top:1px solid #d8e3ec}
+ #oc-panel #oc-timeline>[data-current-stage],#oc-panel #oc-timeline>small{flex:1 1 100%}
+ #oc-panel #oc-timeline>[data-action=seek]{flex:1 1 120px;width:0}
+ #oc-panel #oc-timeline>select:not([data-action=speed]){flex:1 1 140px;width:0}
+}
+
+/* The compiled 3D view owns both the canvas and its live value table. */
+@media(min-width:560px){
+  #oc-scene:has(> .oc-space[data-oc-primary] + dl){
+    display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(8.5rem,26%);
+    align-items:start;
+    gap:8px;
+  }
+  #oc-scene > .oc-space[data-oc-primary]{min-width:0}
+  #oc-scene > .oc-space[data-oc-primary] + dl{
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:0;
+    min-width:0;
+    max-height:clamp(240px,45vw,370px);
+    overflow:auto;
+    overflow-wrap:anywhere;
+    padding:.5rem;
+  }
+  #oc-scene > .oc-space + dl > dd{margin:0 0 .5rem}
+}

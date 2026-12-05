@@ -14,6 +14,7 @@ npm run studio:setup
 npm run studio
 ```
 
+After updating a checkout, run `npm run studio:setup` to refresh its dependencies.
 For development, run `npm run studio -- --dev`.
 The launcher opens http://127.0.0.1:3510/studio. It never registers a platform
 account or reads a platform `.env`. Data persists outside the source checkout:
@@ -26,6 +27,12 @@ without a platform account or internet connection after installation. Cloud AI
 requires an internet connection and a supported personal model account or API key.
 Personal credentials stay on the device. Platform connection is optional and does
 not change ownership of local courses or authorize automatic uploads.
+
+Studio opens RIDOC 3.0–3.7 courses, including Board visualizations and the
+resources needed to replay them offline. The Board can copy the current reading
+from an interactive figure, plot supported selected equations locally, and
+export a self-contained HTML view. See the
+[public course specification](https://github.com/Qianhao-Li/agent-package-spec/blob/main/profiles/openclass.lesson/ridoc-v3-mapping.md).
 
 To use your OpenClass account credits, open the avatar menu and choose **Sign in
 to OpenClass**. The official site opens in another tab. Sign in with a login method

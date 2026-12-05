@@ -53,4 +53,4 @@ include = ["openclass_core*"]
 exclude = ["data*"]
 
 [tool.setuptools.package-data]
-openclass_core = ["services/*.ts", "services/**/*.ts"]
+openclass_core = ["services/*.ts", "services/**/*.ts", "services/interactive_visuals/static/*"]

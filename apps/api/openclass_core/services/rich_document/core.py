@@ -609,6 +609,9 @@ def _html_node_to_blocks(node: dict[str, Any]) -> list[dict[str, Any]]:
     attrs = node.get('attrs', {})
     children = node.get('children', [])
     node_type = (attrs.get('data-type') or '').strip()
+    if node_type == 'interactive-visual-block':
+        from openclass_core.services.interactive_visuals.document import parse_node_attrs
+        return [{'type': 'interactiveVisualBlock', 'attrs': parse_node_attrs(attrs)}]
     if node_type == 'resource-visual-block':
         return [{'type': 'resourceVisualBlock', 'attrs': _resource_visual_attrs(attrs)}]
     if node_type == 'citation-reference':
@@ -681,7 +684,7 @@ def _html_children_to_blocks(children: list[Any]) -> list[dict[str, Any]]:
             continue
         if not isinstance(child, dict):
             continue
-        if child.get('tag') in _HTML_BLOCK_TAGS or (child.get('attrs', {}).get('data-type') or '').strip() in {'block-math', 'page-break', 'resource-visual-block'}:
+        if child.get('tag') in _HTML_BLOCK_TAGS or (child.get('attrs', {}).get('data-type') or '').strip() in {'block-math', 'page-break', 'resource-visual-block', 'interactive-visual-block'}:
             if inline_children:
                 paragraph = _text_block_node('paragraph', {}, _html_inline_nodes(inline_children))
                 if paragraph.get('content'):
@@ -799,6 +802,9 @@ def _tiptap_node_to_html(node: dict[str, Any]) -> str:
         return f'<img src="{src}" alt="{alt}"{title_attr}>'
     if node_type == 'pageBreak':
         return '<div data-type="page-break"></div>'
+    if node_type == 'interactiveVisualBlock':
+        from openclass_core.services.interactive_visuals.document import node_html
+        return node_html(attrs)
     if node_type == 'resourceVisualBlock':
         return _resource_visual_html(attrs)
     return children
@@ -967,6 +973,9 @@ def _markdown_blocks(nodes: list[dict[str, Any]], *, list_depth: int=0) -> list[
             alt = str(attrs.get('alt') or '').strip()
             if src:
                 blocks.append(f'![{alt}]({src})')
+        elif node_type == 'interactiveVisualBlock':
+            from openclass_core.services.interactive_visuals.document import node_markdown
+            blocks.append(node_markdown(node.get('attrs', {})))
         elif node_type == 'resourceVisualBlock':
             attrs = node.get('attrs', {})
             caption = str(attrs.get('caption') or '资料视觉素材').strip()
@@ -1325,6 +1334,8 @@ def _repair_existing_document(document: BoardDocument) -> BoardDocument:
 def _would_downgrade_existing_rich_structure(current_document: BoardDocument, upgraded_document: BoardDocument) -> bool:
     current_counts = rich_structure_counts(current_document)
     upgraded_counts = rich_structure_counts(upgraded_document)
+    if current_counts.get('interactiveVisualBlock', 0) > upgraded_counts.get('interactiveVisualBlock', 0):
+        return True
     if current_counts.get('resourceVisualBlock', 0) > upgraded_counts.get('resourceVisualBlock', 0):
         return True
     current_score = rich_structure_score(current_counts)
@@ -1342,7 +1353,7 @@ def document_changed(left: BoardDocument, right: BoardDocument) -> bool:
     return left.title != right.title or left.content_html.strip() != right.content_html.strip() or left.content_text.strip() != right.content_text.strip() or (left.page_settings.model_dump(mode='json') != right.page_settings.model_dump(mode='json'))
 
 def rich_structure_counts(document: BoardDocument) -> dict[str, int]:
-    counts = {'heading': 0, 'bold': 0, 'italic': 0, 'bulletList': 0, 'orderedList': 0, 'listItem': 0, 'table': 0, 'resourceVisualBlock': 0, 'blockquote': 0, 'paragraph': 0, 'citationReference': 0, 'citationRef': 0}
+    counts = {'heading': 0, 'bold': 0, 'italic': 0, 'bulletList': 0, 'orderedList': 0, 'listItem': 0, 'table': 0, 'resourceVisualBlock': 0, 'interactiveVisualBlock': 0, 'blockquote': 0, 'paragraph': 0, 'citationReference': 0, 'citationRef': 0}
 
     def walk(value: Any) -> None:
         if isinstance(value, dict):
@@ -1365,7 +1376,7 @@ def rich_structure_counts(document: BoardDocument) -> dict[str, int]:
     return counts
 
 def rich_structure_score(counts: dict[str, int]) -> int:
-    return counts.get('heading', 0) * 3 + counts.get('table', 0) * 4 + counts.get('resourceVisualBlock', 0) * 8 + counts.get('bulletList', 0) * 2 + counts.get('orderedList', 0) * 2 + counts.get('listItem', 0) + counts.get('blockquote', 0) * 2 + counts.get('bold', 0) + counts.get('italic', 0) + counts.get('resourceVisualBlock', 0) * 4 + counts.get('citationReference', 0) * 2 + counts.get('citationRef', 0)
+    return counts.get('heading', 0) * 3 + counts.get('table', 0) * 4 + (counts.get('resourceVisualBlock', 0) + counts.get('interactiveVisualBlock', 0)) * 8 + counts.get('bulletList', 0) * 2 + counts.get('orderedList', 0) * 2 + counts.get('listItem', 0) + counts.get('blockquote', 0) * 2 + counts.get('bold', 0) + counts.get('italic', 0) + counts.get('resourceVisualBlock', 0) * 4 + counts.get('citationReference', 0) * 2 + counts.get('citationRef', 0)
 
 def _compact_node_text(value: Any) -> str:
     parts: list[str] = []
@@ -1438,7 +1449,10 @@ def would_flatten_rich_document(*, current_document: BoardDocument, new_document
         return False
     old_counts = rich_structure_counts(current_document)
     new_counts = rich_structure_counts(new_document)
-    if not allow_structure_removal and old_counts.get('resourceVisualBlock', 0) > new_counts.get('resourceVisualBlock', 0):
+    if not allow_structure_removal and any(
+        old_counts.get(node_type, 0) > new_counts.get(node_type, 0)
+        for node_type in ('resourceVisualBlock', 'interactiveVisualBlock')
+    ):
         return True
     old_score = rich_structure_score(old_counts)
     if old_score < 8:

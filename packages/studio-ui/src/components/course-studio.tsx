@@ -865,7 +865,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
             void handleVoiceToggle();
           }}
           onResolveCodexLiveTask={resolveCodexLiveTask}
-          onSpeakMessage={chatSpeech.speakMessage}
+          speech={chatSpeech.speechOptions.available ? chatSpeech : undefined}
           onExitPreviewMode={() => { if (lessonPackage.isPlaybackActive) lessonPackage.exitPlayback(); else history.exitChatPreviewMode(); }}
           onClearSelection={clearSelection}
           onUpdateComposerState={updateActiveLessonComposerState}
