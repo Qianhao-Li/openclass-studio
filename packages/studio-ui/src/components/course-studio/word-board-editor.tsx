@@ -27,6 +27,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Bold,
+  ChartNoAxesCombined,
   ChevronDown,
   ChevronUp,
   ClipboardList,
@@ -789,7 +790,9 @@ export function WordBoardEditor({
   const [pageZoom, setPageZoom] = useState(PAGE_ZOOM_DEFAULT);
   const [activeFormulaSelection, setActiveFormulaSelection] = useState<ActiveFormulaSelection | null>(null);
   const [plotEquation, setPlotEquation] = useState<BaseEquation | null>(null);
-  const formulaToPlot = activeFormulaSelection ? selectedEquation(activeFormulaSelection.latex) : null;
+  const formulaToPlot = !readOnly && activeFormulaSelection?.documentId === document.id
+    ? selectedEquation(activeFormulaSelection.latex)
+    : null;
   const documentJson =
     document.content_json && Object.keys(document.content_json).length ? document.content_json : null;
   const editorContent = documentJson ?? (document.content_html.trim() || "<p></p>");
@@ -1892,6 +1895,22 @@ export function WordBoardEditor({
 
               Page(PAGE)
             </RibbonTabButton>
+            <button
+              type="button"
+              aria-label="Plot formula"
+              title={formulaToPlot ? "Plot the selected formula" : "Select a function to plot"}
+              disabled={!formulaToPlot}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (!formulaToPlot) return;
+                setActiveFormulaSelection(null);
+                setPlotEquation(formulaToPlot);
+              }}
+              className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:text-gray-400"
+            >
+              <ChartNoAxesCombined className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden min-[550px]:inline">Plot formula</span>
+            </button>
           </div>
           <div className="custom-scrollbar flex items-center gap-3 overflow-x-auto px-5 py-3 whitespace-nowrap">
             {activeRibbonTab === "home" ? renderHomeRibbon() : null}
@@ -2015,10 +2034,6 @@ export function WordBoardEditor({
                     sourceLatex={activeFormulaSelection.latex}
                     disabled={readOnly}
                     onReference={() => onFormulaReference?.(activeFormulaSelection)}
-                    onPlot={formulaToPlot ? () => {
-                      setActiveFormulaSelection(null);
-                      setPlotEquation(formulaToPlot);
-                    } : undefined}
                     onGeometryReference={() => onFormulaGeometryReference?.(activeFormulaSelection)}
                     onSubmit={(payload) =>
                       onFormulaInkSubmit({

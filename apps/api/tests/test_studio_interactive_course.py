@@ -107,4 +107,5 @@ def test_ridoc37_import_preserves_resources_across_edits(tmp_path):
 if __name__ == "__main__":
     import sys
 
-    chart_course(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:])
+    _, lesson_id, *_ = chart_course(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:])
+    print(lesson_id)

@@ -273,12 +273,12 @@ test("selected equations open interactive plots with the local renderer", async 
   try {
     const fixture = path.join(directory, "formulas.ridoc");
     const marker = "Plot the equations in " + path.basename(directory) + ".";
-    execFileSync(path.join(root, ".venv/bin/python"), [
+    const lessonId = execFileSync(path.join(root, ".venv/bin/python"), [
       path.join(root, "apps/api/tests/test_studio_interactive_course.py"),
       path.join(directory, "author"),
       fixture,
       marker,
-    ], { cwd: root, timeout: 60_000 });
+    ], { cwd: root, encoding: "utf8", timeout: 60_000 }).trim();
     const external: string[] = [];
     await context.route("**/*", (route) => {
       const url = new URL(route.request().url());
@@ -289,13 +289,16 @@ test("selected equations open interactive plots with the local renderer", async 
     await page.goto("/studio");
     await openLocalCourses(page);
     await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
+    await expect.poll(() => new URL(page.url()).searchParams.get("lesson")).toBe(lessonId);
     const board = page.locator('.ProseMirror[contenteditable="true"]').filter({ hasText: marker });
     await expect(board).toBeVisible();
     const equations = board.locator(':scope > [data-type="block-math"]');
     await expect(equations).toHaveCount(2);
     for (const [index, title] of ["y =", "z ="].entries()) {
       await equations.nth(index).click();
-      await page.getByRole("button", { name: "Plot formula" }).click();
+      const plotButton = page.getByRole("button", { name: "Plot formula" });
+      await expect(plotButton).toBeEnabled();
+      await plotButton.click({ timeout: 15_000 });
       const preview = page.getByRole("dialog", { name: "Formula plot" });
       await expect(preview).toBeVisible();
       const plot = preview.frameLocator("iframe");

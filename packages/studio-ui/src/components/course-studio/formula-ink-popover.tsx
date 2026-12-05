@@ -1,8 +1,7 @@
 "use client";
 
-import { Box, ChartNoAxesCombined, Eraser, PenLine, RefreshCcw, Send, TextQuote, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { Box, Eraser, PenLine, RefreshCcw, Send, TextQuote, X } from "lucide-react";
+import { useState } from "react";
 
 import type { SelectionPopoverPosition } from "./selection-utils";
 import { useFormulaInkCanvas } from "../../hooks/course-studio/use-formula-ink-canvas";
@@ -19,7 +18,6 @@ type FormulaInkPopoverProps = {
   sourceLatex: string;
   disabled?: boolean;
   onReference: () => void;
-  onPlot?: () => void;
   onGeometryReference: () => void;
   onSubmit: (payload: FormulaInkSubmitPayload) => boolean;
 };
@@ -29,41 +27,12 @@ export function FormulaInkPopover({
   sourceLatex,
   disabled = false,
   onReference,
-  onPlot,
   onGeometryReference,
   onSubmit,
 }: FormulaInkPopoverProps) {
   const [expandedSourceLatex, setExpandedSourceLatex] = useState<string | null>(null);
   const { canvasRef, hasInk, clearCanvas, exportImage, canvasHandlers } = useFormulaInkCanvas();
   const isExpanded = expandedSourceLatex === sourceLatex;
-
-  const popupRef = useRef<HTMLDivElement>(null);
-  const hasPlot = onPlot !== undefined;
-
-  useLayoutEffect(() => {
-    const popup = popupRef.current;
-    if (!popup || !position) return;
-
-    function place() {
-      if (!popup || !position) return;
-      const margin = 8;
-      const { width, height } = popup.getBoundingClientRect();
-      const { clientWidth, clientHeight } = document.documentElement;
-      const left = Math.max(margin, Math.min(position.left - width / 2, clientWidth - width - margin));
-      const top = Math.max(margin, Math.min(position.top, clientHeight - height - margin));
-      popup.style.left = left + "px";
-      popup.style.top = top + "px";
-    }
-
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(popup);
-    window.addEventListener("resize", place);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", place);
-    };
-  }, [hasPlot, isExpanded, position]);
 
   if (!position || !sourceLatex.trim()) {
     return null;
@@ -87,10 +56,9 @@ export function FormulaInkPopover({
   }
 
   if (!isExpanded) {
-    return createPortal(
+    return (
       <div
-        ref={popupRef}
-        className="fixed z-[95] flex w-max max-w-[calc(100vw-1rem)] flex-wrap items-center overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg"
+        className="fixed z-[95] flex -translate-x-1/2 items-center overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg"
         style={{ left: position.left, top: position.top }}
         onMouseDown={(event) => event.preventDefault()}
       >
@@ -132,25 +100,13 @@ export function FormulaInkPopover({
 
           Reference to graphics
         </button>
-        {onPlot && (
-          <>
-            <span className="h-5 w-px bg-gray-200" aria-hidden="true" />
-            <button type="button" onClick={onPlot}
-              className="inline-flex h-10 items-center gap-2 px-3.5 text-[13px] font-medium text-gray-800 transition-colors hover:bg-gray-50">
-              <ChartNoAxesCombined className="h-4 w-4" aria-hidden="true" />
-              Plot formula
-            </button>
-          </>
-        )}
-      </div>,
-      document.body,
+      </div>
     );
   }
 
-  return createPortal(
+  return (
     <div
-      ref={popupRef}
-      className="fixed z-[96] w-[min(560px,calc(100vw-1rem))] max-h-[calc(100dvh-1rem)] overflow-auto rounded-2xl border border-gray-200 bg-white p-3 shadow-2xl"
+      className="fixed z-[96] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 rounded-2xl border border-gray-200 bg-white p-3 shadow-2xl"
       style={{ left: position.left, top: position.top }}
       onMouseDown={(event) => event.preventDefault()}
     >
@@ -215,7 +171,6 @@ export function FormulaInkPopover({
           </button>
         </div>
       </div>
-    </div>,
-    document.body,
+    </div>
   );
 }
