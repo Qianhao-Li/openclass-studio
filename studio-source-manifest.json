@@ -1623,7 +1623,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/ridoc_v3.py",
-      "sha256": "502b92785e5b5836a970a1616bc7a6ce6df5d1be111bf3a92ef61faf77fdc15f",
+      "sha256": "236f3e2fd033ce45b341e55fdb6d292e9249133e338eccdfba18be04eae0cd9b",
       "source": "apps/api/app/services/ridoc_v3.py",
       "facade": true
     },
