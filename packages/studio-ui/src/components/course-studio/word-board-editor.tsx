@@ -2015,7 +2015,10 @@ export function WordBoardEditor({
                     sourceLatex={activeFormulaSelection.latex}
                     disabled={readOnly}
                     onReference={() => onFormulaReference?.(activeFormulaSelection)}
-                    onPlot={formulaToPlot ? () => setPlotEquation(formulaToPlot) : undefined}
+                    onPlot={formulaToPlot ? () => {
+                      setActiveFormulaSelection(null);
+                      setPlotEquation(formulaToPlot);
+                    } : undefined}
                     onGeometryReference={() => onFormulaGeometryReference?.(activeFormulaSelection)}
                     onSubmit={(payload) =>
                       onFormulaInkSubmit({

@@ -32,12 +32,20 @@ export function FormulaPlotPreview({ equation, onClose }: { equation: BaseEquati
     return () => controller.abort();
   }, [client, equation]);
 
+  function close() {
+    dialog.current?.close();
+    onClose();
+  }
+
   return (
-    <dialog ref={dialog} onClose={onClose} aria-label="Formula plot"
+    <dialog ref={dialog} onCancel={(event) => {
+      event.preventDefault();
+      close();
+    }} aria-label="Formula plot"
       className="m-auto w-[min(48rem,calc(100vw-2rem))] max-h-[90vh] overflow-auto rounded-xl border border-gray-200 bg-white p-4 shadow-lg backdrop:bg-black/30">
       <div className="flex items-center justify-between gap-4 pb-2">
         <h3 className="font-semibold">Formula plot</h3>
-        <button type="button" className="rounded border border-gray-200 px-3 py-1" onClick={() => dialog.current?.close()}>
+        <button type="button" className="rounded border border-gray-200 px-3 py-1" onClick={close}>
           Close plot
         </button>
       </div>

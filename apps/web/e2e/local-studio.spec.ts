@@ -272,10 +272,12 @@ test("selected equations open interactive plots with the local renderer", async 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "studio-formula-browser-"));
   try {
     const fixture = path.join(directory, "formulas.ridoc");
+    const marker = "Plot the equations in " + path.basename(directory) + ".";
     execFileSync(path.join(root, ".venv/bin/python"), [
       path.join(root, "apps/api/tests/test_studio_interactive_course.py"),
       path.join(directory, "author"),
       fixture,
+      marker,
     ], { cwd: root, timeout: 60_000 });
     const external: string[] = [];
     await context.route("**/*", (route) => {
@@ -287,7 +289,9 @@ test("selected equations open interactive plots with the local renderer", async 
     await page.goto("/studio");
     await openLocalCourses(page);
     await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
-    const equations = page.locator('.ProseMirror [data-type="block-math"]');
+    const board = page.locator('.ProseMirror[contenteditable="true"]').filter({ hasText: marker });
+    await expect(board).toBeVisible();
+    const equations = board.locator(':scope > [data-type="block-math"]');
     await expect(equations).toHaveCount(2);
     for (const [index, title] of ["y =", "z ="].entries()) {
       await equations.nth(index).click();

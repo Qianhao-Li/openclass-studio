@@ -30,7 +30,7 @@ parent.postMessage({channel, type: 'layout', height: 120}, '*');
 """
 
 
-def chart_course(root: Path, target: Path):
+def chart_course(root: Path, target: Path, intro: str = "Compare both regions."):
     store = RidocWorkspaceStore(root / "packages", root / "index.sqlite")
     script_hash = sha256(CHART_CODE).hexdigest()
     artifact = ComponentArtifact(
@@ -46,7 +46,7 @@ def chart_course(root: Path, target: Path):
     raw = artifact_bytes(artifact)
     digest = sha256(raw).hexdigest()
     lesson = create_empty_lesson("Regional readings")
-    lesson.board_document = build_document(title=lesson.title, content_text="Compare both regions.\n\n$$\ny=x^2\n$$\n\n$$\nz=x^2+y^2\n$$")
+    lesson.board_document = build_document(title=lesson.title, content_text=intro + "\n\n$$\ny=x^2\n$$\n\n$$\nz=x^2+y^2\n$$")
     second = create_empty_lesson("Reading notes")
     package = CoursePackage(title="Synthetic energy course", summary="", lessons=[lesson, second])
     initial = store.create_from_package("author", package)
@@ -107,4 +107,4 @@ def test_ridoc37_import_preserves_resources_across_edits(tmp_path):
 if __name__ == "__main__":
     import sys
 
-    chart_course(Path(sys.argv[1]), Path(sys.argv[2]))
+    chart_course(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:])
