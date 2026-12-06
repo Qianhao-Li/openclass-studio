@@ -614,7 +614,7 @@ def _read_ridoc_v3(source_path: Path) -> RidocArchiveV3:
         raise RidocV3Error('RIDOC integrity metadata does not match its content')
     manifest = json.loads(payloads['manifest.json'])
     if manifest.get('spec_version') not in RIDOC_V3_SUPPORTED_SPEC_VERSIONS:
-        raise RidocV3Error('Unsupported RIDOC specification version; supported: 3.0–3.7')
+        raise RidocV3Error('Unsupported RIDOC specification version; supported: 3.0–3.8')
     package = RidocCoursePackageV3.model_validate(json.loads(payloads['package.json']))
     evidence = json.loads(payloads['evidence/index.json'])
     nodes: dict[str, RidocV3Node] = {}

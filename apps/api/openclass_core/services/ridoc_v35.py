@@ -60,24 +60,26 @@ def _packed_trace(trace: dict) -> dict:
 def _trace(archive: RidocArchiveV3, ref: str, document: BoardDocument) -> dict:
     from openclass_core.services.ridoc_range_actions import document_layout
     from openclass_core.services.ridoc_range_history import validate_range_trace
-    saved = deepcopy(_object(archive.range_traces, ref, 'lineage'))
-    layout = document_layout(document)
-    order = saved.get('block_order', list(saved['blocks']))
-    if len(order) != len(layout['tapes']) or set(order) != set(saved['blocks']):
-        raise RidocV3Error('The range lineage does not match the document blocks')
-    for key, actual_key in zip(order, layout['tapes'], strict=True):
-        block = saved['blocks'][key]
-        if 'shell' in block:
-            raise RidocV3Error('The document structure in range lineage must reference the original snapshot')
-        if saved['version'] == 2:
-            block['shell'] = layout['shells'][actual_key]
-        values = layout['tapes'][actual_key]
-        if len(block['tokens']) != len(values):
-            raise RidocV3Error('The range lineage does not match the number of document fragments')
-        for token, value in zip(block['tokens'], values, strict=True):
-            if set(token) != {'id', 'producer'}:
-                raise RidocV3Error('Range lineage may store fragment identities only; content must reference the document')
-            token['value'] = value
+    saved = deepcopy(_object(archive.range_traces, ref, "lineage"))
+    if saved.get("version") == 3 and archive.manifest.get("spec_version") != "3.8":
+        raise RidocV3Error("Structured range proofs require RIDOC 3.8")
+    layout = document_layout(document, version=saved.get("version", 2))
+    order = saved.get("block_order", list(saved["blocks"]))
+    if len(order) != len(layout["tapes"]) or set(order) != set(saved["blocks"]):
+        raise RidocV3Error("The range lineage does not match the document blocks")
+    for key, actual_key in zip(order, layout["tapes"], strict=True):
+        block = saved["blocks"][key]
+        if "shell" in block:
+            raise RidocV3Error("The document structure in range lineage must reference the original snapshot")
+        if saved["version"] in (2,3):
+            block["shell"] = layout["shells"][actual_key]
+        values = layout["tapes"][actual_key]
+        if len(block["tokens"]) != len(values):
+            raise RidocV3Error("The range lineage does not match the number of document fragments")
+        for token, value in zip(block["tokens"], values, strict=True):
+            if set(token) != {"id", "producer"}:
+                raise RidocV3Error("Range lineage may store fragment identities only; content must reference the document")
+            token["value"] = value
     validate_range_trace(document, saved)
     return saved
 
@@ -86,12 +88,15 @@ def _put_action(archive: RidocArchiveV3, proof: dict) -> dict:
 
 def _action(archive: RidocArchiveV3, proof: dict, before: BoardDocument, after: BoardDocument) -> dict:
     from openclass_core.services.ridoc_range_actions import compile_range_action
-    if set(proof) != {'version', 'node_id', 'compiled_action_hash', 'source_trace_ref', 'checkpoint'}:
-        raise RidocV3Error('Range proofs may only store differences and lineage references bound to source snapshots')
-    compiled = compile_range_action(before, after)
-    if content_hash(compiled) != proof['compiled_action_hash']:
-        raise RidocV3Error('The range difference proof does not match the original snapshots')
-    return {'version': proof['version'], 'node_id': proof['node_id'], 'action': compiled, 'source_trace': _trace(archive, proof['source_trace_ref'], before), 'checkpoint': proof['checkpoint']}
+    if set(proof) != {"version", "node_id", "compiled_action_hash", "source_trace_ref", "checkpoint"}:
+        raise RidocV3Error("Range proofs may only store differences and lineage references bound to source snapshots")
+    source_trace = _trace(archive, proof["source_trace_ref"], before)
+    compiled = compile_range_action(before, after, version=source_trace["version"])
+    if content_hash(compiled) != proof["compiled_action_hash"]:
+        raise RidocV3Error("The range difference proof does not match the original snapshots")
+    return {"version": proof["version"], "node_id": proof["node_id"], "action": compiled,
+            "source_trace": source_trace,
+            "checkpoint": proof["checkpoint"]}
 
 def validate_occurrence(archive: RidocArchiveV3, node, occurrence: DocumentOccurrence, _visiting: set[str] | None=None) -> None:
     from openclass_core.services.ridoc_range_history import validate_range_occurrence
@@ -165,29 +170,31 @@ def validate_branch_trace_chain(archive: RidocArchiveV3, lesson_id: str, branch)
     from openclass_core.services.ridoc_range_history import create_range_trace
     previous = None
     for identity in branch.learning_node_ids:
-        node = archive.nodes[f'{lesson_id}/{identity}']
+        node = archive.nodes[f"{lesson_id}/{identity}"]
         if isinstance(node, RidocMessageNode):
             continue
         occurrence = branch.document_occurrences[identity]
         if occurrence.range_proof_ref:
             proof = archive.range_proofs[occurrence.range_proof_ref]
-            source = DocumentOccurrence.model_validate(proof['source_occurrence'])
+            source = DocumentOccurrence.model_validate(proof["source_occurrence"])
             before = _document(archive, occurrence.before_state_ref)
-            verified_source = all((state(archive, actual).document_ref == state(archive, expected).document_ref for actual, expected in ((occurrence.before_state_ref, source.before_state_ref), (occurrence.after_state_ref, source.after_state_ref))))
-            source_trace = proof['action']['source_trace_ref']
+            verified_source = all(state(archive, actual).document_ref == state(archive, expected).document_ref
+                                  for actual, expected in ((occurrence.before_state_ref, source.before_state_ref),
+                                                           (occurrence.after_state_ref, source.after_state_ref)))
+            source_trace = proof["action"]["source_trace_ref"]
             if previous and state(archive, previous.after_state_ref).document_ref == state(archive, occurrence.before_state_ref).document_ref:
                 expected = previous.output_trace_ref
                 if not expected and previous.before_state_ref is None:
-                    expected = content_hash(_packed_trace(create_range_trace(before)))
+                    expected = content_hash(_packed_trace(create_range_trace(before, version=_object(archive.range_traces, source_trace, "lineage")["version"])))
                 if expected and expected != occurrence.input_trace_ref:
                     raise RidocV3Error("The range change input lineage does not connect to the previous valid change's output")
-                if not expected and (not (verified_source and source_trace == occurrence.input_trace_ref)):
-                    raise RidocV3Error('The first range change is missing a trusted input lineage source')
+                if not expected and not (verified_source and source_trace == occurrence.input_trace_ref):
+                    raise RidocV3Error("The first range change is missing a trusted input lineage source")
             else:
                 saved = state(archive, occurrence.before_state_ref)
-                deleted_source = archive.node_refs[f'{lesson_id}/{saved.document_version}'].status == 'deleted'
-                if not deleted_source and (not (verified_source and source_trace == occurrence.input_trace_ref)):
-                    raise RidocV3Error('A break in range change lineage is missing a verified independently saved source')
+                deleted_source = archive.node_refs[f"{lesson_id}/{saved.document_version}"].status == "deleted"
+                if not deleted_source and not (verified_source and source_trace == occurrence.input_trace_ref):
+                    raise RidocV3Error("A break in range change lineage is missing a verified independently saved source")
         previous = occurrence
 
 def remap_range_proofs(archive: RidocArchiveV3, lesson_map: dict[str, str], state_map: dict[str, str]) -> None:
@@ -219,6 +226,8 @@ def install_range_replay(archive: RidocArchiveV3, lesson_id: str, branch_name: s
     """Install an entirely verified replay or leave the input copy untouched."""
     edited = deepcopy(archive)
     prepare_range_archive(edited)
+    if replay["state_trace"]["version"] == 3:
+        edited.manifest["spec_version"] = "3.8"
     branch = edited.package.lessons[lesson_id].branches[branch_name]
     original = dict(branch.document_occurrences)
     c0_id = next((identity for identity in branch.learning_node_ids if isinstance(edited.nodes[f'{lesson_id}/{identity}'], RidocDocumentNode) and edited.nodes[f'{lesson_id}/{identity}'].initial))

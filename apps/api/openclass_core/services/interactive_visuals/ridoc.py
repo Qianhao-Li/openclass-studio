@@ -9,7 +9,7 @@ from openclass_core.services.interactive_visuals.assets import document_artifact
 
 
 def prepare_interactive_archive(archive) -> None:
-    if archive.manifest.get("spec_version") == "3.7":
+    if archive.manifest.get("spec_version") in {"3.7", "3.8"}:
         return
     roots = {
         digest
@@ -39,7 +39,7 @@ def validate_interactive_archive(archive, *, require_version=False) -> None:
     required = set()
     for document in archive.documents.values():
         required.update(document_artifact_hashes(BoardDocument.model_validate(document)))
-    if required and require_version and archive.manifest.get("spec_version") not in {"3.6", "3.7"}:
+    if required and require_version and archive.manifest.get("spec_version") not in {"3.6", "3.7", "3.8"}:
         raise RidocV3Error("Interactive content requires RIDOC 3.6")
     for digest in required:
         raw = archive.assets.get(digest)
@@ -48,7 +48,7 @@ def validate_interactive_archive(archive, *, require_version=False) -> None:
         try:
             artifact = parse_artifact(raw, digest)
             if isinstance(artifact, ComponentArtifact):
-                if require_version and archive.manifest.get("spec_version") != "3.7":
+                if require_version and archive.manifest.get("spec_version") not in {"3.7", "3.8"}:
                     raise ValueError("Declarative components require RIDOC 3.7")
                 for dep in artifact.resource_hashes():
                     payload = archive.assets.get(dep)

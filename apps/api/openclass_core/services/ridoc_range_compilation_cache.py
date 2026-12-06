@@ -58,7 +58,7 @@ _MAX_BYTES = 64 * 1024 * 1024
 _MAX_RAW_BYTES = 64 * 1024 * 1024
 _MAX_ENTRIES = 64
 _TTL_SECONDS = 300
-_COMPILER_VERSION = 1
+_COMPILER_VERSION = 2
 
 def encode_range_result(value: dict[str, Any]) -> bytes | None:
     if set(value) != set(RangeResult.__annotations__) or not isinstance(value.get('document'), BoardDocument):

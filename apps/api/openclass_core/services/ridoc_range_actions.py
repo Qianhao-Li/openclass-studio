@@ -46,39 +46,50 @@ def tokens_inline(tokens: list[dict[str, Any]]) -> list[dict[str, Any]]:
             raise DocumentActionBlocked('不支持的文档片段类型')
     return result
 
-def document_layout(document: BoardDocument) -> dict[str, Any]:
+def document_layout(document: BoardDocument, *, version: int = 2) -> dict[str, Any]:
+    if version == 3:
+        from .ridoc_structured_ranges import layout
+        return layout(document)
+    if version != 2:
+        raise DocumentActionBlocked("Unsupported range lineage version")
     template = deepcopy(document.content_json)
     tapes: dict[str, list[dict[str, Any]]] = {}
     paths: dict[str, list[int]] = {}
     identities: set[str] = set()
 
     def visit(node: dict[str, Any], path: list[int]) -> None:
-        children = node.get('content', [])
-        if not isinstance(children, list) or any((not isinstance(child, dict) for child in children)):
-            raise DocumentActionBlocked('文档结构无法可靠定位文本范围')
-        if node.get('type') in _TEXT_BLOCKS or any((child.get('type') == 'text' for child in children)):
-            attrs = node.get('attrs', {})
-            identity = attrs.get('blockId') if isinstance(attrs, dict) else None
-            key = f'block:{identity}' if isinstance(identity, str) and identity.strip() else 'path:' + '/'.join(map(str, path))
+        children = node.get("content", [])
+        if not isinstance(children, list) or any(not isinstance(child, dict) for child in children):
+            raise DocumentActionBlocked("文档结构无法可靠定位文本范围")
+        if node.get("type") in _TEXT_BLOCKS or any(child.get("type") == "text" for child in children):
+            attrs = node.get("attrs", {})
+            identity = attrs.get("blockId") if isinstance(attrs, dict) else None
+            key = f"block:{identity}" if isinstance(identity, str) and identity.strip() else "path:" + "/".join(map(str, path))
             if key in identities:
-                raise DocumentActionBlocked('文档块 ID 重复，无法可靠定位文本范围', key)
+                raise DocumentActionBlocked("文档块 ID 重复，无法可靠定位文本范围", key)
             identities.add(key)
-            tapes[key], paths[key] = (inline_tokens(children), path)
-            node['content'] = []
+            tapes[key], paths[key] = inline_tokens(children), path
+            node["content"] = []
         else:
             for index, child in enumerate(children):
                 visit(child, [*path, index])
+
     visit(template, [])
-    layout_hash = content_hash({'id': document.id, 'title': document.title, 'page_settings': document.page_settings.model_dump(mode='json'), 'template': template, 'paths': paths})
-    flat = len(paths) == len(template.get('content', [])) and list(paths.values()) == [[index] for index in range(len(paths))]
+    layout_hash = content_hash({"id": document.id, "title": document.title,
+                                "page_settings": document.page_settings.model_dump(mode="json"),
+                                "template": template, "paths": paths})
+    flat = len(paths) == len(template.get("content", [])) and list(paths.values()) == [[index] for index in range(len(paths))]
     shells = {}
     for key, path in paths.items():
         node = template
         for index in path:
-            node = node['content'][index]
-        shells[key] = {name: deepcopy(value) for name, value in node.items() if name != 'content'}
-    root_hash = content_hash({'id': document.id, 'title': document.title, 'page_settings': document.page_settings.model_dump(mode='json'), 'root': {key: value for key, value in template.items() if key != 'content'}})
-    return {'template': template, 'paths': paths, 'tapes': tapes, 'layout_hash': layout_hash, 'flat': flat, 'shells': shells, 'root_hash': root_hash}
+            node = node["content"][index]
+        shells[key] = {name: deepcopy(value) for name, value in node.items() if name != "content"}
+    root_hash = content_hash({"id": document.id, "title": document.title,
+                              "page_settings": document.page_settings.model_dump(mode="json"),
+                              "root": {key: value for key, value in template.items() if key != "content"}})
+    return {"template": template, "paths": paths, "tapes": tapes, "layout_hash": layout_hash,
+            "flat": flat, "shells": shells, "root_hash": root_hash}
 
 def rebuild_with_tapes(document: BoardDocument, layout: dict[str, Any], tapes: dict[str, list[dict[str, Any]]]) -> BoardDocument:
     root = deepcopy(layout['template'])
@@ -183,66 +194,85 @@ def _block_matches(old: dict[str, Any], new: dict[str, Any]) -> list[tuple[int, 
                 result.append((i, j))
     return sorted(result)
 
-def compile_range_action(before: BoardDocument, after: BoardDocument) -> dict[str, Any]:
-    common = {'version': 2, 'compiler': COMPILER_VERSION, 'before_hash': content_hash(before), 'after_hash': content_hash(after)}
+def compile_range_action(before: BoardDocument, after: BoardDocument, *, version: int | None = None) -> dict[str, Any]:
+    from . import ridoc_structured_ranges as rich
+    if version is None:
+        version = 3 if rich.needs_fields(before) or rich.needs_fields(after) else 2
+    common = {"version": version, "compiler": "range-net-diff-2" if version == 3 else COMPILER_VERSION,
+              "before_hash": content_hash(before), "after_hash": content_hash(after)}
     try:
-        old, new = (document_layout(before), document_layout(after))
+        old, new = document_layout(before, version=version), document_layout(after, version=version)
     except DocumentActionBlocked as exc:
-        return {**common, 'scope': 'document', 'reason': str(exc), 'operations': [], 'ambiguities': []}
-    matched = _block_matches(old, new) if old['flat'] and new['flat'] and (old['root_hash'] == new['root_hash']) else list(zip(range(len(old['tapes'])), range(len(new['tapes'])))) if old['layout_hash'] == new['layout_hash'] else None
+        return {**common, "scope": "document", "reason": str(exc), "operations": [], "ambiguities": []}
+    matched = (_block_matches(old, new) if old["flat"] and new["flat"] and old["root_hash"] == new["root_hash"] else
+               list(zip(range(len(old["tapes"])), range(len(new["tapes"])))) if old["layout_hash"] == new["layout_hash"] else None)
+    if matched is None and version == 3 and old["root_hash"] == new["root_hash"]:
+        matched = rich.safe_outer_matches(old, new)
     if matched is None:
-        return {**common, 'scope': 'document', 'reason': '文档结构或属性变化，按整文档范围处理', 'operations': [], 'ambiguities': []}
-    operations, ambiguities, block_operations = ([], [], [])
-    old_keys, new_keys = (list(old['tapes']), list(new['tapes']))
+        return {**common, "scope": "document", "reason": "文档结构或属性变化，按整文档范围处理", "operations": [], "ambiguities": []}
+    operations, ambiguities, block_operations = [], [], []
+    old_keys, new_keys = list(old["tapes"]), list(new["tapes"])
     for old_index, new_index in matched:
-        block, target = (old_keys[old_index], new_keys[new_index])
-        tokens = old['tapes'][block]
-        changes, uncertain = _diff(tokens, new['tapes'][target])
-        ambiguities.extend(({'block_id': block, **item} for item in uncertain))
+        block, target = old_keys[old_index], new_keys[new_index]
+        tokens = old["tapes"][block]
+        changes, uncertain = (rich.changes(tokens, new["tapes"][target], _diff) if version == 3
+                              else _diff(tokens, new["tapes"][target]))
+        ambiguities.extend({"block_id": block, **item} for item in uncertain)
         for start, end, output_start, output_end in changes:
-            operations.append({'block_id': block, 'start': start, 'end': end, 'removed': deepcopy(tokens[start:end]), 'inserted': deepcopy(new['tapes'][target][output_start:output_end])})
+            operations.append({"block_id": block, "start": start, "end": end,
+                               "removed": deepcopy(tokens[start:end]),
+                               "inserted": deepcopy(new["tapes"][target][output_start:output_end])})
     edges = [(-1, -1), *matched, (len(old_keys), len(new_keys))]
-
     def block_spec(layout, key):
-        return {'key': key, 'shell': deepcopy(layout['shells'][key]), 'tokens': deepcopy(layout['tapes'][key])}
+        return {"key": key, "shell": deepcopy(layout["shells"][key]), "tokens": deepcopy(layout["tapes"][key])}
     for left, right in zip(edges, edges[1:]):
-        start, end, new_start, new_end = (left[0] + 1, right[0], left[1] + 1, right[1])
+        start, end, new_start, new_end = left[0] + 1, right[0], left[1] + 1, right[1]
         if start != end or new_start != new_end:
-            block_operations.append({'start': start, 'end': end, 'removed': [block_spec(old, key) for key in old_keys[start:end]], 'inserted': [block_spec(new, key) for key in new_keys[new_start:new_end]]})
+            block_operations.append({"start": start, "end": end,
+                                     "removed": [block_spec(old, key) for key in old_keys[start:end]],
+                                     "inserted": [block_spec(new, key) for key in new_keys[new_start:new_end]]})
             if end - start > 1 and new_end - new_start > 1:
-                ambiguities.append({'block_id': 'document/blocks', 'start': start, 'end': end, 'reason': '段落对应位置存在歧义，按完整受影响段落组处理'})
-    return {**common, 'scope': 'ranges', 'layout_hash': old['layout_hash'], 'operations': operations, 'block_operations': block_operations, 'source_order': old_keys, 'target_order': new_keys, 'block_matches': [[old_keys[i], new_keys[j]] for i, j in matched], 'ambiguities': ambiguities}
+                ambiguities.append({"block_id": "document/blocks", "start": start, "end": end,
+                                    "reason": "段落对应位置存在歧义，按完整受影响段落组处理"})
+    return {**common, "scope": "ranges", "layout_hash": old["layout_hash"],
+            "operations": operations, "block_operations": block_operations,
+            "source_order": old_keys, "target_order": new_keys,
+            "block_matches": [[old_keys[i], new_keys[j]] for i, j in matched], "ambiguities": ambiguities}
 
 def validate_compiled_action(before: BoardDocument, after: BoardDocument, action: dict[str, Any]) -> None:
-    if compile_range_action(before, after) != action:
-        raise DocumentActionBlocked('The range change proof does not match the original before and after snapshots')
-    if action['scope'] == 'document':
+    version = action.get("version")
+    if type(version) is not int or version not in (2, 3) or compile_range_action(before, after, version=version) != action:
+        raise DocumentActionBlocked("The range change proof does not match the original before and after snapshots")
+    if action["scope"] == "document":
         return
-    old, new = (document_layout(before), document_layout(after))
-    forward, inverse = (deepcopy(old['tapes']), deepcopy(new['tapes']))
+    old, new = document_layout(before, version=version), document_layout(after, version=version)
+    forward, inverse = deepcopy(old["tapes"]), deepcopy(new["tapes"])
     by_block: dict[str, list[dict[str, Any]]] = {}
-    for operation in action['operations']:
-        by_block.setdefault(operation['block_id'], []).append(operation)
+    for operation in action["operations"]:
+        by_block.setdefault(operation["block_id"], []).append(operation)
     for block, operations in by_block.items():
-        target = dict(action['block_matches'])[block]
+        target = dict(action["block_matches"])[block]
         delta = 0
         inverses = []
         for operation in operations:
-            start, end = (operation['start'], operation['end'])
-            inverses.append((start + delta, start + delta + len(operation['inserted']), operation['removed']))
-            delta += len(operation['inserted']) - (end - start)
+            start, end = operation["start"], operation["end"]
+            inverses.append((start + delta, start + delta + len(operation["inserted"]), operation["removed"]))
+            delta += len(operation["inserted"]) - (end - start)
         for operation in reversed(operations):
-            forward[block][operation['start']:operation['end']] = operation['inserted']
+            forward[block][operation["start"]:operation["end"]] = operation["inserted"]
         for start, end, replacement in reversed(inverses):
             inverse[target][start:end] = replacement
-    mapped_forward = {target: forward[source] for source, target in action['block_matches']}
-    for operation in action['block_operations']:
-        mapped_forward.update({item['key']: item['tokens'] for item in operation['inserted']})
-    mapped_inverse = {source: inverse[target] for source, target in action['block_matches']}
-    for operation in action['block_operations']:
-        mapped_inverse.update({item['key']: item['tokens'] for item in operation['removed']})
-    if mapped_forward != new['tapes'] or mapped_inverse != old['tapes']:
-        raise DocumentActionBlocked('The range change failed complete forward and reverse replay verification')
+    # Block identity is independent of its current document position. Compare the
+    # matched tapes under their source/target mapping, then validate complete
+    # sequence splices in both directions.
+    mapped_forward = {target: forward[source] for source, target in action["block_matches"]}
+    for operation in action["block_operations"]:
+        mapped_forward.update({item["key"]: item["tokens"] for item in operation["inserted"]})
+    mapped_inverse = {source: inverse[target] for source, target in action["block_matches"]}
+    for operation in action["block_operations"]:
+        mapped_inverse.update({item["key"]: item["tokens"] for item in operation["removed"]})
+    if mapped_forward != new["tapes"] or mapped_inverse != old["tapes"]:
+        raise DocumentActionBlocked("The range change failed complete forward and reverse replay verification")
 
 def apply_range_action(current: BoardDocument, before: BoardDocument, after: BoardDocument, action: dict[str, Any]) -> BoardDocument:
     """Exact original-state application; divergent replay requires range lineage."""
