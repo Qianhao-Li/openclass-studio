@@ -426,10 +426,12 @@ test("saved chat renders plain fractions and signed variables without marking co
 test("local Studio recalculates cross-table data and confirms individual reviews offline", async ({page,context}) => {
   await context.route(/^https?:\/\//,route=>["127.0.0.1","localhost"].includes(new URL(route.request().url()).hostname)?route.continue():route.abort());
   await page.goto("/studio");
-  await openLocalCourses(page);
-  await page.getByLabel("Import RIDOC file").setInputFiles(process.env.OPENCLASS_STUDIO_COMPLEX_FIXTURE || path.resolve(__dirname,"../../../apps/api/tests/fixtures/complex-data.ridoc"));
-  const editor=page.locator(".ProseMirror").first();
-  await expect(editor).toHaveAttribute("contenteditable","true");
+  const fixture = process.env.OPENCLASS_STUDIO_COMPLEX_FIXTURE || path.resolve(__dirname, "../../../apps/api/tests/fixtures/complex-data.ridoc");
+  const root = path.resolve(__dirname, "../../..");
+  const lessonId = execFileSync(path.join(root,".venv/bin/python"),["-c","import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read('package.json'))['lesson_order'][0])",fixture],{encoding:"utf8"}).trim();
+  await importTestLesson(page,fixture,lessonId);
+  const editor=page.locator('.ProseMirror[contenteditable="true"]').filter({hasText:"Check the combined April reading against both source tables."}).first();
+  await expect(editor).toBeVisible();
   const source = editor.getByRole("table").first();
   const calc = editor.getByRole("table").nth(2);
   const saved = page.waitForResponse(res => res.request().method() === "POST" && res.url().includes("/document/save"));
