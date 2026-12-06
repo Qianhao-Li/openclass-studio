@@ -732,6 +732,7 @@ export function WordBoardEditor({
   document,
   lessonId,
   readOnly,
+  allowReadOnlyFigureReference = false,
   teachingFocus,
   toolbarCollapsed,
   onDocumentChange,
@@ -749,6 +750,7 @@ export function WordBoardEditor({
   document: BoardDocument;
   lessonId: string;
   readOnly: boolean;
+  allowReadOnlyFigureReference?: boolean;
   teachingFocus?: BoardFocusRef | null;
   toolbarCollapsed: boolean;
   onDocumentChange: (document: BoardDocument) => void;
@@ -795,6 +797,7 @@ export function WordBoardEditor({
   const latestDocumentRef = useRef(document);
   const editorDocumentIdRef = useRef<string | null>(document.id);
   const latestReadOnlyRef = useRef(readOnly);
+  const previewFigureAllowedRef = useRef(allowReadOnlyFigureReference);
   const latestOnDocumentChangeRef = useRef(onDocumentChange);
   const latestOnSelectionChangeRef = useRef(onSelectionChange);
   const latestTeachingFocusRef = useRef(teachingFocus);
@@ -832,10 +835,11 @@ export function WordBoardEditor({
   useEffect(() => {
     latestDocumentRef.current = document;
     latestReadOnlyRef.current = readOnly;
+    previewFigureAllowedRef.current = allowReadOnlyFigureReference;
     latestOnDocumentChangeRef.current = onDocumentChange;
     latestOnSelectionChangeRef.current = onSelectionChange;
     latestTeachingFocusRef.current = teachingFocus;
-  }, [document, onDocumentChange, onSelectionChange, readOnly, teachingFocus]);
+  }, [document, onDocumentChange, onSelectionChange, readOnly, teachingFocus, allowReadOnlyFigureReference]);
 
   const handleEditorUpdate = useCallback(({ editor: currentEditor, transaction, appendedTransactions = [] }: { editor: TiptapEditor; transaction: Transaction; appendedTransactions?: Transaction[] }) => {
     if (latestReadOnlyRef.current || suppressEditorUpdatesRef.current) {
@@ -861,7 +865,10 @@ export function WordBoardEditor({
     if (!editorUpdateBelongsToDocument(editorDocumentIdRef.current, latestDocumentRef.current.id)) {
       return;
     }
-    if (latestReadOnlyRef.current) {
+    const selectedFigure = currentEditor.state.selection;
+    const canQuotePreview = previewFigureAllowedRef.current && selectedFigure instanceof NodeSelection &&
+      selectedFigure.node.type.name === "interactiveVisualBlock";
+    if (latestReadOnlyRef.current && !canQuotePreview) {
       setIsTableActive(false);
       setActiveFormulaSelection(null);
       latestOnSelectionChangeRef.current(null);
