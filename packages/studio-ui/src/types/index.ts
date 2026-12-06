@@ -1149,6 +1149,7 @@ export interface CoursePackage {
   workspace_tab_order: string[];
   storage_kind?: "legacy" | "ridoc";
   ridoc_revision?: string | null;
+  history_draft_open?: boolean | null;
   package_kind?: "course" | "standalone";
 }
 

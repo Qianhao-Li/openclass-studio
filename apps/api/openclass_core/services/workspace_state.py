@@ -592,16 +592,21 @@ def _codex_only_lesson(lesson: Lesson) -> Lesson:
     active_board_task = runtime.board_task_requirements if not board_is_empty and runtime is not None else None
     return lesson.model_copy(update={'summary': lesson_content_summary(lesson), 'board_teaching_guide': None, 'board_teaching_progress': None, 'learning_requirements': active_requirement, 'board_task_requirements': active_board_task})
 
-def package_view(package: CoursePackage, *, is_standalone: bool=False, resource_lesson_id: str | None=None, isolate_lesson_resources: bool=False) -> CoursePackageView:
+def package_view(package: CoursePackage, *, is_standalone: bool=False, resource_lesson_id: str | None=None, isolate_lesson_resources: bool=False, history_owner_id: str | None = None) -> CoursePackageView:
     lessons_for_view = [_codex_only_lesson(lesson) for lesson in package.lessons]
     visible_package = package.model_copy(update={'lessons': lessons_for_view, 'resources': resources_visible_to_lesson(package, lesson_id=resource_lesson_id, isolate_lesson_resources=isolate_lesson_resources)})
     package_data = visible_package.model_dump(mode='json', exclude={'lessons': {'__all__': {'teaching_guide', 'board_teaching_guide'}}})
     package_data['is_standalone'] = is_standalone
+    if history_owner_id and package.storage_kind == 'ridoc':
+        from openclass_core.services.ridoc_edit_session_store import has_open_edit_session
+        package_data['history_draft_open'] = has_open_edit_session(get_ridoc_workspace_store(), history_owner_id, package.id)
     return CoursePackageView.model_validate(package_data)
 
-def package_view_for_lesson(workspace: WorkspaceState, package: CoursePackage, lesson_id: str | None) -> CoursePackageView:
+def package_view_for_lesson(workspace: WorkspaceState, package: CoursePackage, lesson_id: str | None,
+                            *, history_owner_id: str | None = None) -> CoursePackageView:
     standalone = is_standalone_package(workspace, package)
-    return package_view(package, is_standalone=standalone, resource_lesson_id=lesson_id, isolate_lesson_resources=standalone)
+    return package_view(package, is_standalone=standalone, resource_lesson_id=lesson_id,
+                        isolate_lesson_resources=standalone, history_owner_id=history_owner_id)
 
 def workspace_view(workspace: WorkspaceState) -> WorkspaceStateView:
     return WorkspaceStateView(packages=[package_view_for_lesson(workspace, package, package.active_lesson_id) for package in workspace.packages], active_package_id=workspace.active_package_id)

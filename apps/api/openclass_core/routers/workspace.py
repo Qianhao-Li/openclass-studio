@@ -63,7 +63,7 @@ def import_lesson_package(file: UploadFile=File(...), user: UserView=Depends(cur
                 get_ridoc_workspace_store().set_active_package_id(user.id, record.package_id)
                 package = get_ridoc_workspace_store().load_package(user.id, package_id=record.package_id)
                 workspace = load_workspace_for_user(user.id)
-                return package_view_for_lesson(workspace, package, package.active_lesson_id)
+                return package_view_for_lesson(workspace, package, package.active_lesson_id, history_owner_id=user.id)
         archive = read_ridoc(destination)
         if course_store_mode() != 'legacy':
             from openclass_core.models import WorkspaceState
@@ -76,7 +76,7 @@ def import_lesson_package(file: UploadFile=File(...), user: UserView=Depends(cur
             get_ridoc_workspace_store().set_active_package_id(user.id, record.package_id)
             package = get_ridoc_workspace_store().load_package(user.id, package_id=record.package_id)
             workspace = load_workspace_for_user(user.id)
-            return package_view_for_lesson(workspace, package, imported_lesson_id)
+            return package_view_for_lesson(workspace, package, imported_lesson_id, history_owner_id=user.id)
         workspace, revision = load_workspace_for_user_with_revision(user.id)
         package = import_ridoc_archive(owner_user_id=user.id, workspace=workspace, archive=archive)
         imported_lesson_id = package.active_lesson_id
@@ -269,7 +269,7 @@ def batch_lessons(request: BatchLessonActionRequest, user: UserView=Depends(curr
 def get_course_package(user: UserView=Depends(current_user), lesson_id: str | None=None) -> CoursePackageView:
     from openclass_core.services.workspace_navigation import readable_course_package
     package, standalone = readable_course_package(user.id, lesson_id)
-    return package_view(package, is_standalone=standalone, resource_lesson_id=package.active_lesson_id, isolate_lesson_resources=standalone)
+    return package_view(package, is_standalone=standalone, resource_lesson_id=package.active_lesson_id, isolate_lesson_resources=standalone, history_owner_id=user.id)
 
 @router.post('/api/lessons/generate', response_model=CoursePackageView | LessonWorkspaceDelta)
 def generate_lesson(request: GenerateLessonRequest, response_mode: Literal['full', 'delta']=Query('full'), user: UserView=Depends(current_user)) -> CoursePackageView | LessonWorkspaceDelta:
@@ -351,7 +351,7 @@ def open_lesson_tab(lesson_id: str, user: UserView=Depends(current_user)) -> Cou
         store.set_active_package_id(user.id, package_id)
         package = store.load_package(user.id, package_id=package_id)
         standalone = package.package_kind == 'standalone'
-        return package_view(package, is_standalone=standalone, resource_lesson_id=lesson_id, isolate_lesson_resources=standalone)
+        return package_view(package, is_standalone=standalone, resource_lesson_id=lesson_id, isolate_lesson_resources=standalone, history_owner_id=user.id)
     workspace, revision = load_workspace_for_user_with_revision(user.id)
     package, _ = find_lesson_package(workspace, lesson_id)
     if lesson_id not in package.open_lesson_ids:

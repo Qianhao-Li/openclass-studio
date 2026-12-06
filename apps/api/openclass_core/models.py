@@ -1849,6 +1849,8 @@ class CoursePackageView(BaseModel):
     workspace_tab_order: list[str] = Field(default_factory=list)
     storage_kind: Literal['legacy', 'ridoc'] = 'legacy'
     ridoc_revision: str | None = None
+    # Workspace response only. Unknown when this view did not check for an editor draft.
+    history_draft_open: bool | None = None
     package_kind: Literal['course', 'standalone'] = 'course'
 
 class RidocHistoryNodeView(BaseModel):

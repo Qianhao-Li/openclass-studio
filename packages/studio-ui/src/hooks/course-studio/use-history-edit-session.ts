@@ -76,7 +76,8 @@ export function useHistoryEditSession(options: Options) {
   const entering = enteringView === view;
   const visible = session && session.package_id === options.coursePackage?.id ? session : null;
   const pending = Boolean(visible?.pending || visible?.dirty || queuedCount || optimisticOrder);
-  const checking = enabled && Boolean(lessonId) && resolvedView !== view;
+  const knownClear = options.coursePackage?.history_draft_open === false;
+  const checking = enabled && Boolean(lessonId) && resolvedView !== view && !knownClear;
   const stale = Boolean(visible && (visible.stale || conflict || visible.base_ridoc_revision !== options.coursePackage?.ridoc_revision));
   const draftLesson = active || pending ? visible?.draft_course_package.lessons.find((lesson) => lesson.id === lessonId) ?? null : null;
   const branchName = draftLesson?.history_graph.current_branch ?? "";
@@ -114,6 +115,9 @@ export function useHistoryEditSession(options: Options) {
     beginning.current = false;
     activeRef.current = false;
     let cancelled = false;
+    // The workspace already checked for a saved draft. A slow refresh must not
+    // lock the live board, including after a save returns a new course view.
+    if (enabled && lessonId && latest.current.coursePackage?.history_draft_open === false) setResolvedView(view);
     if (enabled && lessonId) void historyEditApi.active(lessonId, options.repositoryId).then(async (value) => {
       if (cancelled || recovery !== recoverySequence.current || activeRef.current) return;
       const next = value ? await materialize(value, lessonId) : null;
