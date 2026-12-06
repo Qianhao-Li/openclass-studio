@@ -67,6 +67,7 @@ export function isLikelyDelimitedMath(value: string) {
   }
   return (
     hasStrongMathSignal(compact) ||
+    /^[+\-−][A-Za-zα-ωΑ-Ω]$/.test(validationText) ||
     /^[A-Za-zα-ωΑ-Ω]$/.test(validationText) ||
     /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(validationText)
   );

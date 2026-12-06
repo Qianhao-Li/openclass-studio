@@ -6,6 +6,7 @@ import { classifyFencedBlock } from "./code-fence";
 import { formatCodeIndentation } from "./code-format";
 import { katex } from "./katex-mhchem";
 import { inlineMathSegments, normalizeLatex, stripOrphanMathDollars } from "./latex-fragments";
+import { chatDisplayMath, chatMathSegments } from "./chat-math";
 import { readChatMarkdownLink } from "./chat-markdown-links";
 
 const BLOCK_MATH_PLACEHOLDER = "\uE000BLOCKMATH:{index}\uE001";
@@ -70,7 +71,8 @@ function renderInlineWithMath(
   allowLinks = false,
 ): string {
   value = stripOrphanMathDollars(value);
-  const mathSegments = inlineMathSegments(value);
+  const explicit = inlineMathSegments(value);
+  const mathSegments = allowLinks ? chatMathSegments(value, explicit) : explicit;
   const parts: string[] = [];
   let index = 0;
   let mathIndex = 0;
@@ -375,7 +377,14 @@ const chatMarkdownRenderer: MarkdownSurfaceRenderer = {
   renderCodeBlock: renderChatCodeBlock,
   renderHeading: (level, content) =>
     `<h${level} class="${chatHeadingClasses[level] ?? chatHeadingClasses[3]}">${renderInlineChatMarkdown(content)}</h${level}>`,
-  renderParagraph: (content) => `<p class="break-words">${renderInlineChatMarkdown(content)}</p>`,
+  renderParagraph: (content) => {
+    const math = chatDisplayMath(content);
+    if (!math) return `<p class="break-words">${renderInlineChatMarkdown(content)}</p>`;
+    const punctuation = math.punctuation ? `\\text{${math.punctuation}}` : "";
+    const formula = renderKatexMath(math.latex + punctuation, true);
+    if (!math.label) return formula;
+    return `<div class="flex min-w-0 items-center gap-2">${escapeHtml(math.label)}<div class="min-w-0 flex-1">${formula}</div></div>`;
+  },
   renderBlockquote: (content) =>
     `<blockquote class="border-l-2 border-gray-300 pl-3 text-gray-600">${renderInlineChatMarkdown(content)}</blockquote>`,
   renderList: (tag, items) => {
