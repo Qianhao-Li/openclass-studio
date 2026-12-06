@@ -179,8 +179,22 @@ def linked_views(
         previous = old_views.get(key)
         if previous is None:
             continue
+        raw = previous[BINDING]
+        table_id = raw.get("table") if isinstance(raw, dict) else None
+        if (
+            counted[key] == next_counts[key] == 1
+            and attrs.get("artifactHash") == previous["artifactHash"]
+            and attrs.get(BINDING) == raw
+            and attrs.get("bindingStatus") == previous.get("bindingStatus")
+            and isinstance(table_id, str)
+            and table_id in old_tables
+            and table_id in tables
+            and old_tables[table_id] == tables[table_id]
+        ):
+            # An unrelated edit leaves even a future reader's binding intact.
+            continue
         try:
-            binding = read_binding(previous[BINDING])
+            binding = read_binding(raw)
         except ValueError:
             if not detach_invalid:
                 raise
@@ -203,7 +217,10 @@ def linked_views(
         attrs[BINDING] = binding.model_dump()
         if attrs.get("bindingStatus") == "snapshot":
             attrs.pop("bindingStatus")
-        if old_tables.get(binding.table) == tables.get(binding.table) and same_artifact:
+        if (
+            same_artifact and binding.table in old_tables and binding.table in tables
+            and old_tables[binding.table] == tables[binding.table]
+        ):
             continue
         prior = _read(old_tables.get(binding.table), binding)
         current = _read(tables.get(binding.table), binding)
