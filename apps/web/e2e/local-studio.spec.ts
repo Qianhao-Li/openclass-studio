@@ -429,14 +429,30 @@ test("local Studio recalculates cross-table data and confirms individual reviews
   const fixture = process.env.OPENCLASS_STUDIO_COMPLEX_FIXTURE || path.resolve(__dirname, "../../../apps/api/tests/fixtures/complex-data.ridoc");
   const root = path.resolve(__dirname, "../../..");
   const lessonId = execFileSync(path.join(root,".venv/bin/python"),["-c","import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read('package.json'))['lesson_order'][0])",fixture],{encoding:"utf8"}).trim();
-  await importTestLesson(page,fixture,lessonId);
-  const editor=page.locator('.ProseMirror[contenteditable="true"]').filter({hasText:"Check the combined April reading against both source tables."}).first();
-  await expect(editor).toBeVisible();
+  let checkStarted!: () => void;
+  let releaseCheck!: () => void;
+  const checking = new Promise<void>(resolve => { checkStarted = resolve; });
+  const slowRecovery = new Promise<void>(resolve => { releaseCheck = resolve; });
+  await context.route(`**/api/lessons/${lessonId}/history/edit-session`, async route => {
+    if (route.request().method() === "GET") {
+      checkStarted();
+      await slowRecovery;
+    }
+    await route.continue().catch(() => {});
+  });
+  const editor = page.locator(".ProseMirror").filter({hasText:"Check the combined April reading against both source tables."}).first();
   const source = editor.getByRole("table").first();
   const calc = editor.getByRole("table").nth(2);
-  const saved = page.waitForResponse(res => res.request().method() === "POST" && res.url().includes("/document/save"));
-  await source.getByRole("cell",{name:"12",exact:true}).locator("p").fill("15");
-  expect((await saved).ok()).toBeTruthy();
+  try {
+    await importTestLesson(page,fixture,lessonId);
+    await checking;
+    await expect(editor).toHaveAttribute("contenteditable", "true", { timeout: 5000 });
+    const saved = page.waitForResponse(res => res.request().method() === "POST" && res.url().includes("/document/save"));
+    await source.getByRole("cell",{name:"12",exact:true}).locator("p").fill("15");
+    expect((await saved).ok()).toBeTruthy();
+  } finally {
+    releaseCheck();
+  }
   await expect(calc.getByRole("cell",{name:"19",exact:true})).toBeVisible();
   await expect(calc.getByRole("cell",{name:"34",exact:true})).toBeVisible();
   const panels = editor.locator("details.oc-data-review");

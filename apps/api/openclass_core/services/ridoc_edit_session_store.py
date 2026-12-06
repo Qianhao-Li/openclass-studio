@@ -71,6 +71,18 @@ def save_base_snapshot(source: Path, target: Path, revision: str) -> None:
 def exists(connection: Any) -> bool:
     return connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ridoc_edit_sessions'").fetchone() is not None
 
+def has_open_edit_session(store: Any, owner_user_id: str, package_id: str) -> bool:
+    """Read the package's draft status without restoring it or reading its RIDOC snapshot."""
+    with store._connect() as connection:
+        if not exists(connection):
+            return False
+        return connection.execute(
+            "SELECT 1 FROM ridoc_edit_sessions WHERE owner_id=? AND scope_id=? "
+            "AND package_id=? AND state='editing' LIMIT 1",
+            (owner_user_id, store.deletion_scope_id(package_id), package_id),
+        ).fetchone() is not None
+
+
 def ensure_tables(connection: Any) -> None:
     connection.executescript("\n        CREATE TABLE IF NOT EXISTS ridoc_edit_sessions (\n            owner_id TEXT NOT NULL, scope_id TEXT NOT NULL, session_id TEXT NOT NULL,\n            package_id TEXT NOT NULL, lesson_id TEXT NOT NULL, base_revision TEXT NOT NULL,\n            base_repository_version INTEGER, version INTEGER NOT NULL,\n            state TEXT NOT NULL, operations_json TEXT NOT NULL, created_at TEXT NOT NULL,\n            PRIMARY KEY(owner_id, scope_id, session_id)\n        );\n        CREATE UNIQUE INDEX IF NOT EXISTS ridoc_edit_sessions_active\n            ON ridoc_edit_sessions(owner_id, scope_id, lesson_id) WHERE state='editing';\n        CREATE TABLE IF NOT EXISTS ridoc_edit_submissions (\n            owner_id TEXT NOT NULL, scope_id TEXT NOT NULL, mutation_id TEXT NOT NULL,\n            session_id TEXT NOT NULL, lesson_id TEXT NOT NULL, draft_version INTEGER NOT NULL,\n            request_hash TEXT NOT NULL, old_revision TEXT NOT NULL, new_revision TEXT NOT NULL,\n            state TEXT NOT NULL, changed INTEGER NOT NULL,\n            PRIMARY KEY(owner_id, scope_id, mutation_id)\n        );\n        CREATE TABLE IF NOT EXISTS ridoc_edit_deleted_items (\n            owner_id TEXT NOT NULL, scope_id TEXT NOT NULL, mutation_id TEXT NOT NULL,\n            lesson_id TEXT NOT NULL, node_id TEXT NOT NULL, transaction_id TEXT NOT NULL,\n            PRIMARY KEY(owner_id, scope_id, mutation_id, lesson_id, node_id)\n        );\n        CREATE TABLE IF NOT EXISTS ridoc_edit_merged_items (\n            owner_id TEXT NOT NULL, scope_id TEXT NOT NULL, mutation_id TEXT NOT NULL,\n            lesson_id TEXT NOT NULL, transaction_id TEXT NOT NULL,\n            PRIMARY KEY(owner_id, scope_id, mutation_id, lesson_id, transaction_id)\n        );\n        CREATE TABLE IF NOT EXISTS ridoc_deleted_actions (\n            owner_id TEXT NOT NULL, scope_id TEXT NOT NULL, lesson_id TEXT NOT NULL,\n            transaction_id TEXT NOT NULL, action_id TEXT NOT NULL,\n            PRIMARY KEY(owner_id, scope_id, lesson_id, transaction_id, action_id)\n        );\n        CREATE TABLE IF NOT EXISTS ridoc_edit_confirmations (\n            token_hash TEXT PRIMARY KEY, owner_id TEXT NOT NULL, scope_id TEXT NOT NULL,\n            session_id TEXT NOT NULL, draft_version INTEGER NOT NULL, purpose TEXT NOT NULL,\n            payload_hash TEXT NOT NULL\n        );\n    ")
     additions = {'ridoc_edit_sessions': {'editing_enabled': 'INTEGER NOT NULL DEFAULT 1', 'draft_schema_version': 'INTEGER NOT NULL DEFAULT 1', 'pending': 'INTEGER NOT NULL DEFAULT 0', 'merged_into': "TEXT NOT NULL DEFAULT ''"}, 'ridoc_edit_submissions': {'affected_lesson_ids_json': "TEXT NOT NULL DEFAULT '[]'"}, 'ridoc_edit_deleted_items': {'kind': "TEXT NOT NULL DEFAULT 'M'", 'action_id': "TEXT NOT NULL DEFAULT ''"}}
