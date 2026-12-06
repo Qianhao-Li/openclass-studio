@@ -1,4 +1,5 @@
 from __future__ import annotations
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -157,7 +158,11 @@ def commit_operations(lesson: Lesson, operations: list[PatchOperation], label: s
         except DocumentMathError as exc:
             from fastapi import HTTPException
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-    new_document = ensure_document_block_ids(new_document)
+    scoped = (metadata or {}).get("kind") == "board_document_mutation"
+    if scoped:
+        new_document = ensure_document_block_ids(new_document, unchanged_from=head.snapshot)
+    elif new_document.content_json != head.snapshot.content_json:
+        new_document = ensure_document_block_ids(new_document)
     snapshot_document = BoardDocument.model_validate(new_document.model_dump(mode='json'))
     context_metadata = _commit_metadata_context.get() or {}
     commit_metadata = {**context_metadata, **(metadata or {})}
@@ -181,24 +186,39 @@ def snapshot_lesson_runtime(lesson: Lesson) -> LessonRuntimeSnapshot:
     snapshot = LessonRuntimeSnapshot(learning_requirements=lesson.learning_requirements, board_task_requirements=lesson.board_task_requirements, board_teaching_guide=lesson.board_teaching_guide, board_teaching_progress=lesson.board_teaching_progress)
     return LessonRuntimeSnapshot.model_validate(snapshot.model_dump(mode='json'))
 
-def ensure_document_block_ids(document: BoardDocument) -> BoardDocument:
-    content_json = BoardDocument.model_validate(document.model_dump(mode='json')).content_json
-    raw_content = content_json.get('content') if isinstance(content_json, dict) else None
-    if not isinstance(raw_content, list):
+def ensure_document_block_ids(document: BoardDocument, *, unchanged_from: BoardDocument | None = None) -> BoardDocument:
+    """Allocate locators for new or edited blocks while preserving untouched legacy content."""
+    nodes = document.content_json.get("content")
+    if not isinstance(nodes, list):
         return document
-    changed = False
-    for node in raw_content:
+    previous = unchanged_from.content_json.get("content", []) if unchanged_from and unchanged_from.id == document.id else []
+    if nodes == previous:
+        return document
+
+    def missing(node):
         if not isinstance(node, dict):
-            continue
-        attrs = node.get('attrs')
-        attrs = dict(attrs) if isinstance(attrs, dict) else {}
-        if not isinstance(attrs.get('blockId'), str) or not attrs['blockId'].strip():
-            attrs['blockId'] = new_id('block')
-            node['attrs'] = attrs
-            changed = True
-    if not changed:
+            return False
+        attrs = node.get("attrs")
+        key = attrs.get("blockId") if isinstance(attrs, dict) else None
+        return not isinstance(key, str) or not key.strip()
+
+    candidates = [i for i, node in enumerate(nodes) if missing(node)
+                  and (i >= len(previous) or node != previous[i])]
+    if not candidates:
         return document
-    return document.model_copy(update={'content_json': content_json})
+    # Legacy blocks can move. When an edit also inserts an indistinguishable
+    # copy, either occurrence might be the original; retain both representations.
+    retained = {json.dumps(node, sort_keys=True) for node in previous if missing(node)}
+    replacements = {}
+    for i in candidates:
+        if retained and json.dumps(nodes[i], sort_keys=True) in retained:
+            continue
+        attrs = nodes[i].get("attrs")
+        replacements[i] = {**nodes[i], "attrs": {**(attrs if isinstance(attrs, dict) else {}), "blockId": new_id("block")}}
+    if not replacements:
+        return document
+    content = [replacements.get(i, node) for i, node in enumerate(nodes)]
+    return document.model_copy(update={"content_json": {**document.content_json, "content": content}})
 
 def _with_history_node_metadata(*, metadata: dict[str, object], operations: list[PatchOperation], label: str, message: str) -> dict[str, object]:
     node_kind = _history_node_kind(metadata=metadata, operations=operations)

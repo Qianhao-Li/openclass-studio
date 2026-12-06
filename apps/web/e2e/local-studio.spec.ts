@@ -349,3 +349,38 @@ test("the hosted measurement course recalculates offline and preserves the forma
   await expect(note).toHaveCSS("font-size", "24px");
   await expect(note.locator("xpath=ancestor::p[1]")).toHaveCSS("text-align", "right");
 });
+
+test("reviewed OpenUI records follow a native edit offline and after reopening", async ({ page, context }) => {
+  const external: string[] = [];
+  await context.route(/^https?:\/\//, route => {
+    const url = new URL(route.request().url());
+    if (["127.0.0.1", "localhost"].includes(url.hostname)) return route.continue();
+    external.push(url.hostname);
+    return route.abort();
+  });
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  const fixture = process.env.OPENCLASS_STUDIO_RECORD_FIXTURE || path.resolve(__dirname, "../../../apps/api/tests/fixtures/bound-records.ridoc");
+  await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
+  const editor = page.locator(".ProseMirror").first();
+  const view = editor.locator('[data-type="interactive-visual-block"]').frameLocator("iframe").frameLocator("iframe").locator("body");
+  await expect(view).toContainText(/West\s*12/);
+  const saved = page.waitForResponse(r => /\/document\/save(?:\?|$)/.test(r.url()) && r.request().method() === "POST");
+  await editor.getByRole("cell", {name: "12", exact: true}).locator("p").fill("19");
+  expect((await saved).ok()).toBeTruthy();
+  await expect(view).toContainText(/West\s*19/);
+  await page.reload();
+  await expect(view).toContainText(/West\s*19/);
+  await expect(view).toContainText(/North\s*13/);
+  await expect(editor.getByText("Calibrated observation.", {exact: true})).toHaveCSS("font-size", "24px");
+  expect(external).toEqual([]);
+});
+
+test("saved chat renders plain fractions and signed variables without marking code or dates", async ({ page }) => {
+  const { markdownToChatHtml } = await import("../../../packages/studio-ui/src/lib/markdown");
+  await page.setContent(markdownToChatHtml("f(x)=1/(x-1)\n\nA signed variable \\(-t\\).\n\n2026/10/21 and \x60f(x)=1/x\x60"));
+  await expect(page.locator(".katex-display")).toHaveCount(1);
+  await expect(page.locator(".katex")).toHaveCount(2);
+  await expect(page.locator(".mfrac").first()).toBeVisible();
+  await expect(page.locator("code")).toHaveText("f(x)=1/x");
+});

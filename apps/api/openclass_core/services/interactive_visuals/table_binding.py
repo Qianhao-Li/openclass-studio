@@ -44,6 +44,31 @@ class TableSeries(BaseModel):
         return self
 
 
+class RecordFields(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    array: Identity
+    label: Identity
+    value: Identity
+
+    @model_validator(mode="after")
+    def different_fields(self):
+        if self.label == self.value:
+            raise ValueError("The record label and numeric property must be distinct")
+        return self
+
+
+class RecordSeries(TableSeries):
+    version: Literal[2] = 2
+    orientation: Literal["rows"] = "rows"
+    record: RecordFields
+
+
+def read_binding(raw):
+    if isinstance(raw, dict) and raw.get("version") == 2:
+        return RecordSeries.model_validate(raw)
+    return TableSeries.model_validate(raw)
+
+
 def _walk(node: Node) -> Iterator[Node]:
     yield node
     for child in node.get("content", []):
@@ -155,7 +180,7 @@ def linked_views(
         if previous is None:
             continue
         try:
-            binding = TableSeries.model_validate(previous[BINDING])
+            binding = read_binding(previous[BINDING])
         except ValueError:
             if not detach_invalid:
                 raise
@@ -189,6 +214,21 @@ def linked_views(
                 continue
             raise ValueError("The linked table cells or units changed; select the source again")
         old_art = load(previous["artifactHash"])
+        if isinstance(binding, RecordSeries):
+            from .record_view import update_record_view
+
+            art = old_art if same_artifact else load(attrs["artifactHash"])
+            try:
+                if any(len(table["content"]) != len(binding.points) + 1 for table in
+                       (old_tables[binding.table], tables[binding.table])):
+                    raise ValueError("The native table no longer covers exactly these records")
+                update_record_view(attrs, binding, prior, current, old_art, art, save)
+            except ValueError:
+                if not detach_invalid:
+                    raise
+                attrs.pop(BINDING, None)
+                attrs["bindingStatus"] = "snapshot"
+            continue
         if not isinstance(old_art, ComponentArtifact) or old_art.spec.engine != "echarts":
             raise ValueError("The linked component is not a measurement chart")
         art = old_art if same_artifact else load(attrs["artifactHash"])
