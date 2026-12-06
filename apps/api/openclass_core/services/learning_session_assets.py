@@ -7,7 +7,7 @@ from openclass_core.models import BoardDocument
 from openclass_core.services.board_asset_store import BoardAssetStore
 from openclass_core.services.board_asset_store import board_asset_id_from_url
 from openclass_core.services.board_asset_identity import rewrite_board_asset_html, rewrite_board_asset_json, rewrite_board_asset_markdown
-from openclass_core.services.ridoc_v3 import RidocArchiveV3, RidocMessageNode, RidocV3Error, content_hash
+from openclass_core.services.ridoc_v3 import RidocArchiveV3, RidocDocumentNode, RidocV3Error, content_hash
 from openclass_core.services.learning_session_ridoc import remap_state_objects
 from openclass_core.services.ridoc_document_actions import build_document_action
 _ASSET_ID = re.compile('basset_[a-f0-9]{12}_([a-f0-9]{32})')
@@ -52,7 +52,7 @@ def hydrate_board_assets(archive: RidocArchiveV3, owner_user_id: str, store: Boa
         document = BoardDocument.model_validate(payload)
         ids = document_asset_ids(document)
         resources = set()
-        nodes = [node for node in archive.nodes.values() if reference in ((node.document_ref,) if isinstance(node, RidocMessageNode) else (node.before_document_ref, node.after_document_ref))]
+        nodes = [node for node in archive.nodes.values() if reference in ((node.before_document_ref, node.after_document_ref) if isinstance(node, RidocDocumentNode) else (node.document_ref,))]
         lessons = {node.lesson_id for node in nodes} | {state.lesson_id for state in archive.document_states.values() if state.document_ref == reference}
         for asset_id in ids:
             digest_prefix = asset_id.rsplit('_', 1)[1]
@@ -76,7 +76,7 @@ def hydrate_board_assets(archive: RidocArchiveV3, owner_user_id: str, store: Boa
         archive.documents[replacements[reference]] = updated
         document_resources[replacements[reference]] = resources
     for node in archive.nodes.values():
-        if isinstance(node, RidocMessageNode):
+        if not isinstance(node, RidocDocumentNode):
             node.document_ref = replacements[node.document_ref]
         else:
             if node.before_document_ref:
@@ -90,7 +90,7 @@ def hydrate_board_assets(archive: RidocArchiveV3, owner_user_id: str, store: Boa
 def capture_board_assets(archive: RidocArchiveV3, owner_user_id: str, store: BoardAssetStore) -> None:
     """Embed raw bytes referenced by newly saved documents; never OCR or extract file bodies."""
     for node in archive.nodes.values():
-        refs = (node.document_ref,) if isinstance(node, RidocMessageNode) else (node.before_document_ref, node.after_document_ref)
+        refs = (node.before_document_ref, node.after_document_ref) if isinstance(node, RidocDocumentNode) else (node.document_ref,)
         for ref in refs:
             if ref is None:
                 continue
