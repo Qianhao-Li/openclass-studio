@@ -214,6 +214,8 @@ export function BoardEditorPanel({
             {
               kind: "board",
               location_kind: payload.locationKind,
+              block_id: payload.blockId,
+              board_node_path: payload.boardNodePath,
               lesson_id: activeLesson.id,
               source_commit_id: sourceCommitId,
               document_id: payload.documentId,

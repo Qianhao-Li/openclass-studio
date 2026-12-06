@@ -1,3 +1,5 @@
+import { NodeSelection } from "@tiptap/pm/state";
+import { figureAction, figureExpansion, setFigureAction } from "./figure-actions";
 import { Node as TiptapNode } from "@tiptap/core";
 import { requestFrameView, validSnapshot, type ReadingSnapshot } from "../board-visuals/reading-snapshot";
 import { api } from "../../lib/api";
@@ -52,7 +54,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
 
   addNodeView() {
     const { client, lessonId } = this.options;
-    return ({ node }) => {
+    return ({ node, editor, getPos }) => {
       const controller = new AbortController();
       const dom = document.createElement("section");
       dom.className = "word-editor__interactive-visual";
@@ -63,11 +65,20 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
       const toolbar = document.createElement("div");
       const heading = document.createElement("strong");
       heading.textContent = node.attrs.bindingStatus === "snapshot" ? node.attrs.title + " · Saved chart snapshot" : node.attrs.title;
-      const copy = document.createElement("button");
-      copy.type = "button";
-      copy.textContent = "Copy reading";
+      const reference = figureAction(document, "reference", "Reference");
+      reference.addEventListener("click", () => {
+        const position = getPos();
+        if (typeof position !== "number") return;
+        const selection = NodeSelection.create(editor.state.doc, position);
+        const repeat = selection.eq(editor.state.selection);
+        const transaction = editor.state.tr.setSelection(selection);
+        editor.view.dispatch(transaction);
+        if (repeat) editor.emit("selectionUpdate", {editor, transaction});
+      });
+      const expand = figureExpansion(dom, "Expand", "Collapse");
+      const copy = figureAction(document, "copy", "Copy reading");
       copy.disabled = true;
-      toolbar.append(heading, copy);
+      toolbar.append(heading, reference, expand, copy);
 
       const frame = document.createElement("iframe");
       frame.title = node.attrs.title;
@@ -124,7 +135,9 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
           const current = await requestFrameView(frame, view.channel, false).catch(() => reading);
           const text = [view.title, current?.text || view.description].filter(Boolean).join("\n");
           if (controller.signal.aborted) return;
-          status.textContent = await writeTextToClipboard(text) ? "Reading copied." : "Could not copy reading.";
+          const copied = await writeTextToClipboard(text);
+          status.textContent = copied ? "Reading copied." : "Could not copy reading.";
+          setFigureAction(copy, copied ? "copied" : "failed", status.textContent);
         } finally {
           if (!controller.signal.aborted && !frame.hidden) copy.disabled = false;
         }

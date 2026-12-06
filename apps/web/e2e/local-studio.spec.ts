@@ -365,6 +365,20 @@ test("reviewed OpenUI records follow a native edit offline and after reopening",
   const editor = page.locator(".ProseMirror").first();
   const view = editor.locator('[data-type="interactive-visual-block"]').frameLocator("iframe").frameLocator("iframe").locator("body");
   await expect(view).toContainText(/West\s*12/);
+  const figure = editor.locator('[data-type="interactive-visual-block"]');
+  const toolbar = figure.locator(":scope > div").first();
+  for (const name of ["Reference", "Expand", "Copy reading"]) {
+    const control = toolbar.getByRole("button", { name, exact: true });
+    await expect(control).toHaveText("");
+    await expect(control.locator("svg[aria-hidden=true]")).toBeVisible();
+    await expect(control).toHaveAttribute("title", name);
+  }
+  await toolbar.getByRole("button", {name:"Reference", exact:true}).click();
+  await expect(page.getByRole("button", {name:"Reference to input box", exact:true})).toBeVisible();
+  await toolbar.getByRole("button", {name:"Expand", exact:true}).click();
+  await expect(figure).toHaveClass(/is-expanded/);
+  await toolbar.getByRole("button", {name:"Collapse", exact:true}).press("Escape");
+  await expect(toolbar.getByRole("button", {name:"Expand", exact:true})).toBeFocused();
   const saved = page.waitForResponse(r => /\/document\/save(?:\?|$)/.test(r.url()) && r.request().method() === "POST");
   await editor.getByRole("cell", {name: "12", exact: true}).locator("p").fill("19");
   expect((await saved).ok()).toBeTruthy();
