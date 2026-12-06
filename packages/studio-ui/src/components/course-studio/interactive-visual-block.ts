@@ -24,6 +24,8 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
   addAttributes() {
     return {
       artifactHash: { default: "", parseHTML: (element) => element.getAttribute("data-artifact-hash") ?? "" },
+      tableBinding: { default: null, rendered: false, keepOnSplit: false },
+      blockId: { default: null, rendered: false, keepOnSplit: false },
       componentId: { default: "", parseHTML: (element) => element.getAttribute("data-component-id") ?? "" },
       title: { default: "Interactive visualization", parseHTML: (element) => element.getAttribute("data-title") ?? "Interactive visualization" },
       height: { default: 560, parseHTML: (element) => Number(element.getAttribute("data-height")) || 560 },
@@ -60,7 +62,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
 
       const toolbar = document.createElement("div");
       const heading = document.createElement("strong");
-      heading.textContent = node.attrs.title;
+      heading.textContent = node.attrs.bindingStatus === "snapshot" ? node.attrs.title + " · Saved chart snapshot" : node.attrs.title;
       const copy = document.createElement("button");
       copy.type = "button";
       copy.textContent = "Copy reading";

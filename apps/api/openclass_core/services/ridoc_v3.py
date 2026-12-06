@@ -505,6 +505,9 @@ def _content_entries(archive: RidocArchiveV3) -> dict[str, bytes]:
     entries = {'manifest.json': canonical_json_bytes(archive.manifest), 'package.json': canonical_json_bytes(package), 'evidence/index.json': canonical_json_bytes(archive.evidence)}
     for key, node in archive.nodes.items():
         payload = node.model_dump(mode='json')
+        if isinstance(node, RidocDocumentNode) and "source" not in node.model_fields_set:
+            # Old course hashes distinguish an absent attribution from an explicit manual source.
+            payload.pop("source", None)
         if archive.manifest.get('spec_version') not in RIDOC_INDEPENDENT_STATE_SPEC_VERSIONS:
             payload.pop('input_state_ref', None)
             payload.pop('output_state_ref', None)

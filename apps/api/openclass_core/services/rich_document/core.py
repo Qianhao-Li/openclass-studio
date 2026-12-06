@@ -1349,8 +1349,29 @@ def _would_downgrade_existing_rich_structure(current_document: BoardDocument, up
 def is_document_empty(document: BoardDocument) -> bool:
     return not document.content_text.strip() and html_to_text(document.content_html) == ''
 
+def _semantic_tree(value):
+    if isinstance(value, list):
+        return [_semantic_tree(child) for child in value]
+    if not isinstance(value, dict):
+        return value
+    normalized = {key: _semantic_tree(child) for key, child in value.items() if key != "attrs"}
+    if isinstance(value.get("attrs"), dict):
+        defaults = {"dir": "auto"}
+        defaults.update({"heading": {"level":1}, "orderedList": {"start":1},
+                         "tableCell": {"colspan":1, "rowspan":1}, "tableHeader": {"colspan":1, "rowspan":1},
+                         "inlineMath": {"evaluate":False}, "blockMath":{"evaluate":False}}.get(value.get("type"), {}))
+        attrs = {key: child for key, child in value["attrs"].items() if key != "blockId"
+                 and child is not None and child != "" and (key not in defaults or child != defaults[key])}
+        if attrs:
+            normalized["attrs"] = attrs
+    return normalized
+
+
 def document_changed(left: BoardDocument, right: BoardDocument) -> bool:
-    return left.title != right.title or left.content_html.strip() != right.content_html.strip() or left.content_text.strip() != right.content_text.strip() or (left.page_settings.model_dump(mode='json') != right.page_settings.model_dump(mode='json'))
+    return (left.title != right.title or left.content_html.strip() != right.content_html.strip()
+            or left.content_text.strip() != right.content_text.strip() or left.page_settings != right.page_settings
+            or left.content_json != right.content_json and _semantic_tree(left.content_json) != _semantic_tree(right.content_json))
+
 
 def rich_structure_counts(document: BoardDocument) -> dict[str, int]:
     counts = {'heading': 0, 'bold': 0, 'italic': 0, 'bulletList': 0, 'orderedList': 0, 'listItem': 0, 'table': 0, 'resourceVisualBlock': 0, 'interactiveVisualBlock': 0, 'blockquote': 0, 'paragraph': 0, 'citationReference': 0, 'citationRef': 0}

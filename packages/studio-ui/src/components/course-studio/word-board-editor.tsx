@@ -84,6 +84,7 @@ import {
   type SelectionPopoverPosition,
 } from "./selection-utils";
 import { FormulaInkPopover, type FormulaInkSubmitPayload } from "./formula-ink-popover";
+import { BoardBlockIdentity } from "./board-block-identity";
 import { FormulaPlotPreview } from "./formula-plot-preview";
 import { selectedEquation, type BaseEquation } from "../../lib/formula-plot/equation";
 import {
@@ -337,6 +338,7 @@ function normalizeTableDimension(value: number) {
 }
 
 const WORD_EDITOR_EXTENSIONS = [
+  BoardBlockIdentity,
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
     link: false,

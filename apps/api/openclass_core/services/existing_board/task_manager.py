@@ -72,7 +72,15 @@ class BoardTaskManagerInput(BaseModel):
     references: list[BoardTaskReferenceIdentity] = Field(default_factory=list, max_length=8)
     active_task: ActiveBoardTaskSummary | None = None
 
+TASK_MANAGER_INSTRUCTIONS += (
+    "\nFor an authorized edit of measurement cells, copy the learner's exact affirmative "
+    "instruction to update linked charts or calculated results into linked_update_evidence. "
+    "Leave it empty for a local wording or presentation-only edit, references, or hypotheticals."
+)
+
+
 class BoardTaskManagerDraft(BaseModel):
+    linked_update_evidence: str = Field(default="", max_length=240)
     model_config = ConfigDict(extra='forbid')
     action: BoardTaskAction
     target_hint: str = ''

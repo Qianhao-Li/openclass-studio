@@ -1570,3 +1570,10 @@ select {
   color: var(--muted);
   font-size: .875rem;
 }
+
+
+.ProseMirror [data-board-data-note]::after {
+  content: attr(data-board-data-note);
+  display: block;
+  font-size: 0.8rem;
+}

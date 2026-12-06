@@ -70,6 +70,10 @@ def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, use
         activity.extend(coverage_activity)
     decision = decision.model_copy(update={'teach_after_mutation': teach_after_mutation})
     task = _build_task_sheet(lesson, decision, resolution, active_task=active_task, base_commit_id=base_head.id)
+    from .linked_instruction import requests_linked_refresh
+    task.refresh_bound_data = (decision.action == "edit" and decision.destination == "current_lesson"
+                               and not board_write_opt_out
+                               and requests_linked_refresh(request.message, draft.linked_update_evidence))
     task.insertion_position = resolved_insertion_position(task)
     from openclass_core.services.google_sources.board_scope import bind_task_source_scope
     bind_task_source_scope(task=task, active_task=active_task, relation_to_active=decision.relation_to_active, request=request, owner_user_id=user_id, package_id=_package.id, adapter=adapter, is_cancelled=is_cancelled)
@@ -245,6 +249,9 @@ def _process_active_task_confirmation(*, lesson_id: str, lesson: Lesson, request
     run_id = _task_run_id(base_metadata, active_task, 'continue')
     version_id = new_id('boardtaskver')
     confirmed = request.board_task_confirmation == 'confirm'
+    if confirmed and task.base_document_hash and task.base_document_hash != _document_hash(lesson):
+        from fastapi import HTTPException
+        raise HTTPException(409, 'The board changed after this proposal. Select the target again.')
     task.confirmation_status = 'confirmed' if confirmed else 'declined'
     task.base_commit_id = base_head_id
     task.base_document_hash = _document_hash(lesson)
@@ -298,7 +305,10 @@ def _execute_ready_mutation(*, lesson_id: str, lesson: Lesson, request: ChatRequ
     if execution.status != 'applied' or execution.execution_audit is None:
         raise ExistingBoardWorkflowError(f'The mutation was rejected before persistence: {execution.reason}')
     if planned.original_preparation is not None:
-        execution.document = planned.original_preparation.apply_visuals(execution.document, lesson_id=lesson_id)
+        from .write_scope import verify_materialization
+        before_visuals = execution.document
+        execution.document = planned.original_preparation.apply_visuals(before_visuals.model_copy(deep=True), lesson_id=lesson_id)
+        verify_materialization(before_visuals, execution.document, execution.authored_blocks)
         from openclass_core.services.existing_board.mutation_plan import board_document_hash
         execution.execution_audit.document_hash_after = board_document_hash(execution.document)
     task.mutation_plan = planned.plan.model_dump(mode='json')
@@ -366,6 +376,8 @@ def _persist_task_phase(lesson: Lesson, *, user_id: str, expected_branch: str, e
     return current_head_commit(lesson).id
 
 def _persist_mutation(lesson: Lesson, *, user_id: str, expected_branch: str, expected_head: str, task: BoardTaskRequirementSheet, run_id: str, version_id: str, request: ChatRequest, chatbot_message: str, selected_model: AIModelSelection, decision: task_manager.BoardTaskManagerDecision, trace: dict[str, object], roles: list[dict[str, object]], next_document: BoardDocument, mutation_audit: dict[str, object], explanation_directive: dict[str, object] | None=None) -> str:
+    from .write_scope import verify_write_result
+    verify_write_result(lesson.board_document, next_document, mutation_audit)
     lesson.board_document = next_document.model_copy(deep=True)
     lesson.board_task_requirements = None
     commit_operations(lesson, operations=[], label='Board mutation consumed', message='Applied one bounded atomic board mutation plan.', new_document=lesson.board_document, metadata={'kind': 'board_document_mutation', 'user_message': request.message, 'assistant_message': chatbot_message, 'assistant_message_source': 'existing_board_workflow', 'document_changed': True, 'document_write_authorized': True, 'document_hash_before': mutation_audit['document_hash_before'], 'document_hash_after': mutation_audit['document_hash_after'], 'board_task_run_id': run_id, 'board_task_version_id': version_id, 'board_task_phase': 'consumed', 'board_task_route': task.requested_action, 'board_task_decision': decision.model_dump(mode='json'), 'board_task_cleared': True, 'active_board_task_sheet_after': None, 'resolved_focus': task.target_location.model_dump(mode='json') if task.target_location is not None else None, 'board_mutation_plan': task.mutation_plan, 'board_mutation_audit': mutation_audit, 'board_explanation_directive': explanation_directive, 'board_content_extent': task.content_extent, 'board_topic_relation': task.topic_relation, 'board_document_destination': task.document_destination, 'decision_trace': trace, 'selected_model': selected_model.model_dump(mode='json'), 'ai_provider': selected_model.provider, 'ai_model': selected_model.model, 'agent_backend': selected_model.agent_backend, 'role_executions': roles})

@@ -117,3 +117,35 @@ def test_invalid_extensions_fail_closed(damage):
         archive.nodes[f'{lesson_id}/m1'].learning_context_node_ids = ['m1']
     with pytest.raises(RidocV3Error):
         validate_ridoc_v3(archive)
+
+
+@pytest.mark.parametrize("version", ["3.0", "3.1", "3.2", "3.3"])
+@pytest.mark.parametrize("explicit_source", [False, True])
+def test_missing_document_source_preserves_the_original_archive_revision(tmp_path, version, explicit_source):
+    import hashlib
+    archive, lesson_id = archive_fixture(version)
+    path = tmp_path / "origin.ridoc"
+    output = tmp_path / "reopened.ridoc"
+    def canonical(value):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+
+    write_ridoc_v3(archive, path)
+    with zipfile.ZipFile(path) as z:
+        members = {k: z.read(k) for k in z.namelist() if k != "integrity/checksums.json"}
+    name = f"nodes/{lesson_id}/c1.json"
+    node = json.loads(members[name])
+    if explicit_source:
+        node["source"] = "manual"
+    else:
+        node.pop("source", None)
+    members[name] = canonical(node)
+    checks = {k: hashlib.sha256(v).hexdigest() for k, v in members.items()}
+    revision = hashlib.sha256(canonical(checks)).hexdigest()
+    members["integrity/checksums.json"] = canonical({"algorithm":"sha256","revision":revision,"files":checks})
+    with zipfile.ZipFile(path, "w") as z:
+        for k, raw in members.items(): z.writestr(k, raw)
+    read = read_ridoc_v3(path)
+    assert read.revision.value == revision
+    write_ridoc_v3(read, output)
+    with zipfile.ZipFile(output) as z:
+        assert {k:z.read(k) for k in z.namelist()} == members
