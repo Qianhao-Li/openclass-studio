@@ -219,6 +219,18 @@ def test_legacy_e_can_continue_save_and_delete_but_not_use_strict_merge(tmp_path
         graph.branches["main"].head_node_id = event.id
         archive.manifest["spec_version"] = "3.1"
     course.record = course.store.mutate("owner", course.package.id, course.record.revision, legacy)
+    from openclass_core.services.board_asset_store import BoardAssetStore
+    from openclass_core.services.learning_session_assets import capture_board_assets, hydrate_board_assets
+    from openclass_core.services.ridoc_v3 import read_ridoc_v3, write_ridoc_v3
+    transferred = course.archive()
+    assets = BoardAssetStore(tmp_path / "assets.sqlite", tmp_path / "assets")
+    capture_board_assets(transferred, "owner", assets)
+    hydrate_board_assets(transferred, "second-owner", assets)
+    path = tmp_path / "transferred.ridoc"
+    write_ridoc_v3(transferred, path)
+    restored = read_ridoc_v3(path)
+    ref = restored.nodes[f"{course.lesson.id}/legacy-merge"].document_ref
+    assert restored.documents[ref] == transferred.documents[ref]
     continued = course.chat("continue legacy")
     change = course.write("commit_document", transaction_id="legacy-edit", document=document("New A"))
     course.write("commit_document", transaction_id="legacy-edit", document=document("Newest A"))
