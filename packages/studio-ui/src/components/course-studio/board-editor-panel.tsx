@@ -17,6 +17,7 @@ type BoardEditorPanelProps = {
   activeLesson: Lesson;
   document: BoardDocument;
   pendingHistoricalFork?: PendingHistoricalFork | null;
+  historyFigureCommitId?: string;
   isPreviewMode: boolean;
   isDraftPreviewMode: boolean;
   isMergeMode: boolean;
@@ -113,6 +114,7 @@ export function BoardEditorPanel({
   activeLesson,
   document,
   pendingHistoricalFork = null,
+  historyFigureCommitId,
   isPreviewMode,
   isDraftPreviewMode,
   isMergeMode,
@@ -201,6 +203,7 @@ export function BoardEditorPanel({
         lessonId={activeLesson.id}
         document={document}
         readOnly={readOnly || isPreviewMode || isDraftPreviewMode}
+        allowReadOnlyFigureReference={Boolean(historyFigureCommitId)}
         teachingFocus={teachingFocus}
         toolbarCollapsed={toolbarCollapsed}
         onDocumentChange={onDocumentChange}
@@ -217,7 +220,7 @@ export function BoardEditorPanel({
               block_id: payload.blockId,
               board_node_path: payload.boardNodePath,
               lesson_id: activeLesson.id,
-              source_commit_id: sourceCommitId,
+              source_commit_id: historyFigureCommitId ?? sourceCommitId,
               document_id: payload.documentId,
               excerpt: payload.excerpt,
               before_text: payload.beforeText,

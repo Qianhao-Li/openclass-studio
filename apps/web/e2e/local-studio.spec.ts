@@ -348,6 +348,30 @@ test("the hosted measurement course recalculates offline and preserves the forma
   const note = editor.getByText("Calibrated observation.", {exact:true});
   await expect(note).toHaveCSS("font-size", "24px");
   await expect(note.locator("xpath=ancestor::p[1]")).toHaveCSS("text-align", "right");
+  const api = process.env.OPENCLASS_STUDIO_E2E_API || "http://127.0.0.1:8510";
+  const course = await (await page.request.get(api + "/api/course-package")).json();
+  const lesson = course.active_lesson_id;
+  const historyUrl = api + "/api/lessons/" + lesson + "/history/nodes";
+  const before = await (await page.request.get(historyUrl + "?scope=all")).json();
+  let previous = "";
+  for (const node of before.nodes) {
+    if (node.kind !== "C" || node.initial) continue;
+    const {document} = await (await page.request.get(historyUrl + "/" + node.id + "/document")).json();
+    if (document.content_json.content[0]?.content?.[2]?.content?.[1]?.content?.[0]?.content?.[0]?.text === "46") {
+      previous = node.id;
+      break;
+    }
+  }
+  expect(previous).toBeTruthy();
+  const historyButton = page.getByRole("button", {name:"History", exact:true});
+  if (!await historyButton.isVisible()) await page.getByRole("button", {name:/Expand right sidebar|Expand right column/}).first().click();
+  await historyButton.click();
+  await page.locator('[data-history-node-id="' + previous + '"]').first().getByRole("button", {name:"Preview", exact:true}).click();
+  await expect(visible.getByText("April 46 m/s", {exact:true})).toBeVisible();
+  await figure.getByRole("button", {name:"Reference", exact:true}).click();
+  await page.locator("[data-selection-popover]").getByRole("button", {name:"Reference to input box", exact:true}).click();
+  await expect(page.getByRole("button", {name:"Remove reference 1", exact:true})).toBeVisible();
+  expect((await (await page.request.get(historyUrl + "?scope=all")).json()).ridoc_revision).toBe(before.ridoc_revision);
 });
 
 test("reviewed OpenUI records follow a native edit offline and after reopening", async ({ page, context }) => {
