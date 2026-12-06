@@ -3,6 +3,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
 export function boardSelectionText(doc: ProseMirrorNode, from: number, to: number) {
   return doc.textBetween(from, to, " ", (node) => {
+    if (node.type.name === "interactiveVisualBlock") return String(node.attrs.title || "Interactive figure");
     if (node.type.name === "inlineMath" || node.type.name === "blockMath") {
       return String(node.attrs.latex ?? "");
     }
@@ -24,6 +25,7 @@ export function sameSelection(left: SelectionRef | null, right: SelectionRef | n
     left.location_kind === right.location_kind &&
     left.lesson_id === right.lesson_id &&
     left.block_id === right.block_id &&
+    left.board_node_path?.join(".") === right.board_node_path?.join(".") &&
     left.document_id === right.document_id &&
     left.segment_id === right.segment_id &&
     left.before_text === right.before_text &&

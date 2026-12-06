@@ -52,7 +52,8 @@ export function SelectionPopover({
     () => hasActiveTextSelection(selection?.kind),
     noServerSelection
   );
-  if (!selection || !position || selection.location_kind === "insertion_anchor" || !hasSelection) {
+  const hasFigure = selection?.kind === "board" && Boolean(selection.board_node_path?.length);
+  if (!selection || !position || selection.location_kind === "insertion_anchor" || (!hasSelection && !hasFigure)) {
     return null;
   }
 

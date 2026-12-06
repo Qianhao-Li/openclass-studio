@@ -1458,6 +1458,7 @@ export interface SelectionRef {
   location_kind?: BoardTaskLocationKind | null;
   lesson_id?: string | null;
   source_commit_id?: string | null;
+  board_node_path?: number[] | null;
   block_id?: string | null;
   document_id?: string | null;
   segment_id?: string | null;

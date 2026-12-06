@@ -44,6 +44,31 @@ class TableSeries(BaseModel):
         return self
 
 
+class RecordFields(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    array: Identity
+    label: Identity
+    value: Identity
+
+    @model_validator(mode="after")
+    def different_fields(self):
+        if self.label == self.value:
+            raise ValueError("The record label and numeric property must be distinct")
+        return self
+
+
+class RecordSeries(TableSeries):
+    version: Literal[2] = 2
+    orientation: Literal["rows"] = "rows"
+    record: RecordFields
+
+
+def read_binding(raw):
+    if isinstance(raw, dict) and raw.get("version") == 2:
+        return RecordSeries.model_validate(raw)
+    return TableSeries.model_validate(raw)
+
+
 def _walk(node: Node) -> Iterator[Node]:
     yield node
     for child in node.get("content", []):
@@ -154,8 +179,22 @@ def linked_views(
         previous = old_views.get(key)
         if previous is None:
             continue
+        raw = previous[BINDING]
+        table_id = raw.get("table") if isinstance(raw, dict) else None
+        if (
+            counted[key] == next_counts[key] == 1
+            and attrs.get("artifactHash") == previous["artifactHash"]
+            and attrs.get(BINDING) == raw
+            and attrs.get("bindingStatus") == previous.get("bindingStatus")
+            and isinstance(table_id, str)
+            and table_id in old_tables
+            and table_id in tables
+            and old_tables[table_id] == tables[table_id]
+        ):
+            # An unrelated edit leaves even a future reader's binding intact.
+            continue
         try:
-            binding = TableSeries.model_validate(previous[BINDING])
+            binding = read_binding(raw)
         except ValueError:
             if not detach_invalid:
                 raise
@@ -178,7 +217,10 @@ def linked_views(
         attrs[BINDING] = binding.model_dump()
         if attrs.get("bindingStatus") == "snapshot":
             attrs.pop("bindingStatus")
-        if old_tables.get(binding.table) == tables.get(binding.table) and same_artifact:
+        if (
+            same_artifact and binding.table in old_tables and binding.table in tables
+            and old_tables[binding.table] == tables[binding.table]
+        ):
             continue
         prior = _read(old_tables.get(binding.table), binding)
         current = _read(tables.get(binding.table), binding)
@@ -189,6 +231,21 @@ def linked_views(
                 continue
             raise ValueError("The linked table cells or units changed; select the source again")
         old_art = load(previous["artifactHash"])
+        if isinstance(binding, RecordSeries):
+            from .record_view import update_record_view
+
+            art = old_art if same_artifact else load(attrs["artifactHash"])
+            try:
+                if any(len(table["content"]) != len(binding.points) + 1 for table in
+                       (old_tables[binding.table], tables[binding.table])):
+                    raise ValueError("The native table no longer covers exactly these records")
+                update_record_view(attrs, binding, prior, current, old_art, art, save)
+            except ValueError:
+                if not detach_invalid:
+                    raise
+                attrs.pop(BINDING, None)
+                attrs["bindingStatus"] = "snapshot"
+            continue
         if not isinstance(old_art, ComponentArtifact) or old_art.spec.engine != "echarts":
             raise ValueError("The linked component is not a measurement chart")
         art = old_art if same_artifact else load(attrs["artifactHash"])

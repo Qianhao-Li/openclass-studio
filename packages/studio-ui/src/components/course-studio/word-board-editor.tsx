@@ -119,6 +119,8 @@ type WordRibbonTab = "home" | "insert" | "page";
 
 type WordBoardSelectionPayload = {
   locationKind: BoardTaskLocationKind;
+  blockId?: string;
+  boardNodePath?: number[];
   excerpt: string;
   position: SelectionPopoverPosition | null;
   documentId: string;
@@ -751,16 +753,7 @@ export function WordBoardEditor({
   toolbarCollapsed: boolean;
   onDocumentChange: (document: BoardDocument) => void;
   onStructureRemovalIntent: () => void;
-  onSelectionChange: (
-    selection: {
-      locationKind: BoardTaskLocationKind;
-      excerpt: string;
-      position: SelectionPopoverPosition | null;
-      documentId: string;
-      beforeText: string;
-      afterText: string;
-    } | null
-  ) => void;
+  onSelectionChange: (selection: WordBoardSelectionPayload | null) => void;
   onImportDocx: (file: File) => void;
   onExportDocx: () => void;
   onExportHtml: () => void;
@@ -878,6 +871,19 @@ export function WordBoardEditor({
     const { from, to } = currentEditor.state.selection;
     const beforeText = boardSelectionText(currentEditor.state.doc, Math.max(0, from - 240), from).trim();
     const afterText = boardSelectionText(currentEditor.state.doc, to, Math.min(currentEditor.state.doc.content.size, to + 240)).trim();
+    const selected = currentEditor.state.selection;
+    if (selected instanceof NodeSelection && selected.node.type.name === "interactiveVisualBlock") {
+      const element = currentEditor.view.nodeDOM(from);
+      const boardNodePath = Array.from({length: selected.$from.depth + 1}, (_, depth) => selected.$from.index(depth));
+      setActiveFormulaSelection(null);
+      latestOnSelectionChangeRef.current({
+        locationKind: "target_range", excerpt: String(selected.node.attrs.title || "Interactive figure"),
+        documentId: latestDocumentRef.current.id, blockId: selected.node.attrs.blockId || undefined,
+        boardNodePath, beforeText, afterText,
+        position: element instanceof Element ? popoverPositionFromRect(element.getBoundingClientRect()) : null,
+      });
+      return;
+    }
     const formulaSelection = activeFormulaSelectionFromEditor(currentEditor, {
       beforeText,
       afterText,
