@@ -64,7 +64,9 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
 
       const toolbar = document.createElement("div");
       const heading = document.createElement("strong");
-      heading.textContent = node.attrs.bindingStatus === "snapshot" ? node.attrs.title + " · Saved chart snapshot" : node.attrs.title;
+      const displayTitle = (title: string) => node.attrs.bindingStatus === "snapshot" ? title + " · Saved chart snapshot"
+        : node.attrs.bindingStatus === "partial" ? title + " · Some series are snapshots" : title;
+      heading.textContent = displayTitle(node.attrs.title);
       const reference = figureAction(document, "reference", "Reference");
       reference.addEventListener("click", () => {
         const position = getPos();
@@ -154,7 +156,8 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         void client.request<VisualView>(path, { signal: controller.signal }).then((result) => {
           if (controller.signal.aborted) return;
           view = result;
-          heading.textContent = frame.title = result.title;
+          frame.title = result.title;
+          heading.textContent = displayTitle(result.title);
           caption.textContent = result.description;
           if (result.preview_png) preview.src = "data:image/png;base64," + result.preview_png;
           frame.srcdoc = result.srcdoc;

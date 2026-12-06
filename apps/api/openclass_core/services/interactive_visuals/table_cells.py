@@ -35,7 +35,11 @@ def split_label(header):
 def _axis(option, series, axis_key):
     axes = option.get(axis_key)
     axes = [axes] if isinstance(axes, dict) else axes
-    index = series.get(axis_key + "Index", 0)
+    from openclass_core.services.interactive_visuals.multi_series import axis_index
+    try:
+        index = axis_index(option, series, axis_key)
+    except ValueError:
+        return None
     if not isinstance(axes, list) or type(index) is not int or not 0 <= index < len(axes):
         return None
     axis = axes[index]

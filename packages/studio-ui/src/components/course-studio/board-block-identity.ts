@@ -1,3 +1,4 @@
+import { reviewControl } from "./data-review-control";
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -13,6 +14,10 @@ export const BoardBlockIdentity = Extension.create({
       const found: Decoration[] = [];
       doc.descendants((node, pos) => {
         const status = node.attrs.bindingStatus;
+        if (status === "review") {
+          const control = reviewControl(node, pos, {title:"Review updated data", question:"Question", confirm:"Mark reviewed", saving:"Saving review", missing:"Restore the missing or invalid source to review these readings."});
+          if (control) { found.push(control); return; }
+        }
         if (status === "review" || (status === "snapshot" && node.type.name !== "interactiveVisualBlock")) {
           const label = status === "review" ? "Data changed. Review this explanation." : "Saved data snapshot";
           found.push(Decoration.node(pos, pos + node.nodeSize, {
