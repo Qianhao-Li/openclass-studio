@@ -63,7 +63,43 @@ class RecordSeries(TableSeries):
     record: RecordFields
 
 
+class SeriesSource(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    id: Identity
+    source: TableSeries
+
+
+class MultiSeries(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    version: Literal[3] = 3
+    series: list[SeriesSource] = Field(min_length=1, max_length=32)
+    snapshots: list[Identity] = Field(default_factory=list, max_length=32)
+
+    @model_validator(mode="after")
+    def distinct_series(self):
+        keys = [item.id for item in self.series] + self.snapshots
+        if not 2 <= len(keys) <= 32 or len(set(keys)) != len(keys):
+            raise ValueError("Each bound chart series needs a distinct identity")
+        return self
+
+
+def declared_tables(raw):
+    if not isinstance(raw, dict):
+        return set()
+    values = raw.get("series")
+    if raw.get("version") == 3 and isinstance(values,list):
+        return {item["source"]["table"] for item in values if isinstance(item,dict)
+                and isinstance(item.get("source"),dict) and isinstance(item["source"].get("table"),str)}
+    return {raw["table"]} if isinstance(raw.get("table"),str) else set()
+
+
+def binding_sources(rule):
+    return [edge.source for edge in rule.series] if isinstance(rule, MultiSeries) else [rule]
+
+
 def read_binding(raw):
+    if isinstance(raw, dict) and raw.get("version") == 3:
+        return MultiSeries.model_validate(raw)
     if isinstance(raw, dict) and raw.get("version") == 2:
         return RecordSeries.model_validate(raw)
     return TableSeries.model_validate(raw)
@@ -180,16 +216,14 @@ def linked_views(
         if previous is None:
             continue
         raw = previous[BINDING]
-        table_id = raw.get("table") if isinstance(raw, dict) else None
+        refs = declared_tables(raw)
         if (
             counted[key] == next_counts[key] == 1
             and attrs.get("artifactHash") == previous["artifactHash"]
             and attrs.get(BINDING) == raw
             and attrs.get("bindingStatus") == previous.get("bindingStatus")
-            and isinstance(table_id, str)
-            and table_id in old_tables
-            and table_id in tables
-            and old_tables[table_id] == tables[table_id]
+            and refs
+            and all(t in old_tables and t in tables and old_tables[t] == tables[t] for t in refs)
         ):
             # An unrelated edit leaves even a future reader's binding intact.
             continue
@@ -217,6 +251,32 @@ def linked_views(
         attrs[BINDING] = binding.model_dump()
         if attrs.get("bindingStatus") == "snapshot":
             attrs.pop("bindingStatus")
+        if isinstance(binding, MultiSeries):
+            if binding.snapshots:
+                attrs["bindingStatus"] = "partial"
+            sources = {edge.source.table for edge in binding.series}
+            if same_artifact and all(t in old_tables and t in tables and old_tables[t] == tables[t] for t in sources):
+                continue
+            from .multi_series import surviving_series, update_multi_view
+            old_art = load(previous["artifactHash"])
+            try:
+                art = old_art if same_artifact else load(attrs["artifactHash"])
+                update_multi_view(attrs, binding, old_tables, tables, old_art, art, save, preserve_axis)
+            except (ValueError, KeyError, TypeError):
+                if not detach_invalid:
+                    raise
+                remaining = surviving_series(binding, old_art, old_tables, tables)
+                if remaining is None:
+                    attrs.pop(BINDING, None)
+                    attrs["bindingStatus"] = "snapshot"
+                else:
+                    update_multi_view(attrs, remaining, old_tables, tables, old_art, old_art, save, preserve_axis)
+                    attrs[BINDING] = remaining.model_dump()
+                    attrs["bindingStatus"] = "partial"
+            else:
+                if binding.snapshots:
+                    attrs["bindingStatus"] = "partial"
+            continue
         if (
             same_artifact and binding.table in old_tables and binding.table in tables
             and old_tables[binding.table] == tables[binding.table]
@@ -325,7 +385,7 @@ def archive_table_edit(
             return before, {}
     from openclass_core.services.existing_board.data_dependencies import reconcile_dependencies
 
-    proposed = reconcile_dependencies(before, proposed)
+    proposed = reconcile_dependencies(before, proposed, load=lambda digest: parse_artifact(archive.assets[digest], digest))
     resources = {}
 
     def store(artifact):

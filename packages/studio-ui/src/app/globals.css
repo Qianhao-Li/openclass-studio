@@ -1608,3 +1608,19 @@ select {
   display: block;
   font-size: 0.8rem;
 }
+
+.ProseMirror .oc-data-review {
+  margin: .5rem 0 1rem;
+  padding: .45rem .65rem;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: .5rem;
+  font: 13px/1.5 system-ui, sans-serif;
+}
+.oc-data-review summary { cursor: pointer; font-weight: 600; }
+.oc-data-review > div { margin-top: .5rem; }
+.oc-data-review > div > p { margin: .2rem 0; }
+.oc-data-review button { border: 1px solid currentColor; border-radius: .375rem; padding: .2rem .55rem; }
+.oc-data-review button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.oc-data-review button:disabled { opacity: .55; }
+.ProseMirror[contenteditable=false] .oc-data-review button, .oc-data-review[hidden] { display: none; }
+@media print { .oc-data-review button { display: none; } }

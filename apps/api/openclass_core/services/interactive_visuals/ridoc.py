@@ -8,7 +8,26 @@ from .components import ComponentArtifact
 from openclass_core.services.interactive_visuals.assets import document_artifact_hashes, parse_artifact
 
 
+def has_complex_board_data(archive):
+    for document in archive.documents.values():
+        stack = [document.get("content_json", {})]
+        while stack:
+            node = stack.pop()
+            attrs = node.get("attrs") or {}
+            for name, version in (("tableBinding", 3), ("dataFormula", 2), ("dataReview", 2)):
+                rule = attrs.get(name)
+                if isinstance(rule, dict) and rule.get("version") == version:
+                    return True
+            stack.extend(node.get("content", []))
+    return False
+
+
 def prepare_interactive_archive(archive) -> None:
+    if archive.manifest.get("spec_version") != "3.8" and has_complex_board_data(archive):
+        from openclass_core.services.ridoc_v35 import prepare_range_archive
+        prepare_range_archive(archive)
+        archive.manifest["spec_version"] = "3.8"
+        return
     if archive.manifest.get("spec_version") in {"3.7", "3.8"}:
         return
     roots = {
@@ -35,6 +54,9 @@ def prepare_interactive_archive(archive) -> None:
 
 
 def validate_interactive_archive(archive, *, require_version=False) -> None:
+    if require_version and archive.manifest.get("spec_version") != "3.8" and has_complex_board_data(archive):
+        from openclass_core.services.ridoc_v3 import RidocV3Error
+        raise RidocV3Error("Cross-table calculations and multi-series bindings require RIDOC 3.8")
     from openclass_core.services.ridoc_v3 import RidocV3Error
     required = set()
     for document in archive.documents.values():

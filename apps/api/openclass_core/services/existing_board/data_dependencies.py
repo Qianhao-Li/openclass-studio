@@ -87,88 +87,20 @@ def _signature(index, keys):
     return sha256(json.dumps(readings, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
-def reconcile_dependencies(before, after):
-    """A hand edit recomputes declared arithmetic and flags prose that needs a new reading."""
-    old = _index(before.content_json)
-    if not any(n.get("attrs", {}).get(FORMULA) or n.get("attrs", {}).get(REVIEW) for n in old.values()):
+def question_key(question):
+    record = {k: question.get(k, "") for k in ("prompt", "choices", "answer", "explanation")}
+    return sha256(json.dumps(record, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+
+def reconcile_dependencies(before, after, *, load=None):
+    """Evaluate declared arithmetic in dependency order and expose pending reviews."""
+    if not any(n.get("attrs", {}).get(FORMULA) or n.get("attrs", {}).get(REVIEW) for n in _walk(before.content_json)):
         return after
+    from .calculation_graph import reconcile_graph, update_reviews
+
     tree = deepcopy(after.content_json)
-    current = _index(tree)
-    table_indices = {}
-    for key, previous in old.items():
-        if key not in current:
-            continue
-        node = current[key]
-        meta = previous.get("attrs", {}).get(FORMULA)
-        if not isinstance(meta, Mapping) or meta.get("version") != 1:
-            continue
-        refs = meta.get("inputs")
-        places = meta.get("places")
-        if (
-            not isinstance(refs, list)
-            or len(refs) != 2
-            or not all(isinstance(k, str) for k in refs)
-            or type(places) is not int
-            or not 0 <= places <= 30
-        ):
-            continue
-        table_key = meta.get("table")
-        if not isinstance(table_key, str):
-            continue
-        table = current.get(table_key)
-        if table_key not in table_indices:
-            table_indices[table_key] = _index(table) if table and table.get("type") == "table" else {}
-        same_table = table_indices[table_key]
-        attrs = node.setdefault("attrs", {})
-        if (
-            key not in same_table
-            or not all(k in same_table and k in old for k in refs)
-            or any(old[k].get("type") not in {"tableHeader", "tableCell"} for k in refs)
-        ):
-            attrs.pop(FORMULA, None)
-            continue
-        previous_values = [_number(_cell(old[k])) for k in refs]
-        values = [_number(_cell(same_table[k])) for k in refs]
-        previous_output = _number(_cell(previous))
-        manual = _number(_cell(node))
-        try:
-            expected = _calculate(*previous_values, meta.get("op"))
-            new_value = _calculate(*values, meta.get("op"))
-            quantum = Decimal(1).scaleb(-places)
-            if (
-                expected is None
-                or new_value is None
-                or expected.quantize(quantum) != previous_output
-                or manual not in {previous_output, new_value.quantize(quantum)}
-            ):
-                attrs.pop(FORMULA, None)
-                attrs["bindingStatus"] = "snapshot"
-                continue
-            attrs[FORMULA] = deepcopy(meta)
-            if (
-                values != previous_values
-                and manual != new_value.quantize(quantum)
-                and not _display(node, new_value, places)
-            ):
-                attrs.pop(FORMULA, None)
-                attrs["bindingStatus"] = "snapshot"
-        except InvalidOperation:
-            attrs.pop(FORMULA, None)
-            attrs["bindingStatus"] = "snapshot"
-    for key, previous in old.items():
-        meta = previous.get("attrs", {}).get(REVIEW)
-        if key not in current or not isinstance(meta, dict) or meta.get("version") != 1:
-            continue
-        refs = meta.get("inputs")
-        if not isinstance(refs, list) or not refs or not all(isinstance(k, str) for k in refs):
-            continue
-        node = current[key]
-        attrs = node.setdefault("attrs", {})
-        attrs[REVIEW] = deepcopy(meta)
-        if _signature(current, refs) != meta.get("reviewed"):
-            attrs["bindingStatus"] = "review"
-        elif attrs.get("bindingStatus") == "review":
-            attrs.pop("bindingStatus")
+    failed = reconcile_graph(before.content_json, tree)
+    update_reviews(before.content_json, tree, failed, load)
     return after if tree == after.content_json else rebuild_document_from_content_json(after, tree)
 
 
@@ -176,11 +108,11 @@ def export_data_notes(document):
     """Append visible notes on the export copy, keeping relative reading-view paths intact."""
 
     words = {
-        "zh-CN": {"review": "数据已更新，需复核解释", "snapshot": "已保留原数值快照"},
-        "en": {"review": "Data changed. Review this explanation.", "snapshot": "Saved data snapshot"},
+        "zh-CN": {"review": "数据已更新，需复核解释", "snapshot": "已保留原数值快照", "partial": "部分系列已保留为快照"},
+        "en": {"review": "Data changed. Review this explanation.", "snapshot": "Saved data snapshot", "partial": "Some series are snapshots"},
         "fr": {
             "review": "Données modifiées. Vérifiez cette explication.",
-            "snapshot": "Instantané des données",
+            "snapshot": "Instantané des données", "partial": "Certaines séries sont des instantanés",
         },
     }
     labels = words["en"]

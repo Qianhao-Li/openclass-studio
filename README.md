@@ -4,6 +4,9 @@ OpenClass Studio is a local course IDE: AI conversation, editable course documen
 RIDOC files and complete learning history. The same Studio UI and course engine can
 be embedded in the hosted OpenClass platform.
 
+
+Studio reads RIDOC 3.8 courses with independent History changes, named chart series and cross-table calculations. Editing a source cell updates its declared dependents in calculation order. Pending reviews show the affected explanation or question and the current readings; each confirmation binds to those readings. Earlier RIDOC courses remain readable.
+
 ## Run locally
 
 Install Node.js 22.19+ and Python 3.13+. On Windows, run the backend in WSL2 and
