@@ -582,9 +582,9 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           : appendComposerSelection(current.composerSelections ?? [], normalizedSelection),
     }));
     setSelectionPopover(null);
-    window.requestAnimationFrame(() => {
-      chatInputRef.current?.focus();
-    });
+    // Focus the mounted composer while handling the reference. A later animation
+    // frame can otherwise take focus back from the learner's next toolbar action.
+    chatInputRef.current?.focus();
   }
 
   async function openGeometryWithSelection(explicitSelection?: SelectionRef) {
