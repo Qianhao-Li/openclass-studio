@@ -916,10 +916,10 @@ export function useBoardDraft({
       }
       setBusyAction("import-docx");
       setError(null);
+      const savedVersion = documentDraftVersionRef.current;
+      const requestDeletionGeneration = getHistoryDeletionGeneration();
+      const expectedRevision = latestRidocRevisionRef.current;
       try {
-        const savedVersion = documentDraftVersionRef.current;
-        const requestDeletionGeneration = getHistoryDeletionGeneration();
-        const expectedRevision = latestRidocRevisionRef.current;
         const imported = await api.parseDocx(file, baselineDocumentForLesson(lesson).title);
         if (
           activeLessonRef.current?.id !== lessonId ||
@@ -963,6 +963,7 @@ export function useBoardDraft({
         lastDocumentEditAtRef.current = 0;
         const delta = await api.saveDocument(lesson.id, {
           ...payload,
+          format_review_model: formatReviewModel,
           label: "Import DOCX",
           message: `Imported ${file.name} as the board document`,
           metadata: { kind: "import_docx", filename: file.name, structure_removal_intent: true },
@@ -977,12 +978,20 @@ export function useBoardDraft({
           onPackageApplied?.();
         }
       } catch (importError) {
+        if (importError instanceof BoardValidationRequestError) {
+          if (activeLessonRef.current?.id === lesson.id && documentDraftVersionRef.current === savedVersion &&
+              getHistoryDeletionGeneration() === requestDeletionGeneration) {
+            preserveReviewDraft(lesson, importError.failure, expectedRevision);
+          }
+          return;
+        }
         setError(importError instanceof Error ? importError.message : "Import DOCX failed");
       } finally {
         setBusyAction(null);
       }
     },
-    [api, applyAutoSavedPackage, applyCoursePackage, baselineDocumentForLesson, flushAutoSave, getHistoryDeletionGeneration, onPackageApplied, repositoryId, resetToLesson, setBusyAction, setError, storageKind]
+    [api, applyAutoSavedPackage, applyCoursePackage, baselineDocumentForLesson, flushAutoSave, formatReviewModel,
+      getHistoryDeletionGeneration, onPackageApplied, preserveReviewDraft, repositoryId, resetToLesson, setBusyAction, setError, storageKind]
   );
 
   const handleExportDocx = useCallback(async () => {
