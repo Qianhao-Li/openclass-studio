@@ -114,8 +114,12 @@ test("a portable RIDOC renders its embedded image and equation without the autho
     const image = page.locator('.ProseMirror img[alt="Portable image"]').first();
     await expect(image).toBeVisible();
     await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(1);
-    await expect(page.locator(".ProseMirror .katex").first()).toBeVisible();
+    const editor = page.locator(".ProseMirror").first();
+    await expect(editor.locator(".katex")).toHaveCount(2);
+    const roman = editor.locator('[data-type="block-math"]').filter({ has: page.locator(".katex") });
+    await expect(roman).toHaveAttribute("data-latex", /Fe\(OH\)_3\\downarrow/);
     await page.reload();
+    await expect(roman).toHaveAttribute("data-latex", /Fe\(OH\)_3\\downarrow/);
     await expect.poll(() => page.locator('.ProseMirror img[alt="Portable image"]').first().evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(1);
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });

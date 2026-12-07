@@ -586,11 +586,20 @@ def lesson_view(lesson: Lesson) -> LessonView:
     return LessonView.model_validate(lesson.model_dump(mode='json', exclude={'teaching_guide', 'board_teaching_guide'}))
 
 def _codex_only_lesson(lesson: Lesson) -> Lesson:
+    from openclass_core.services.rich_document.reopen_projection import restore_standalone_roman_math
+
     board_is_empty = not lesson.board_document.content_text.strip()
     active_requirement = active_requirement_from_history(lesson) if board_is_empty else None
     runtime = current_head_commit(lesson).runtime_snapshot
     active_board_task = runtime.board_task_requirements if not board_is_empty and runtime is not None else None
-    return lesson.model_copy(update={'summary': lesson_content_summary(lesson), 'board_teaching_guide': None, 'board_teaching_progress': None, 'learning_requirements': active_requirement, 'board_task_requirements': active_board_task})
+    return lesson.model_copy(update={
+        'summary': lesson_content_summary(lesson),
+        'board_document': restore_standalone_roman_math(lesson.board_document),
+        'board_teaching_guide': None,
+        'board_teaching_progress': None,
+        'learning_requirements': active_requirement,
+        'board_task_requirements': active_board_task,
+    })
 
 def package_view(package: CoursePackage, *, is_standalone: bool=False, resource_lesson_id: str | None=None, isolate_lesson_resources: bool=False, history_owner_id: str | None = None) -> CoursePackageView:
     lessons_for_view = [_codex_only_lesson(lesson) for lesson in package.lessons]

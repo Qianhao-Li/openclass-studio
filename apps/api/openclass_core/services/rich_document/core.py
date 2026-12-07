@@ -17,6 +17,7 @@ from openclass_core.models import BoardDocument, DocumentPageSettings
 from openclass_core.services.board_citations import CITATION_DEFINITION_RE, CITATION_MARKER_RE, citation_anchor_id, normalize_board_citations
 from openclass_core.services.code_fence_classifier import classify_fenced_block
 from openclass_core.services.latex_fragments import find_raw_latex_fragments, strip_orphan_math_dollars
+from openclass_core.services.latex_syntax import latex_syntax_mask, protect_latex_text, without_latex_roman_arguments
 from openclass_core.services.latex_to_omml import append_omml_math as _append_normalized_omml_math
 from openclass_core.services.markdown_parser import parse_markdown_to_html, parse_markdown_to_tiptap
 EMPTY_TIPTAP_DOC: dict[str, Any] = {'type': 'doc', 'content': [{'type': 'paragraph'}]}
@@ -30,8 +31,6 @@ _LATIN_WORD_RE = re.compile('[A-Za-z]+')
 _NON_FORMULA_LETTER_RE = re.compile('[^\\W\\d_A-Za-zα-ωΑ-Ω]', re.UNICODE)
 _FORMULA_CHARS_RE = re.compile("^[A-Za-z0-9α-ωΑ-Ω\\\\_{}\\[\\]^()!+\\-−*/=#·∞→←≤≥≈≠¬±<>|&:;'\\s.,]+$")
 _LATEX_ENVIRONMENT_RE = re.compile('\\\\(?:begin|end)\\{[A-Za-z*]+\\}')
-_LATEX_TEXT_ARGUMENT_RE = re.compile('\\\\(?:text|operatorname)\\{[^{}]*\\}')
-_LATEX_ROMAN_ARGUMENT_RE = re.compile("\\\\mathrm\\{[A-Za-z0-9_{}\\[\\]^()!+\\-−*/=#·∞→←≤≥≈≠±<>|&:;'\\s.,]+\\}")
 _LATEX_CHEM_ARGUMENT_RE = re.compile('\\\\(?:ce|pu)\\{[^{}]*\\}')
 _MIXED_MATH_TEXT_RE = re.compile('([\\u3400-\\u9fff，。；：、]+)')
 _HTML_BLOCK_RE = re.compile('<(?P<tag>h[1-6]|p|li|blockquote)\\b[^>]*>.*?</(?P=tag)>', re.IGNORECASE | re.DOTALL)
@@ -1594,18 +1593,13 @@ def _has_math_signal(value: str) -> bool:
     return bool(_MATH_SIGNAL_RE.search(value))
 
 def _latex_validation_text(value: str) -> str:
-    text = _LATEX_TEXT_ARGUMENT_RE.sub('', _LATEX_ENVIRONMENT_RE.sub('', value))
+    text = _LATEX_ENVIRONMENT_RE.sub('', latex_syntax_mask(value)).strip()
     for command in _LATEX_SPACING_COMMANDS:
         text = text.replace(command, '')
     return text
 
-def _has_non_formula_letters(value: str) -> bool:
-    without_latex_commands = re.sub('\\\\[A-Za-z]+', '', _LATEX_CHEM_ARGUMENT_RE.sub('', _LATEX_ROMAN_ARGUMENT_RE.sub('', _latex_validation_text(value))))
-    return bool(_CJK_RE.search(without_latex_commands) or _NON_FORMULA_LETTER_RE.search(without_latex_commands))
-
 def _latin_words_are_formula_like(value: str) -> bool:
-    without_latex_commands = re.sub('\\\\[A-Za-z]+', '', _LATEX_CHEM_ARGUMENT_RE.sub('', _LATEX_ROMAN_ARGUMENT_RE.sub('', _latex_validation_text(value))))
-    for word in _LATIN_WORD_RE.findall(without_latex_commands):
+    for word in _LATIN_WORD_RE.findall(value):
         if len(word) > 3 and word not in _LATEX_FUNCTIONS:
             return False
     return True
@@ -1613,9 +1607,10 @@ def _latin_words_are_formula_like(value: str) -> bool:
 def _is_likely_delimited_math(value: str) -> bool:
     compact = _TRAILING_SENTENCE_MARKS_RE.sub('', _LEADING_SENTENCE_MARKS_RE.sub('', value.strip()))
     validation_text = _latex_validation_text(compact)
-    if not compact or not validation_text or (not _FORMULA_CHARS_RE.fullmatch(validation_text)):
+    if not _FORMULA_CHARS_RE.fullmatch(validation_text):
         return False
-    if _has_non_formula_letters(compact) or not _latin_words_are_formula_like(compact):
+    unstyled_text = re.sub(r"\\[A-Za-z]+", "", _LATEX_CHEM_ARGUMENT_RE.sub("", without_latex_roman_arguments(validation_text)))
+    if _NON_FORMULA_LETTER_RE.search(unstyled_text) or not _latin_words_are_formula_like(unstyled_text):
         return False
     return _has_math_signal(compact) or bool(re.fullmatch('[A-Za-zα-ωΑ-Ω]', validation_text)) or bool(re.fullmatch('[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)', validation_text)) or bool(_SYMBOL_LIST_RE.fullmatch(validation_text))
 
@@ -1623,6 +1618,7 @@ def _normalize_limit_subscript(value: str) -> str:
     return value.replace('→', '\\to ').replace('∞', '\\infty').replace('+\\infty', '+\\infty').replace('-\\infty', '-\\infty').strip()
 
 def _normalize_latex(value: str) -> str:
+    value, restore_text = protect_latex_text(value)
     latex = _TRAILING_SENTENCE_MARKS_RE.sub('', _LEADING_SENTENCE_MARKS_RE.sub('', value.strip()))
     latex = latex.replace('\\dfrac', '\\frac').replace('\\tfrac', '\\frac')
     line_break_token = '\ue000'
@@ -1644,7 +1640,7 @@ def _normalize_latex(value: str) -> str:
     latex = re.sub('\\(([^()]+)\\)\\s*/\\s*\\(([^()]+)\\)', '\\\\frac{\\1}{\\2}', latex)
     latex = re.sub('\\(([^()]+)\\)\\s*/\\s*([A-Za-z0-9]+(?:\\^\\{?[-+\\w/]+\\}?)?)', '\\\\frac{\\1}{\\2}', latex)
     latex = _normalize_top_level_slash_fractions(latex)
-    return re.sub('\\s+', ' ', latex).strip()
+    return restore_text(re.sub('\\s+', ' ', latex).strip())
 
 def _plain_latex_text_argument(value: str) -> str:
     text = value

@@ -132,6 +132,9 @@ def _safe_html_url(value: str, *, image: bool) -> str:
     return normalized
 
 def standalone_html(document: BoardDocument, *, owner_user_id: str='', asset_store: BoardAssetStore | None=None, asset_resolver: Callable[[str], tuple[str, bytes] | None] | None=None, archive: RidocArchiveV3 | None=None) -> str:
+    from .rich_document.reopen_projection import restore_standalone_roman_math
+
+    document = restore_standalone_roman_math(document)
     title = html.escape(document.title or 'OpenClass Document')
     content_json = document.content_json if isinstance(document.content_json, dict) else {}
     json_content = content_json.get('content')

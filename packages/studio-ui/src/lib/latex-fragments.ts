@@ -1,3 +1,5 @@
+import { latexSyntaxMask, protectLatexText, rawLatexBounds, withoutLatexRomanArguments } from "./latex-syntax";
+
 const CJK_TEXT = /[\u3400-\u9fff]/;
 const STRONG_MATH_SIGNAL =
   /\\(?:begin|end|frac|sqrt|lim|sum|prod|int|sin|cos|tan|ln|log|exp|to|left|right|leftarrow|rightarrow|leftrightarrow|Leftarrow|Rightarrow|Leftrightarrow|Longleftarrow|Longrightarrow|Longleftrightarrow|infty|cdot|times|div|leq?|geq?|approx|neq?|pm|sim|in|notin|mid|subseteq?|supseteq?|cup|cap|mathbb|mathcal|mathfrak|mathbf|boldsymbol|mathrm|operatorname|text|ce|pu|dots|cdots|ldots|vdots|partial|nabla|forall|exists|alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|iota|kappa|lambda|mu|xi|pi|rho|varrho|sigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Phi|Psi|Omega)(?![A-Za-z])|[_^]|[=<>≤≥≈≠]|[A-Za-z0-9)]\s*(?:[+\-−*/=<>≤≥≈≠±]|→|←)\s*[A-Za-z0-9(\\]|\d+\s*\/\s*\d+|\\[{}]|^\([^()\n]{1,80},[^()\n]{1,80}\)$|^[\[(][A-Za-z0-9α-ωΑ-Ω\\_{}\s+\-−*/=#.,]+,[A-Za-z0-9α-ωΑ-Ω\\_{}\s+\-−*/=#.,]+[\])]$|^[A-Za-z]{1,3}\s*\([A-Za-z0-9α-ωΑ-Ω\\_{}\[\]^()+\-−*/=#·∞→←≤≥≈≠±<>|&:'\s.,]+\)$/;
@@ -13,8 +15,6 @@ const LATIN_WORD = /[A-Za-z]+/g;
 const NON_FORMULA_LETTER = /[\u00c0-\u024f\u3400-\u9fff]/;
 const FORMULA_CHARS = /^[A-Za-z0-9α-ωΑ-Ω\\_{}\[\]^()!+\-−*/=#·∞→←≤≥≈≠±<>|&:;'\s.,]+$/;
 const LATEX_ENVIRONMENT = /\\(?:begin|end)\{[A-Za-z*]+\}/g;
-const LATEX_TEXT_ARGUMENT = /\\(?:text|operatorname)\{[^{}]*\}/g;
-const LATEX_ROMAN_ARGUMENT = /\\mathrm\{[A-Za-z0-9_{}\[\]^()!+\-−*/=#·∞→←≤≥≈≠±<>|&:;'\s.,]+\}/g;
 const LATEX_CHEM_ARGUMENT = /\\(?:ce|pu)\{[^{}]*\}/g;
 const LATEX_FUNCTIONS = new Set(["lim", "sin", "cos", "tan", "ln", "log", "sqrt", "exp"]);
 
@@ -29,22 +29,17 @@ export function hasStrongMathSignal(value: string) {
 }
 
 function latexValidationText(value: string) {
-  return value.replace(LATEX_ENVIRONMENT, "").replace(LATEX_TEXT_ARGUMENT, "");
+  return latexSyntaxMask(value).replace(LATEX_ENVIRONMENT, "").trim();
 }
 
 function withoutLatexCommands(value: string) {
-  return latexValidationText(value)
-    .replace(LATEX_ROMAN_ARGUMENT, "")
+  return withoutLatexRomanArguments(value)
     .replace(LATEX_CHEM_ARGUMENT, "")
     .replace(/\\[A-Za-z]+/g, "");
 }
 
-function hasNonFormulaLetters(value: string) {
-  return NON_FORMULA_LETTER.test(withoutLatexCommands(value));
-}
-
 function latinWordsAreFormulaLike(value: string) {
-  for (const word of withoutLatexCommands(value).matchAll(LATIN_WORD)) {
+  for (const word of value.matchAll(LATIN_WORD)) {
     const token = word[0];
     if (token.length > 3 && !LATEX_FUNCTIONS.has(token)) {
       return false;
@@ -56,13 +51,9 @@ function latinWordsAreFormulaLike(value: string) {
 export function isLikelyDelimitedMath(value: string) {
   const compact = value.trim().replace(TRAILING_SENTENCE_MARKS, "").replace(LEADING_SENTENCE_MARKS, "");
   const validationText = latexValidationText(compact);
-  if (
-    !compact ||
-    !validationText ||
-    !FORMULA_CHARS.test(validationText) ||
-    hasNonFormulaLetters(compact) ||
-    !latinWordsAreFormulaLike(compact)
-  ) {
+  if (!validationText || !FORMULA_CHARS.test(validationText)) return false;
+  const unstyledText = withoutLatexCommands(validationText);
+  if (NON_FORMULA_LETTER.test(unstyledText) || !latinWordsAreFormulaLike(unstyledText)) {
     return false;
   }
   return (
@@ -84,7 +75,8 @@ function normalizeLimitSubscript(value: string) {
 }
 
 export function normalizeLatex(value: string) {
-  let latex = value.trim().replace(TRAILING_SENTENCE_MARKS, "").replace(LEADING_SENTENCE_MARKS, "");
+  const protectedText = protectLatexText(value);
+  let latex = protectedText.text.trim().replace(TRAILING_SENTENCE_MARKS, "").replace(LEADING_SENTENCE_MARKS, "");
 
   latex = latex
     .replaceAll("−", "-")
@@ -114,7 +106,7 @@ export function normalizeLatex(value: string) {
     .replace(/\(([^()]+)\)\s*\/\s*\(([^()]+)\)/g, "\\frac{$1}{$2}")
     .replace(/\(([^()]+)\)\s*\/\s*([A-Za-z0-9]+(?:\^\{?[-+\w/]+\}?)?)/g, "\\frac{$1}{$2}");
 
-  return latex.replace(/\s+/g, " ").trim();
+  return protectedText.restore(latex.replace(/\s+/g, " ").trim());
 }
 
 export function formulaOnlyLatex(text: string) {
@@ -130,6 +122,9 @@ export function formulaOnlyLatex(text: string) {
     return isLikelyDelimitedMath(dollarDelimited[1]) ? normalizeLatex(dollarDelimited[1]) : null;
   }
 
+  const raw = rawLatexSegments(compact);
+  if (raw.length === 1 && raw[0].start === 0 && raw[0].end === compact.length) return raw[0].latex;
+
   if (!compact || CJK_TEXT.test(compact) || !hasStrongMathSignal(compact)) {
     return null;
   }
@@ -142,20 +137,6 @@ export function stripOrphanMathDollars(value: string) {
     return value;
   }
   return value.replace(ORPHAN_MATH_DOLLAR, "");
-}
-
-function isRawFormulaChar(char: string) {
-  return /[A-Za-z0-9α-ωΑ-Ω\\_{}\[\]^()!+\-−*/=#<>≤≥≈≠±|&';→←∞·\s]/.test(char);
-}
-
-function trimFragmentBounds(value: string, start: number, end: number) {
-  while (start < end && /\s/.test(value[start] ?? "")) {
-    start += 1;
-  }
-  while (end > start && /\s/.test(value[end - 1] ?? "")) {
-    end -= 1;
-  }
-  return { start, end };
 }
 
 function rawLatexCandidateMatches(value: string) {
@@ -175,18 +156,9 @@ function rawLatexCandidateMatches(value: string) {
 function rawLatexSegments(value: string): MathSegment[] {
   const segments: MathSegment[] = [];
   for (const match of rawLatexCandidateMatches(value)) {
-    let start = match.index;
-    let end = start + match.text.length;
-    while (start > 0 && isRawFormulaChar(value[start - 1] ?? "")) {
-      start -= 1;
-    }
-    while (end < value.length && isRawFormulaChar(value[end] ?? "")) {
-      end += 1;
-    }
-    ({ start, end } = trimFragmentBounds(value, start, end));
-    if (start >= end) {
-      continue;
-    }
+    const bounds = rawLatexBounds(value, match.index, match.text.length);
+    if (!bounds) continue;
+    const { start, end } = bounds;
     const raw = value.slice(start, end);
     if (!isLikelyDelimitedMath(raw)) {
       continue;

@@ -1,8 +1,8 @@
 import pytest
 
 from openclass_core.models import BoardDocument
-from openclass_core.services.latex_validation import DocumentMathError, _check_formulas, validate_document_math
-from openclass_core.services.rich_document import rebuild_document_from_content_json
+from openclass_core.services.latex_validation import DocumentMathError, _check_formulas, document_formulas, validate_document_math
+from openclass_core.services.rich_document import build_document, rebuild_document_from_content_json
 from openclass_core.services.ridoc_v3 import RidocV3Error
 from test_ridoc_learning_sequence import Course
 
@@ -17,6 +17,13 @@ def math_document(latex, *, display=False):
 @pytest.mark.parametrize("latex", [r"\frac{\sigma}{\sqrt{m}}", r"\sqrt[3]{x}", r"\ce{H2O}"])
 def test_valid_formulas_use_editor_parser(latex):
     validate_document_math(math_document(latex))
+
+
+def test_generated_roman_math_with_nested_commands_survives_conversion():
+    latex = r"\boxed{\mathrm{2NaHCO_3\xrightarrow{\text{加热}}Na_2CO_3+CO_2\uparrow+H_2O}}"
+    document = build_document(title="Math", content_text=f"$$\n{latex}\n$$")
+    assert document_formulas(document) == ((latex, True),)
+    validate_document_math(document)
 
 
 @pytest.mark.parametrize("latex", [r"\frac{1}{\sqrt} m", r"\(x^2\)", r"\unknowncommand{x}", r"\frac{a}{b"])
