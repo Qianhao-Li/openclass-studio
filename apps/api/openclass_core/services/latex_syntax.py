@@ -9,6 +9,7 @@ _ARROW_LABELS = re.compile(
     r"(?:\[(?P<below>[^\[\]{}\\\n]*)\][ \t]*)?\{(?P<above>[^{}\\\n]*)\}"
 )
 _NON_ASCII_LABEL_LETTER = re.compile(r"[\u00c0-\u024f\u3400-\u9fff]")
+_LOCALIZED_ROMAN_TEXT = re.compile(r"[\u00c0-\u024f\u3400-\u9fff（）。，、；：]+")
 _ROMAN_COMMAND = re.compile(r"\\mathrm\s*\{")
 _FORMULA_CHAR = re.compile(r"[A-Za-z0-9α-ωΑ-Ω\\_{}\[\]^()!+\-−*/=#<>≤≥≈≠±|&';→←∞·\s.,]")
 _TOKENS = re.compile(r"\\[A-Za-z]+|[{}]|[A-Za-z]+")
@@ -52,6 +53,13 @@ def _literal_spans(value: str, *, for_scan: bool = False) -> list[tuple[int, int
             label = match[group]
             if label and _NON_ASCII_LABEL_LETTER.search(label):
                 spans.append(match.span(group))
+    # The upright group can mix symbols, operators and local-language annotations.
+    # Mask only its literal characters so bounds and retained TeX stay exact.
+    reserved = tuple(spans)
+    for start, end in _argument_spans(value, _ROMAN_COMMAND):
+        for label in _LOCALIZED_ROMAN_TEXT.finditer(value, start, end):
+            if not any(left <= label.start() < right for left, right in reserved):
+                spans.append(label.span())
     return sorted(spans)
 
 
