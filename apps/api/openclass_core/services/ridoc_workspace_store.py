@@ -531,7 +531,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
         if document is not None:
             from openclass_core.services.board_change_review import review_board_change
             if current.revision is None or current.revision.value != expected_revision:
-                raise RidocV3ConflictError("The course changed before this board could be checked")
+                raise RidocV3ConflictError('RIDOC revision changed; reload before saving')
             if new_lesson is not None:
                 base = new_lesson.board_document
             elif branch_action_kind is not None:
@@ -882,7 +882,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             else:
                 assets = {}
             if document_changed(base, proposed) and (archive.revision is None or archive.revision.value != expected_revision):
-                raise RidocV3ConflictError("The course changed before this board could be checked")
+                raise RidocV3ConflictError('RIDOC revision changed; reload before saving')
             return review_board_change(base, proposed, authored=source == "ai"), assets
 
         transaction = transaction_id.strip()
@@ -954,7 +954,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             return RidocWorkspaceRecord(owner_user_id=owner_user_id, package_id=package_id, path=str(self.package_path(owner_user_id, package_id)), revision=current.revision.value, index=index)
 
         if current.revision is None or current.revision.value != expected_revision:
-            raise RidocV3ConflictError("The course changed before this board could be checked")
+            raise RidocV3ConflictError('RIDOC revision changed; reload before saving')
         if branch_action_kind is not None:
             _, parent = resolve_history_branch_parent(current, lesson_id, branch_action_kind, branch_source_node_id)
             checked_base = document_at_history_node(current, lesson_id, parent)
