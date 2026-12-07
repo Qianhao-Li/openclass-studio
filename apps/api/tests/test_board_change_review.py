@@ -57,6 +57,24 @@ def test_repairs_complete_formulas_with_localized_arrow_labels(latex):
     assert inspect_board(saved)["math"] == [{"block": 0, "latex": latex, "display": True, "error": ""}]
 
 
+def test_localized_annotations_inside_roman_math_remain_in_the_formula():
+    source = r"\mathrm{a_1+b\,(少量)\longrightarrow c_{\text{终态}}}"
+    draft = build_document(title="Board", content_text="前文。\n\n$$\n" + source + "\n$$\n\n后文。")
+    with board_format_review(lambda: pytest.fail("This complete equation needs no model repair")):
+        saved = review_board_change(BoardDocument(title="Board"), draft, authored=True)
+    assert document_formulas(saved) == ((source.replace(r"\,", " "), True),)
+    assert inspect_board(saved)["math"][0]["error"] == ""
+    assert [node["type"] for node in saved.content_json["content"]] == ["paragraph", "blockMath", "paragraph"]
+
+
+def test_raw_roman_math_ends_before_the_surrounding_prose():
+    source = r"\mathrm{E_{初}=E_{末}\,\text{（测量）}}"
+    restored = build_document(title="Board", content_text="读数为" + source + "，请作比较。")
+    assert document_formulas(restored) == ((source.replace(r"\,", " "), False),)
+    pieces = restored.content_json["content"][0]["content"]
+    assert [piece.get("text") for piece in pieces] == ["读数为", None, "，请作比较。"]
+
+
 class ReviewAdapter:
     def __init__(self, excerpt):
         self.excerpt = excerpt
