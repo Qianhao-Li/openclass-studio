@@ -1,27 +1,18 @@
 from __future__ import annotations
 import re
 from collections.abc import Callable
+from openclass_core.services.latex_syntax import raw_latex_bounds
+
 LatexFragment = tuple[int, int, str]
 _RAW_LATEX_COMMAND_RE = re.compile('\\\\(?:begin|end|frac|dfrac|tfrac|sqrt|lim|sum|prod|int|sin|cos|tan|ln|log|exp|to|left|right|leftarrow|rightarrow|leftrightarrow|Leftarrow|Rightarrow|Leftrightarrow|Longleftarrow|Longrightarrow|Longleftrightarrow|infty|cdot|times|div|leq?|geq?|approx|neq?|pm|sim|in|notin|mid|subseteq?|supseteq?|cup|cap|mathbb|mathcal|mathfrak|mathbf|boldsymbol|mathrm|operatorname|text|ce|pu|dots|cdots|ldots|vdots|partial|nabla|forall|exists|alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|iota|kappa|lambda|mu|xi|pi|rho|varrho|sigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Phi|Psi|Omega)(?![A-Za-z])')
 _ESCAPED_SET_RE = re.compile('\\\\\\{(?P<body>[^{}\\n]{1,120})\\\\\\}')
 _ESCAPED_SET_SIGNAL_RE = re.compile('[_^0-9,=<>≤≥≈≠+\\-−*/]|\\\\[A-Za-z]+|[α-ωΑ-Ω]')
 _ORPHAN_MATH_DOLLAR_RE = re.compile('(?:(?<=^)|(?<=[\\s.,，。；;:：、]))\\$(?=$|[\\s.,，。；;:：、])')
-_RAW_FORMULA_CHAR_RE = re.compile("[A-Za-z0-9α-ωΑ-Ω\\\\_{}\\[\\]^()!+\\-−*/=#<>≤≥≈≠±|&';→←∞·\\s]")
 
 def strip_orphan_math_dollars(value: str, *, has_math_signal: Callable[[str], bool]) -> str:
     if value.count('$') % 2 == 0 or not has_math_signal(value):
         return value
     return _ORPHAN_MATH_DOLLAR_RE.sub('', value)
-
-def _trim_fragment_bounds(value: str, start: int, end: int) -> tuple[int, int]:
-    while start < end and value[start].isspace():
-        start += 1
-    while end > start and value[end - 1].isspace():
-        end -= 1
-    return (start, end)
-
-def _is_raw_formula_char(char: str) -> bool:
-    return bool(_RAW_FORMULA_CHAR_RE.fullmatch(char))
 
 def _raw_latex_candidate_matches(value: str) -> list[re.Match[str]]:
     candidates = list(_RAW_LATEX_COMMAND_RE.finditer(value))
@@ -34,15 +25,10 @@ def _raw_latex_candidate_matches(value: str) -> list[re.Match[str]]:
 def find_raw_latex_fragments(value: str, *, is_likely_math: Callable[[str], bool], normalize_latex: Callable[[str], str]) -> list[LatexFragment]:
     fragments: list[LatexFragment] = []
     for match in _raw_latex_candidate_matches(value):
-        start = match.start()
-        end = match.end()
-        while start > 0 and _is_raw_formula_char(value[start - 1]):
-            start -= 1
-        while end < len(value) and _is_raw_formula_char(value[end]):
-            end += 1
-        start, end = _trim_fragment_bounds(value, start, end)
-        if start >= end:
+        bounds = raw_latex_bounds(value, match.start(), len(match[0]))
+        if bounds is None:
             continue
+        start, end = bounds
         raw = value[start:end]
         if not is_likely_math(raw):
             continue

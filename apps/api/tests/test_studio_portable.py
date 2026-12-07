@@ -29,6 +29,8 @@ with TestClient(app,base_url='http://127.0.0.1:8510',client=('127.0.0.1',50000))
     document=build_document(title='Portable course fixture',document_id=lesson.board_document.id,
         content_text='# Portable course fixture\n\n$x^2 + 1$\n')
     content=document.content_json
+    legacy_formula=r'\mathrm{Fe^{3+}+3OH^-\rightarrow Fe(OH)_3\downarrow}'
+    content['content'].append({'type':'paragraph','content':[{'type':'text','text':legacy_formula}]})
     content['content'].append({'type':'image','attrs':{'src':'/api/board-assets/'+asset_id+'/content','assetId':asset_id,'alt':'Portable image'}})
     document=rebuild_document_from_content_json(document,content)
     record=commit_ridoc_turn_outcome(store,owner_user_id=owner,package_id=package['id'],lesson_id=lesson_id,
@@ -67,6 +69,9 @@ with TestClient(app,base_url='http://127.0.0.1:8510',client=('127.0.0.1',50000))
     assert 'Complete fixture question' in history.text and 'Complete fixture answer' in history.text
     lesson=store.load_package(owner,package_id=package['id']).lessons[0]
     assert 'x^2 + 1' in str(lesson.board_document.model_dump())
+    view=browser.get('/api/course-package',params={'lesson_id':lesson_id})
+    assert view.status_code==200,view.text
+    assert sum(node['type']=='blockMath' for node in view.json()['lessons'][0]['board_document']['content_json']['content'])==1
     content=lesson.board_document.content_json
     content['content'].append({'type':'paragraph','content':[{'type':'text','text':'Continued editing on this machine.'}]})
     updated=store.commit_document(owner_user_id=owner,package_id=package['id'],lesson_id=lesson_id,expected_revision=archive.revision.value,
