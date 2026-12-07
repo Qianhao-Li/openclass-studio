@@ -18,15 +18,47 @@ log = logging.getLogger(__name__)
 
 
 class ClassroomVerdict(Input):
-    is_answer: bool
+    response_scope: Literal["reasoning_step", "complete_answer", "no_attempt"]
+    student_claim: str = Field(default="", max_length=1200)
     question: str = Field(default="", max_length=1200)
     goal: str = Field(default="", max_length=240)
     linked_goal: str = Field(default="", max_length=200)
     question_turn_id: str = Field(default="", max_length=200)
     feedback_quote: str = Field(default="", max_length=1200)
+    hint_turn_id: str = Field(default="", max_length=200)
     hint_quote: str = Field(default="", max_length=500)
     hint_request: str = Field(default="", max_length=500)
     result: Literal["correct", "partial", "incorrect", "pending"] = "pending"
+
+
+CLASSROOM_EVIDENCE_INSTRUCTIONS = """
+Read this committed classroom exchange as a teacher documenting a student's thinking.
+Find the concrete claim, method, calculation, or final answer the student personally offered
+about the tutor's exercise. Copy it verbatim into student_claim. A student can propose
+a rule and ask whether it works. If the tutor evaluates that proposed step, record
+reasoning_step even when the exercise asked for a number and no final value was supplied.
+Use complete_answer only when the student addressed the whole exercise. A request for
+a definition or hint, a planning choice, a hypothetical involving someone else's answer,
+and a statement of confusion alone are no_attempt and leave student_claim empty.
+Identify the original exercise by question_turn_id and an exact short quote from that
+teacher message. A question the tutor used as a hint can be part of that same exercise.
+Copy the final tutor's actual assessment of the student's claim into feedback_quote.
+Record the judgement the tutor expressed. An explicitly corrected claim is incorrect.
+An uncertain judgement is pending. A correct intermediate step is partial evidence for
+the exercise. Name the transferable skill and only link a supplied course goal when it matches.
+When help was requested and provided for this exercise, identify hint_turn_id and quote
+the student's request and the tutor's actual hint verbatim. A refusal or an explanation
+after the student has already answered is not a previously used hint.
+All quoted evidence must come from the supplied turns, in its original language.
+""".strip()
+
+
+def grade_for_scope(verdict, feedback):
+    if not feedback:
+        return "pending"
+    if verdict.response_scope == "reasoning_step" and verdict.result == "correct":
+        return "partial"
+    return verdict.result
 
 
 def retain_committed_answer(fn):
@@ -61,6 +93,7 @@ def matching_exchange(owner, lesson, request, response):
     from openclass_core.services import workspace_state
 
     store = workspace_state.get_ridoc_workspace_store()
+    hint_turns = set()
     if response.ridoc_revision:
         archive = store.load_archive(owner, lesson_id=lesson)
         tx = (
@@ -85,6 +118,12 @@ def matching_exchange(owner, lesson, request, response):
         for node_id in reversed(ids[:-1]):
             m = archive.nodes[f"{lesson}/{node_id}"]
             if isinstance(m, RidocMessageNode):
+                decision = m.decision_metadata.get("turn_decision")
+                if (
+                    isinstance(decision, dict)
+                    and decision.get("asks_practice_hint") is True
+                ):
+                    hint_turns.add(m.id)
                 pairs.append((m.id, m.user_message, m.assistant_message, m.created_at))
                 if len(pairs) == 8:
                     break
@@ -109,7 +148,12 @@ def matching_exchange(owner, lesson, request, response):
             return None
         current, previous = items[0], list(reversed(items[1:]))
     prior = [
-        {"id": key, "student": question[-3000:], "teacher": reply[-5000:]}
+        {
+            "id": key,
+            "student": question[-3000:],
+            "teacher": reply[-5000:],
+            "requested_hint": key in hint_turns,
+        }
         for key, question, reply, _ in previous
     ]
     return (current, prior) if prior else None
@@ -234,24 +278,33 @@ def capture(owner, lesson, request, response):
             )
 
             selection = resolve_text_model_selection(None, user_id=owner)
+        evidence = {
+            "previous": prior,
+            "student": student[:6000],
+            "teacher": teacher[:6000],
+            "course_goals": goals,
+        }
         verdict = assessment.role(
             owner,
             selection,
             ClassroomVerdict,
-            """Extract evidence only if the final student's own reply actually attempts an earlier teacher exercise.
-Clarifications, requests for hints, quoted third-party work, planning replies and hypothetical examples are not answers.
-Identify the existing question_turn_id and copy the shortest complete question verbatim from that teacher message, keeping punctuation. Copy a verbatim quote of the
-final teacher's assessment. Use its judgement; if it does not establish correctness, return pending. Set goal to the
-specific transferable skill. Only link an existing goal if this exercise tests that exact skill.
-For an assisted answer, quote both the student's actual prior hint request and the hint the teacher supplied
-in response about THIS question. A request alone or feedback after the answer does not count. Otherwise leave both empty.""",
-            {
-                "previous": prior,
-                "student": student[:6000],
-                "teacher": teacher[:6000],
-                "course_goals": goals,
-            },
+            CLASSROOM_EVIDENCE_INSTRUCTIONS,
+            evidence,
         )
+        if verdict.response_scope == "no_attempt" and any(
+            item["requested_hint"] for item in prior
+        ):
+            # A previous hint and the turn router both identify an active exercise. Resolve
+            # disagreement once, against the same private quotes, before discarding the event.
+            verdict = assessment.role(
+                owner,
+                selection,
+                ClassroomVerdict,
+                CLASSROOM_EVIDENCE_INSTRUCTIONS
+                + "\nCheck the specific reasoning the tutor just addressed. If no substantive student claim "
+                "was actually evaluated, keep no_attempt.",
+                evidence,
+            )
         ask = next(
             (
                 i
@@ -264,7 +317,12 @@ in response about THIS question. A request alone or feedback after the answer do
             ),
             None,
         )
-        if not verdict.is_answer or ask is None or not verdict.goal:
+        if (
+            verdict.response_scope == "no_attempt"
+            or not contains_quote(verdict.student_claim, student)
+            or ask is None
+            or not verdict.goal
+        ):
             if response.ridoc_revision:
                 with connection(True, owner=owner) as conn:
                     clear_pending(conn, owner, lesson, request.turn_id)
@@ -274,12 +332,13 @@ in response about THIS question. A request alone or feedback after the answer do
             if contains_quote(verdict.feedback_quote, teacher)
             else ""
         )
-        grade = verdict.result if feedback else "pending"
+        grade = grade_for_scope(verdict, feedback)
         assisted = bool(
             verdict.hint_quote
             and verdict.hint_request
             and any(
-                contains_quote(verdict.hint_request, item["student"])
+                (not verdict.hint_turn_id or verdict.hint_turn_id == item["id"])
+                and contains_quote(verdict.hint_request, item["student"])
                 and contains_quote(verdict.hint_quote, item["teacher"])
                 for item in prior[ask:]
             )
