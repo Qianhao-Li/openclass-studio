@@ -1,4 +1,6 @@
 const TEXT_ARGUMENT = /\\(?:text(?:bf|it|sf|tt|rm|normal)?|operatorname)\*?\s*\{/g;
+const ARROW_LABELS = /\\x(?:left|right|leftright|Left|Right|Leftright)arrow[ \t]*(?:\[([^\[\]{}\\\n]*)\][ \t]*)?\{([^{}\\\n]*)\}/g;
+const NON_ASCII_LABEL_LETTER = /[\u00c0-\u024f\u3400-\u9fff]/;
 const ROMAN_ARGUMENT = /\\mathrm\s*\{/g;
 
 function latexArgumentSpans(value: string, commands: RegExp) {
@@ -27,13 +29,26 @@ export function withoutLatexRomanArguments(value: string) {
   return result;
 }
 
+function literalSpans(value: string, forScan = false) {
+  const text = latexArgumentSpans(value, TEXT_ARGUMENT);
+  const spans = forScan
+    ? text.map(({ start, end }) => ({ start: value.indexOf("{", start) + 1, end: end - 1 }))
+    : [...text];
+  for (const match of value.matchAll(ARROW_LABELS)) {
+    if (text.some(({ start, end }) => start <= match.index! && match.index! < end)) continue;
+    for (const [label, delimiter] of [[match[1], "["], [match[2], "{"]]) {
+      if (!label || !NON_ASCII_LABEL_LETTER.test(label)) continue;
+      const start = match.index! + match[0].indexOf(delimiter) + 1;
+      spans.push({ start, end: start + label.length });
+    }
+  }
+  return spans.sort((first, next) => first.start - next.start);
+}
+
 export function latexSyntaxMask(value: string, forScan = false) {
   let masked = value;
-  for (const { start, end } of latexArgumentSpans(value, TEXT_ARGUMENT)) {
-    const bodyStart = value.indexOf("{", start) + 1;
-    const from = forScan ? bodyStart : start;
-    const to = forScan ? end - 1 : end;
-    masked = masked.slice(0, from) + " ".repeat(to - from) + masked.slice(to);
+  for (const { start, end } of literalSpans(value, forScan)) {
+    masked = masked.slice(0, start) + " ".repeat(end - start) + masked.slice(end);
   }
   // Preserve offsets and keep unescaped % outside raw formulas. A TeX line
   // break (two backslashes) does not escape a following percent sign.
@@ -43,7 +58,7 @@ export function latexSyntaxMask(value: string, forScan = false) {
 export function protectLatexText(value: string) {
   const originals: string[] = [];
   let text = value;
-  for (const { start, end } of latexArgumentSpans(value, TEXT_ARGUMENT).reverse()) {
+  for (const { start, end } of literalSpans(value).reverse()) {
     const key = `\\text{\uE300${originals.length}\uE301}`;
     originals.push(value.slice(start, end));
     text = text.slice(0, start) + key + text.slice(end);

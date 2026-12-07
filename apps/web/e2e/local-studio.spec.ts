@@ -138,23 +138,36 @@ test("local originals keep exact bytes and a saved course reopens after its sour
   await expect(page.locator(".ProseMirror").first()).toContainText(marker);
 });
 
-test("a rejected formula draft survives reopening offline", async ({ page, context }) => {
+test("the last checked board stays visible when a formula draft is rejected offline", async ({ page, context }) => {
   await context.route("**/*", route =>
     ["127.0.0.1", "localhost"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
   await page.goto("/studio");
   await openLocalCourses(page);
   await createLocalCourse(page);
   const editor = page.locator(".ProseMirror").first();
+  const saved = page.waitForResponse(response =>
+    response.request().method() === "POST" && /\/document\/save(?:\?|$)/.test(response.url()));
+  await editor.fill("Ratio \\(2:5\\) at 12:30.");
+  expect((await saved).ok()).toBeTruthy();
+  await expect(editor.locator('[data-latex="2:5"] .katex')).toBeVisible();
   const rejected = page.waitForResponse(response =>
     response.request().method() === "POST" && /\/document\/save(?:\?|$)/.test(response.url()));
   await editor.fill("Draft $x+");
   const response = await rejected;
   expect(response.status()).toBe(422);
   expect((await response.json()).detail.issues[0].code).toBe("visible_latex");
-  await expect(page.getByTestId("board-validation-issues")).toContainText("Draft $x+");
+  await expect(editor.locator('[data-latex="2:5"] .katex')).toBeVisible();
+  await expect(editor).not.toContainText("Draft $x+");
+  await expect(page.getByTestId("board-validation-issues")).toHaveCount(0);
+  const hasHeldDraft = () => Object.keys(localStorage)
+    .filter(key => key.startsWith("openclass.learning-draft:"))
+    .some(key => JSON.parse(localStorage.getItem(key)!).document.content_text.includes("Draft $x+"));
+  expect(await page.evaluate(hasHeldDraft)).toBe(true);
   await page.reload();
-  await expect(page.getByTestId("board-validation-issues")).toContainText("Draft $x+");
-  await expect(editor).toContainText("Draft $x+");
+  await expect(editor.locator('[data-latex="2:5"] .katex')).toBeVisible();
+  await expect(editor).not.toContainText("Draft $x+");
+  await expect(page.getByTestId("board-validation-issues")).toHaveCount(0);
+  expect(await page.evaluate(hasHeldDraft)).toBe(true);
 });
 
 test("a portable RIDOC renders its embedded image and equation without the author's profile", async ({ page, context }) => {

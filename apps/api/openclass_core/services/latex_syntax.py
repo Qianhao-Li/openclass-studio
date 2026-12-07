@@ -4,6 +4,11 @@ from __future__ import annotations
 import re
 
 _TEXT_COMMAND = re.compile(r"\\(?:text(?:bf|it|sf|tt|rm|normal)?|operatorname)\*?\s*\{")
+_ARROW_LABELS = re.compile(
+    r"\\x(?:left|right|leftright|Left|Right|Leftright)arrow[ \t]*"
+    r"(?:\[(?P<below>[^\[\]{}\\\n]*)\][ \t]*)?\{(?P<above>[^{}\\\n]*)\}"
+)
+_NON_ASCII_LABEL_LETTER = re.compile(r"[\u00c0-\u024f\u3400-\u9fff]")
 _ROMAN_COMMAND = re.compile(r"\\mathrm\s*\{")
 _FORMULA_CHAR = re.compile(r"[A-Za-z0-9α-ωΑ-Ω\\_{}\[\]^()!+\-−*/=#<>≤≥≈≠±|&';→←∞·\s.,]")
 _TOKENS = re.compile(r"\\[A-Za-z]+|[{}]|[A-Za-z]+")
@@ -37,11 +42,22 @@ def without_latex_roman_arguments(value: str) -> str:
     return value
 
 
+def _literal_spans(value: str, *, for_scan: bool = False) -> list[tuple[int, int]]:
+    text = _argument_spans(value, _TEXT_COMMAND)
+    spans = [(value.index("{", start) + 1, end - 1) for start, end in text] if for_scan else text.copy()
+    for match in _ARROW_LABELS.finditer(value):
+        if any(start <= match.start() < end for start, end in text):
+            continue
+        for group in ("below", "above"):
+            label = match[group]
+            if label and _NON_ASCII_LABEL_LETTER.search(label):
+                spans.append(match.span(group))
+    return sorted(spans)
+
+
 def latex_syntax_mask(value: str, *, for_scan: bool = False) -> str:
     masked = value
-    for start, end in _argument_spans(value, _TEXT_COMMAND):
-        if for_scan:
-            start, end = value.index("{", start) + 1, end - 1
+    for start, end in _literal_spans(value, for_scan=for_scan):
         masked = masked[:start] + " " * (end - start) + masked[end:]
     # Mask the control symbol at its original offsets. A bare % still ends raw math;
     # consume pairs of backslashes first so a TeX line break cannot escape it.
@@ -53,7 +69,7 @@ def latex_syntax_mask(value: str, *, for_scan: bool = False) -> str:
 def protect_latex_text(value: str):
     originals = []
     text = value
-    for start, end in reversed(_argument_spans(value, _TEXT_COMMAND)):
+    for start, end in reversed(_literal_spans(value)):
         key = "\\text{\ue300" + str(len(originals)) + "\ue301}"
         originals.append(value[start:end])
         text = text[:start] + key + text[end:]

@@ -1124,7 +1124,7 @@ export function useLessonChatAgent({
           )
         );
       }
-      if (isRequestLessonActive()) {
+      if (isRequestLessonActive() && !(chatError instanceof BoardValidationRequestError)) {
         setError(userFacingError);
       }
       if (rollbackOnFailure && !(chatError instanceof BoardValidationRequestError)) {

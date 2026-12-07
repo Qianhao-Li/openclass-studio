@@ -880,7 +880,6 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           activeLesson={activeLesson}
           document={lessonPackage.isPlaybackActive ? displayedDocument : historyOrder.displayedDocument ?? displayedDocument}
           historyPending={historyOrder.pending}
-          validationIssues={boardDraft.validationIssues}
           pendingHistoricalFork={historicalFork.pendingFork}
           historicalForkReturnDisabled={historicalForkReturnDisabled}
           historyFigureCommitId={isPreviewMode && !historyOrder.active && !historyOrder.previewNodeId && !lessonPackage.isPlaybackActive && !lessonMerge.isActive ? previewCommit?.id : undefined}
