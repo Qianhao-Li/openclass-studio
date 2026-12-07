@@ -1904,6 +1904,7 @@ export interface RealtimeToolCallResponse {
 
 export interface DocumentSavePayload {
   document: BoardDocument;
+  format_review_model?: AIModelSelection | null;
   label?: string;
   message?: string;
   metadata?: Record<string, unknown>;

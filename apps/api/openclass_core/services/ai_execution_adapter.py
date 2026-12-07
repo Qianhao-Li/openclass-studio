@@ -144,6 +144,8 @@ def _contract_logical_role(schema: type[BaseModel]) -> str:
         return 'content_planner'
     if 'ExplanationDirective' in contract:
         return 'board_manager'
+    if contract == 'BoardFormatRepair':
+        return 'board_editor'
     if 'Mutation' in contract and any((marker in contract for marker in ('Draft', 'Plan', 'Operation'))):
         return 'content_planner_editor'
     if 'Interaction' in contract:

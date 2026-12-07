@@ -18,6 +18,7 @@ npm run studio
 ```
 
 After updating a checkout, run `npm run studio:setup` to refresh its dependencies.
+Setup installs Chromium for checking formula rendering and clipped board content before saving.
 For development, run `npm run studio -- --dev`.
 The launcher opens http://127.0.0.1:3510/studio. It never registers a platform
 account or reads a platform `.env`. Data persists outside the source checkout:

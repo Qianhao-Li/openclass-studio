@@ -161,6 +161,9 @@ def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str
             failed_payload = {'session_id': request.session_id, 'input_event_id': request.input_event_id}
             if historical_checkpoint is not None:
                 failed_payload = historical_checkpoint.preserve(failed_payload)
+            from openclass_core.services.board_change_review import BoardValidationError
+            if isinstance(exc, BoardValidationError):
+                failed_payload["board_validation"] = exc.detail()
             store.stage_runtime_turn(owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id, turn_id=transaction_id, state='failed', payload=failed_payload, error=str(exc))
             store.audit(owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id, kind='turn_failed', payload={'turn_id': transaction_id, 'error': str(exc)})
             raise
@@ -273,7 +276,9 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
     attachment_context = None
     if gate.decision.intent == 'learning_need':
         effective_request, attachment_context = prepare_teaching_attachments(effective_request, user_id=user_id, package_id=lesson_context.package_id, board_empty=not bool(initial_document.content_text.strip()), board_write_opt_out=gate.decision.board_write_opt_out)
-    with bind_teaching_decision(gate.decision), bind_teaching_attachments(attachment_context), bind_commit_metadata({**(commit_metadata or {}), **_chat_edit_metadata(effective_request), **pending_offer_metadata}):
+    from openclass_core.services.board_change_review import board_format_review
+    with board_format_review(lambda: gate.adapter, cancelled=is_cancelled, authored=True), \
+        bind_teaching_decision(gate.decision), bind_teaching_attachments(attachment_context), bind_commit_metadata({**(commit_metadata or {}), **_chat_edit_metadata(effective_request), **pending_offer_metadata}):
         if gate.decision.intent in {'ordinary_chat', 'unclear'}:
             return complete_non_learning_turn(lesson_id, effective_request, gate, user_id=user_id, on_delta=on_delta, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
         effective_request, gate = _apply_empty_board_source_learning_policy(lesson_id, effective_request, gate, user_id=user_id)

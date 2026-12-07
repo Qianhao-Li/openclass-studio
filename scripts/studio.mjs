@@ -131,6 +131,7 @@ async function main() {
     }
     await command(python, ["-m", "pip", "install", "-e", ".[dev]"]);
     await command("npm", ["ci", "--ignore-scripts"]);
+    await command("npm", ["exec", "--", "playwright", "install", "chromium"]);
     await command("npm", ["run", "build:board-visuals"]);
     return;
   }

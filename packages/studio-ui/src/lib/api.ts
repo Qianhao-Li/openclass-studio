@@ -1,3 +1,4 @@
+import { BoardValidationRequestError, boardValidationFailure, type BoardValidationFailure } from "./board-validation";
 import { studioApiPath } from "./studio-api-scope";
 import { localStudioApiOrigin } from "./studio-transport";
 import { publicAgentActivityText } from "./agent-activity";
@@ -294,6 +295,12 @@ export async function responseErrorMessage(response: Response, fallback: string)
   return userFacingApiErrorMessage(message, fallback);
 }
 
+async function readBoardValidationFailure(response: Response) {
+  if (response.status !== 422) return null;
+  const parsed = await response.clone().json().catch(() => null);
+  return boardValidationFailure(parsed?.detail);
+}
+
 export class ApiRequestError extends Error {
   constructor(message: string, public readonly status: number) {
     super(message);
@@ -318,6 +325,8 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init, headers, cache: "no-store", credentials: "include",
     });
     if (!response.ok) {
+      const boardFailure = await readBoardValidationFailure(response);
+      if (boardFailure) throw new BoardValidationRequestError(boardFailure);
       if (response.status === 401) resetReadRequests();
       const message = await responseErrorMessage(response, `Request failed with ${response.status}`);
       throw new ApiRequestError(message, response.status);
@@ -506,6 +515,8 @@ function handleChatStreamBlock(block: string, handlers: ChatStreamHandlers) {
     return;
   }
   if (parsed.event === "error") {
+    const boardFailure = boardValidationFailure(payload);
+    if (boardFailure) throw new BoardValidationRequestError(boardFailure);
     const message = userFacingApiErrorMessage(
       typeof payload.message === "string" ? payload.message : "",
       "Chat failed"
@@ -584,7 +595,7 @@ export async function streamRequest(
       }
     }
   } catch (streamError) {
-    if (streamError instanceof ChatStreamTransportError) {
+    if (streamError instanceof ChatStreamTransportError || streamError instanceof BoardValidationRequestError) {
       throw streamError;
     }
     if (isAbortError(streamError) || options?.signal?.aborted) {
@@ -1841,14 +1852,14 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
   },
   getChatTurnStatus(
     lessonId: string,
-    payload: { session_id: string; input_event_id: string },
+    payload: { session_id: string; input_event_id: string; turn_id?: string },
     repositoryId?: string | null
   ) {
     const query = new URLSearchParams(payload);
     const path = repositoryId
       ? `/api/repositories/${encodeURIComponent(repositoryId)}/studio/lessons/${encodeURIComponent(lessonId)}/chat/status?${query.toString()}`
       : `/api/lessons/${encodeURIComponent(lessonId)}/chat/status?${query.toString()}`;
-    return request<{ status: "running" | "finished" }>(
+    return request<{ status: "running" | "finished" } | { status: "failed"; message: string; board_validation?: BoardValidationFailure }>(
       path
     );
   },

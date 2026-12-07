@@ -163,6 +163,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   }
   const boardDraft = useBoardDraft({
     repositoryId,
+    formatReviewModel: textModelReady ? selectedTextModel : null,
     storageKind: coursePackage?.storage_kind, ridocRevision: coursePackage?.ridoc_revision,
     activeLesson,
     setError,
@@ -326,6 +327,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     sourceQueryScope,
     clearSelection: clearTurnSelection,
     setStreamingDocumentPreview: boardDraft.setStreamingDocumentPreview,
+    preserveReviewDraft: boardDraft.preserveReviewDraft,
     onTransientBoardFocusChange: (lessonId, focus) => {
       setRealtimeTeachingFocusState(focus ? { lessonId, focus } : null);
     },
@@ -878,6 +880,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           activeLesson={activeLesson}
           document={lessonPackage.isPlaybackActive ? displayedDocument : historyOrder.displayedDocument ?? displayedDocument}
           historyPending={historyOrder.pending}
+          validationIssues={boardDraft.validationIssues}
           pendingHistoricalFork={historicalFork.pendingFork}
           historicalForkReturnDisabled={historicalForkReturnDisabled}
           historyFigureCommitId={isPreviewMode && !historyOrder.active && !historyOrder.previewNodeId && !lessonPackage.isPlaybackActive && !lessonMerge.isActive ? previewCommit?.id : undefined}

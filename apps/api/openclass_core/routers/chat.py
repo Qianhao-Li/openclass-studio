@@ -185,8 +185,12 @@ def _start_chat_stream(lesson_id: str, request: ChatRequest, *, user_id: str, ev
             except CodexTurnCancelledError:
                 _log_stream_lifecycle(state, 'stream_cancelled', elapsed_ms=_elapsed_ms_since(state.started_at))
             except Exception as exc:
+                from openclass_core.services.board_change_review import BoardValidationError
                 state.error_enqueued = True
-                emit('error', {'message': str(exc), 'trace_id': state.trace_id})
+                failure = {'message': str(exc), 'trace_id': state.trace_id}
+                if isinstance(exc, BoardValidationError):
+                    failure.update(exc.detail())
+                emit('error', failure)
                 _log_stream_lifecycle(state, 'stream_error', elapsed_ms=_elapsed_ms_since(state.started_at), error_message=str(exc))
             finally:
                 chat_stream_cancellation_registry.release(cancellation_handle)
@@ -256,7 +260,18 @@ def cancel_stream_chat_on_lesson(lesson_id: str, request: ChatCancellationReques
     return {'status': 'cancel_requested', 'active': active}
 
 @router.get('/api/lessons/{lesson_id}/chat/status')
-def stream_chat_status_on_lesson(lesson_id: str, session_id: str=Query(min_length=1, max_length=160), input_event_id: str=Query(min_length=1, max_length=200), user: UserView=Depends(current_user)) -> dict[str, object]:
+def stream_chat_status_on_lesson(lesson_id: str, session_id: str=Query(min_length=1, max_length=160), input_event_id: str=Query(min_length=1, max_length=200), user: UserView=Depends(current_user), turn_id: str | None = None) -> dict[str, object]:
     workspace = workspace_state.load_workspace_for_user(user.id)
     workspace_state.find_lesson_package(workspace, lesson_id)
-    return {'status': 'running' if chat_stream_cancellation_registry.is_active(user_id=user.id, lesson_id=lesson_id, session_id=session_id, input_event_id=input_event_id) else 'finished'}
+    if chat_stream_cancellation_registry.is_active(user_id=user.id, lesson_id=lesson_id, session_id=session_id, input_event_id=input_event_id):
+        return {"status": "running"}
+    if turn_id and workspace_state.is_ridoc_lesson_for_user(user.id, lesson_id):
+        store = workspace_state.get_ridoc_workspace_store()
+        package_id = store.package_id_for_lesson(user.id, lesson_id)
+        row = store.runtime_turn(owner_user_id=user.id, package_id=package_id, lesson_id=lesson_id, turn_id=turn_id) if package_id else None
+        if row and row["state"] == "failed":
+            payload = row["payload"]
+            if (payload.get("session_id") == session_id and payload.get("input_event_id") == input_event_id
+                    and payload.get("board_validation")):
+                return {"status": "failed", "message": row["error"], "board_validation": payload["board_validation"]}
+    return {"status": "finished"}

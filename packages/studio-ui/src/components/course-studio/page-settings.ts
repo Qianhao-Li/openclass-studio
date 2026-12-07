@@ -1,4 +1,5 @@
 import type { DocumentPageSettings } from "../../types";
+import pageLayout from "./page-layout.json";
 
 export const DEFAULT_PAGE_SETTINGS: DocumentPageSettings = {
   margin_preset: "normal",
@@ -15,15 +16,15 @@ export const DEFAULT_PAGE_SETTINGS: DocumentPageSettings = {
 };
 
 export const PAGE_SIZE_OPTIONS = [
-  { value: "a4", label: "A4", width: 860, height: 1216 },
-  { value: "letter", label: "Letter", width: 884, height: 1142 },
-  { value: "a3", label: "A3", width: 980, height: 1386 },
+  { value: "a4", label: "A4", ...pageLayout.sizes.a4 },
+  { value: "letter", label: "Letter", ...pageLayout.sizes.letter },
+  { value: "a3", label: "A3", ...pageLayout.sizes.a3 },
 ] as const;
 
 export const PAGE_MARGIN_OPTIONS = [
-  { value: "narrow", label: "narrow", paddingX: 42, paddingY: 54 },
-  { value: "normal", label: "ordinary", paddingX: 56, paddingY: 68 },
-  { value: "wide", label: "Width", paddingX: 74, paddingY: 86 },
+  { value: "narrow", label: "narrow", ...pageLayout.margins.narrow },
+  { value: "normal", label: "ordinary", ...pageLayout.margins.normal },
+  { value: "wide", label: "Width", ...pageLayout.margins.wide },
 ] as const;
 
 export const PAGE_BACKGROUND_OPTIONS = [

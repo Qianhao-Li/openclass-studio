@@ -99,6 +99,25 @@ test("local originals keep exact bytes and a saved course reopens after its sour
   await expect(page.locator(".ProseMirror").first()).toContainText(marker);
 });
 
+test("a rejected formula draft survives reopening offline", async ({ page, context }) => {
+  await context.route("**/*", route =>
+    ["127.0.0.1", "localhost"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const editor = page.locator(".ProseMirror").first();
+  const rejected = page.waitForResponse(response =>
+    response.request().method() === "POST" && /\/document\/save(?:\?|$)/.test(response.url()));
+  await editor.fill("Draft $x+");
+  const response = await rejected;
+  expect(response.status()).toBe(422);
+  expect((await response.json()).detail.issues[0].code).toBe("visible_latex");
+  await expect(page.getByTestId("board-validation-issues")).toContainText("Draft $x+");
+  await page.reload();
+  await expect(page.getByTestId("board-validation-issues")).toContainText("Draft $x+");
+  await expect(editor).toContainText("Draft $x+");
+});
+
 test("a portable RIDOC renders its embedded image and equation without the author's profile", async ({ page, context }) => {
   const root = path.resolve(__dirname, "../../..");
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "studio-portable-browser-"));

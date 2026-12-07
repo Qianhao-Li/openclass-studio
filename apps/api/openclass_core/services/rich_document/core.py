@@ -16,7 +16,7 @@ from docx.shared import Cm
 from openclass_core.models import BoardDocument, DocumentPageSettings
 from openclass_core.services.board_citations import CITATION_DEFINITION_RE, CITATION_MARKER_RE, citation_anchor_id, normalize_board_citations
 from openclass_core.services.code_fence_classifier import classify_fenced_block
-from openclass_core.services.latex_fragments import find_raw_latex_fragments, strip_orphan_math_dollars
+from openclass_core.services.latex_fragments import CODE_SPAN, find_raw_latex_fragments, strip_orphan_math_dollars
 from openclass_core.services.latex_syntax import latex_syntax_mask, protect_latex_text, without_latex_roman_arguments
 from openclass_core.services.latex_to_omml import append_omml_math as _append_normalized_omml_math
 from openclass_core.services.markdown_parser import parse_markdown_to_html, parse_markdown_to_tiptap
@@ -165,33 +165,47 @@ def _math_inline_nodes(value: str) -> list[dict[str, Any]]:
 def _inline_nodes(value: str) -> list[dict[str, Any]]:
     nodes: list[dict[str, Any]] = []
     cursor = 0
+    for match in CODE_SPAN.finditer(value):
+        nodes.extend(_inline_prose_nodes(value[cursor:match.start()]))
+        nodes.append({"type": "text", "text": match[2], "marks": [{"type": "code"}]})
+        cursor = match.end()
+    nodes.extend(_inline_prose_nodes(value[cursor:]))
+    return nodes
+
+def _inline_prose_nodes(value: str) -> list[dict[str, Any]]:
+    # Citation markers are split out before math detection: `[^1]` carries a
+    # caret, which the raw-formula heuristics would otherwise read as math.
+    nodes: list[dict[str, Any]] = []
+    cursor = 0
     for match in CITATION_MARKER_RE.finditer(value):
         if match.start() > cursor:
-            nodes.extend(_math_inline_nodes(value[cursor:match.start()]))
+            nodes.extend(_math_inline_nodes(value[cursor : match.start()]))
         nodes.append(_citation_ref_node(match.group(1)))
         cursor = match.end()
     if cursor < len(value):
         nodes.extend(_math_inline_nodes(value[cursor:]))
     return nodes
 
+
 def _inline_html(value: str) -> str:
     parts: list[str] = []
     for node in _inline_nodes(value):
-        if node.get('type') == 'citationRef':
-            parts.append(_citation_ref_html(node.get('attrs', {})))
+        if node.get("type") == "citationRef":
+            parts.append(_citation_ref_html(node.get("attrs", {})))
             continue
-        if node.get('type') == 'inlineMath':
-            latex = str(node.get('attrs', {}).get('latex') or '')
-            parts.append(f'<span data-type="inline-math" data-latex="{html.escape(latex, quote=True)}"></span>')
+        if node.get("type") == "inlineMath":
+            parts.append(_tiptap_node_to_html(node))
             continue
-        text = html.escape(str(node.get('text') or ''))
-        mark_names = {mark.get('type') for mark in node.get('marks', []) if isinstance(mark, dict)}
-        if 'bold' in mark_names:
-            text = f'<strong>{text}</strong>'
-        if 'italic' in mark_names:
-            text = f'<em>{text}</em>'
+        text = html.escape(str(node.get("text") or ""))
+        mark_names = {mark.get("type") for mark in node.get("marks", []) if isinstance(mark, dict)}
+        if "bold" in mark_names:
+            text = f"<strong>{text}</strong>"
+        if "italic" in mark_names:
+            text = f"<em>{text}</em>"
+        if "code" in mark_names:
+            text = f"<code>{text}</code>"
         parts.append(text)
-    return ''.join(parts)
+    return "".join(parts)
 
 def _paragraph_node(value: str) -> dict[str, Any]:
     content = _inline_nodes(value)

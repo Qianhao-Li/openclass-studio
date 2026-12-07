@@ -37,86 +37,131 @@ def _protect_table_math_pipes(text: str) -> str:
 def _restore_table_math_pipes(value: str) -> str:
     return value.replace(_INLINE_MATH_PIPE_PLACEHOLDER, '|')
 
+def _fence_end_lines(text: str) -> dict[int, int]:
+    if "\x60\x60\x60" not in text and "~~~" not in text:
+        return {}
+    return {
+        token.map[0]: token.map[1] for token in _create_parser().parse(text)
+        if token.type == "fence" and token.map
+    }
+
+
 def _extract_block_math(text: str, normalize_latex: Callable[[str], str]) -> tuple[str, dict[str, str]]:
     lines = text.splitlines()
     placeholders: dict[str, str] = {}
     output: list[str] = []
     index = 0
     placeholder_index = 0
+    fences = _fence_end_lines(text)
+
     while index < len(lines):
+        if index in fences:
+            end = fences[index]
+            output.extend(lines[index:end])
+            index = end
+            continue
         line = lines[index]
         stripped = line.strip()
         if not stripped:
             output.append(line)
             index += 1
             continue
-        extracted = _extract_block_math_at(lines, index, normalize_latex)
+
+        extracted = _extract_block_math_at(lines, index, normalize_latex, fences)
         if extracted:
             latex, next_index = extracted
             key = str(placeholder_index)
             placeholders[key] = latex
             output.append(_BLOCK_MATH_PLACEHOLDER.format(index=key))
-            output.append('')
+            output.append("")
             placeholder_index += 1
             index = next_index
             continue
+
         output.append(line)
         index += 1
-    return ('\n'.join(output), placeholders)
 
-def _extract_block_math_at(lines: list[str], index: int, normalize_latex: Callable[[str], str]) -> tuple[str, int] | None:
+    return "\n".join(output), placeholders
+
+def _extract_block_math_at(
+    lines: list[str],
+    index: int,
+    normalize_latex: Callable[[str], str],
+    fences: dict[int, int],
+) -> tuple[str, int] | None:
     line = lines[index].strip()
-    delimiters = [('\\[', '\\]'), ('$$', '$$')]
+    delimiters = [(r"\[", r"\]"), ("$$", "$$")]
     for opener, closer in delimiters:
-        if line.startswith(opener) and line.endswith(closer) and (len(line) > len(opener) + len(closer)):
-            latex = line[len(opener):-len(closer)].strip()
-            return (normalize_latex(latex), index + 1)
+        if line.startswith(opener) and line.endswith(closer) and len(line) > len(opener) + len(closer):
+            latex = line[len(opener) : -len(closer)].strip()
+            return normalize_latex(latex), index + 1
         if line != opener:
             continue
         formula_lines: list[str] = []
         cursor = index + 1
-        while cursor < len(lines):
+        while cursor < len(lines) and cursor not in fences:
             current = lines[cursor].strip()
             if current == closer:
-                latex = '\n'.join(formula_lines).strip()
+                latex = "\n".join(formula_lines).strip()
                 if latex:
-                    return (normalize_latex(latex), cursor + 1)
+                    return normalize_latex(latex), cursor + 1
                 return None
             formula_lines.append(lines[cursor])
             cursor += 1
     return None
 _BLOCK_MATH_PLACEHOLDER_RE = re.compile('^\\uE000BLOCKMATH:\\d+\\uE001$')
 
-def _insert_paragraph_breaks(text: str) -> str:
+def _insert_paragraph_breaks(text: str, *, isolate_math: bool = True) -> str:
     lines = text.splitlines()
     output: list[str] = []
     previous_was_text = False
-    for line in lines:
-        stripped = line.strip()
-        if not stripped:
-            output.append('')
-            previous_was_text = False
-            continue
-        if _BLOCK_MATH_PLACEHOLDER_RE.match(stripped):
+    fences = _fence_end_lines(text)
+    fence_end = 0
+
+    for index, line in enumerate(lines):
+        fence_end = fences.get(index, fence_end)
+        if index < fence_end:
             output.append(line)
             previous_was_text = False
             continue
+        stripped = line.strip()
+        if not stripped:
+            output.append("")
+            previous_was_text = False
+            continue
+
+        if _BLOCK_MATH_PLACEHOLDER_RE.match(stripped):
+            if isolate_math and output and output[-1].strip():
+                output.append("")
+            output.append(line)
+            previous_was_text = False
+            continue
+
         if _is_structural_line(line):
             output.append(line)
             previous_was_text = False
             continue
+
         if previous_was_text:
-            output.append('')
+            output.append("")
         output.append(line)
         previous_was_text = True
-    return '\n'.join(output)
 
-def _preprocess_markdown(text: str, normalize_latex: Callable[[str], str]) -> tuple[str, dict[str, str]]:
+    return "\n".join(output)
+
+def _preprocess_markdown(
+    text: str, normalize_latex: Callable[[str], str], *, isolate_math: bool = True,
+) -> tuple[str, dict[str, str]]:
     normalized = _normalize_chinese_ordered_lists(text)
     normalized = _protect_table_math_pipes(normalized)
+    if fences := _fence_end_lines(text):
+        original_lines, normalized_lines = text.splitlines(), normalized.splitlines()
+        for start, end in fences.items():
+            normalized_lines[start:end] = original_lines[start:end]
+        normalized = "\n".join(normalized_lines)
     normalized, placeholders = _extract_block_math(normalized, normalize_latex)
-    normalized = _insert_paragraph_breaks(normalized)
-    return (normalized, placeholders)
+    normalized = _insert_paragraph_breaks(normalized, isolate_math=isolate_math)
+    return normalized, placeholders
 
 def _create_parser() -> MarkdownIt:
     return MarkdownIt('commonmark', {'html': False, 'linkify': False, 'breaks': True}).enable('table')

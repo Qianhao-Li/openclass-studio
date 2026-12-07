@@ -56,6 +56,9 @@ def create_app(config=None):
 
     @app.exception_handler(RidocV3Error)
     async def ridoc_failure(_request, error):
+        from openclass_core.services.board_change_review import BoardValidationError
+        if isinstance(error, BoardValidationError):
+            return JSONResponse(status_code=422, content={"detail": error.detail()})
         return JSONResponse(status_code=409 if isinstance(error, RidocV3ConflictError) else 422, content={'detail': str(error)})
 
     @app.get('/health')
