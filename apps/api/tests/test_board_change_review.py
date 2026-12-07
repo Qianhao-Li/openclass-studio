@@ -42,6 +42,21 @@ def test_fenced_and_inline_source_examples_remain_literal():
     assert document_formulas(saved) == (("3x-1", False),)
 
 
+@pytest.mark.parametrize("latex", [
+    r"\mathrm{SnO_2+2NaOH\xrightarrow{焙烧}Na_2SnO_3+H_2O}",
+    r"\mathrm{2NH_4VO_3\xrightarrow{煅烧}V_2O_5+2NH_3\uparrow+H_2O\uparrow}",
+    r"\mathrm{2NaCl(l)\xrightarrow{电解}2Na+Cl_2\uparrow}",
+    r"\mathrm{A\xleftarrow[冷却]{加热，过滤}B}",
+])
+def test_repairs_complete_formulas_with_localized_arrow_labels(latex):
+    draft = board_with_text(latex)
+    with board_format_review(lambda: pytest.fail("The original formula can render")):
+        saved = review_board_change(BoardDocument(title="Board"), draft, authored=True)
+    assert document_formulas(saved) == ((latex, True),)
+    assert document_formulas(restore_board_math(draft)) == ((latex, True),)
+    assert inspect_board(saved)["math"] == [{"block": 0, "latex": latex, "display": True, "error": ""}]
+
+
 class ReviewAdapter:
     def __init__(self, excerpt):
         self.excerpt = excerpt
