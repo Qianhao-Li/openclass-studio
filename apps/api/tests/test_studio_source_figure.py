@@ -104,3 +104,10 @@ def test_replacement_must_be_verified_with_the_original_pixels():
     _, accepted, _ = assess_presentation(None, can_redraw=True, review=review)
     assert len(calls)==2 and calls[0] is None and calls[1]==accepted
     assert accepted.title=="Relations"
+
+
+def test_explicit_products_of_short_symbols_preserve_real_math_and_plain_prose():
+    from openclass_core.services.rich_document import build_document
+    from openclass_core.services.latex_validation import document_formulas
+    board = build_document(title="Symbol products", content_text=r"Plain (abc). Terms \(Ab\), \(-xy\), \(pqr\). Literal `\(cd\)`.")
+    assert [value for value, _ in document_formulas(board)] == ["Ab", "-xy", "pqr"]
