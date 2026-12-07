@@ -584,3 +584,40 @@ test("local learning record continues in a new review course offline", async ({p
   const [next]=await Promise.all([context.waitForEvent("page"),panel.getByRole("link",{name:/Open the review course/}).click()]);
   await expect(next.getByRole("dialog",{name:"Learning & review"}).getByText(/Needs practice · Assessed attempts 1/)).toBeVisible();
 });
+
+test("a saved concept diagram changes its system boundary and reopens in its initial state", async ({ page, context }) => {
+  const root = path.resolve(__dirname, "../../..");
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "studio-concept-scene-"));
+  try {
+    const fixture = process.env.OPENCLASS_STUDIO_CONCEPT_FIXTURE || path.join(folder, "scene.ridoc");
+    if (!process.env.OPENCLASS_STUDIO_CONCEPT_FIXTURE) {
+      execFileSync(path.join(root, ".venv/bin/python"),
+        [path.join(root, "apps/api/tests/test_concept_course_replay.py"), fixture],
+        { cwd: root, env: { ...process.env, PYTHONPATH: path.join(root, "apps/api") } });
+    }
+    await context.route(/^https?:\/\//, route =>
+      ["127.0.0.1", "localhost"].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort());
+    await page.goto("/studio");
+    await openLocalCourses(page);
+    await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
+    const block = page.locator('.ProseMirror [data-type="interactive-visual-block"]').first();
+    const scene = block.frameLocator("iframe").first().frameLocator("iframe").first().frameLocator("iframe").first();
+    const firstCaption = scene.locator("figcaption").filter({ hasText: "乙对甲的作用是外力。" });
+    const selected = scene.getByRole("radio", { name: "只选甲" });
+    await expect(selected).toBeChecked();
+    await scene.locator('label[for="v1"]').click();
+    await expect(scene.getByRole("radio", { name: "同时选甲乙" })).toBeChecked();
+    await expect(scene.locator("figcaption").filter({ hasText: "两个相互作用均为内力。" })).toBeVisible();
+    await expect(scene.locator("figure:visible svg rect[stroke-dasharray]")).toHaveCount(1);
+    await expect(firstCaption).toBeHidden();
+    await page.reload();
+    await expect(selected).toBeChecked();
+    await expect(firstCaption).toBeVisible();
+    await expect(scene.locator("figure:visible figcaption")).toContainText("乙对甲的作用是外力");
+    await selected.focus();
+    await selected.press("ArrowRight");
+    await expect(scene.getByRole("radio", { name: "同时选甲乙" })).toBeChecked();
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});

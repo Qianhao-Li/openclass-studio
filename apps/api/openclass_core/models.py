@@ -304,7 +304,13 @@ class LearningRequirementAuxiliaryFactor(BaseModel):
     value: str
     evidence: str = ''
 
+class ConceptObservation(BaseModel):
+    subject: str = Field(min_length=1, max_length=180)
+    question: str = Field(min_length=1, max_length=320)
+
+
 class LearningRequirementSheet(BaseModel):
+    concept_observation: ConceptObservation | None = Field(default=None, exclude_if=lambda v: v is None)
     teaching_type: LearningTeachingType | None = None
     learning_content: str = ''
     current_level: str = ''
@@ -1731,6 +1737,7 @@ class ExternalSourceReference(BaseModel):
         return self
 
 class ChatRequest(BaseModel):
+    board_visual_mode: Literal["proactive", "on_request"] | None = None
     learner_timezone: str | None = Field(default=None, max_length=100, exclude_if=lambda v: not v)
     message: str
     session_id: str | None = Field(default=None, min_length=1, max_length=160)
@@ -1795,6 +1802,8 @@ class TurnEnvelope(BaseModel):
     has_source_query_scope: bool = False
 
 class TurnDecision(BaseModel):
+    board_input_basis: Literal["unspecified", "self_contained_concept"] = Field(default="unspecified", exclude_if=lambda v: v == "unspecified")
+    concept_observation: ConceptObservation | None = Field(default=None, exclude_if=lambda v: v is None)
     practice_follow_up: bool = Field(default=False, exclude_if=lambda v: not v)
     personal_review: bool = Field(default=False, exclude_if=lambda v: not v)
     asks_practice_hint: bool = Field(default=False, exclude_if=lambda v: not v)
