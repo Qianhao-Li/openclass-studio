@@ -45,6 +45,7 @@ class PlannedBoardVisual:
     reviewed_redraw: SourceFigure | None = None
     visual_group_id: str = ''
     covering_visual_group_id: str = ''
+    original_presentation_reason: str = ''
 
     @property
     def component_id(self) -> str:
@@ -93,7 +94,7 @@ def build_board_insertion_plan(confirmed_visuals: Sequence[Any], *, nonce: str |
         kind = _string_value(visual, 'kind') or 'image'
         table_data = _value(visual, 'table_data')
         supports_editable_recreation = allow_editable_recreation and (not (kind in {'table', 'structured_table', 'native_table'} and table_data is not None))
-        items.append(PlannedBoardVisual(visual_id=visual_id, marker=f'[[OPENCLASS_VISUAL_{plan_nonce}_{index:04d}]]', order_index=_int_value(visual, 'order_index', default=index), recreation_marker=f'[[OPENCLASS_VISUAL_RECREATED_{plan_nonce}_{index:04d}]]' if supports_editable_recreation else '', before_chunk_id=_string_value(visual, 'before_chunk_id'), after_chunk_id=_string_value(visual, 'after_chunk_id'), kind=kind, caption=_string_value(visual, 'caption'), source=_string_value(visual, 'source_title', 'source_name', 'source') or (source_titles or {}).get(source_ingestion_id, ''), source_locator=_source_locator(visual), source_ingestion_id=source_ingestion_id, source_chapter_id=_string_value(visual, 'source_chapter_id', 'chapter_id'), page_no=page_start, page_range=page_range, slide_no=_optional_int_value(visual, 'slide_no'), sheet_name=_string_value(visual, 'sheet_name'), mime_type=_string_value(visual, 'mime_type'), content_hash=_string_value(visual, 'asset_hash', 'content_hash', 'image_hash'), position_hash=_string_value(visual, 'position_hash'), table_data=table_data, reviewed_redraw=(reviewed_redraws or {}).get(visual_id), visual_group_id=(_value(visual, 'metadata') or {}).get('visual_group_id', ''), covering_visual_group_id=(_value(visual, 'metadata') or {}).get('covering_visual_group_id', '')))
+        items.append(PlannedBoardVisual(visual_id=visual_id, marker=f'[[OPENCLASS_VISUAL_{plan_nonce}_{index:04d}]]', order_index=_int_value(visual, 'order_index', default=index), recreation_marker=f'[[OPENCLASS_VISUAL_RECREATED_{plan_nonce}_{index:04d}]]' if supports_editable_recreation else '', before_chunk_id=_string_value(visual, 'before_chunk_id'), after_chunk_id=_string_value(visual, 'after_chunk_id'), kind=kind, caption=_string_value(visual, 'caption'), source=_string_value(visual, 'source_title', 'source_name', 'source') or (source_titles or {}).get(source_ingestion_id, ''), source_locator=_source_locator(visual), source_ingestion_id=source_ingestion_id, source_chapter_id=_string_value(visual, 'source_chapter_id', 'chapter_id'), page_no=page_start, page_range=page_range, slide_no=_optional_int_value(visual, 'slide_no'), sheet_name=_string_value(visual, 'sheet_name'), mime_type=_string_value(visual, 'mime_type'), content_hash=_string_value(visual, 'asset_hash', 'content_hash', 'image_hash'), position_hash=_string_value(visual, 'position_hash'), table_data=table_data, reviewed_redraw=(reviewed_redraws or {}).get(visual_id), original_presentation_reason=(_value(visual, 'metadata') or {}).get('original_presentation_reason', ''), visual_group_id=(_value(visual, 'metadata') or {}).get('visual_group_id', ''), covering_visual_group_id=(_value(visual, 'metadata') or {}).get('covering_visual_group_id', '')))
     return BoardInsertionPlan(nonce=plan_nonce, items=tuple(items))
 
 def derive_board_visual_placements(document: BoardDocument, *, plan: BoardInsertionPlan) -> list[dict[str, str]]:
@@ -238,7 +239,7 @@ def apply_board_insertion_plan(document: BoardDocument, *, plan: BoardInsertionP
                 if asset_id:
                     result.asset_ids.append(asset_id)
                     result.original_visual_ids.append(item.visual_id)
-                ai_usage_logger.log_event('board_visual_placed', lesson_id=lesson_id, visual_id=item.visual_id, asset_id=asset_id, placement_kind='editable_table' if _is_table_visual(item) else 'original_asset', fallback_reason='editable_recreation_failed_structure_validation' if item.visual_id in recreation_fallback_ids else '')
+                ai_usage_logger.log_event('board_visual_placed', lesson_id=lesson_id, visual_id=item.visual_id, asset_id=asset_id, placement_kind='editable_table' if _is_table_visual(item) else 'original_asset', fallback_reason='editable_recreation_failed_structure_validation' if item.visual_id in recreation_fallback_ids else (item.original_presentation_reason or ('Reviewed redraw could not be shown with the current presentation settings or viewer' if item.reviewed_redraw else '')))
             continue
         marker = _standalone_marker(node)
         preserve_unknown_markers = _consume_preserved_marker_node(node, preserved_marker_nodes, current_markers=set(plan_by_marker))

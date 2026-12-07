@@ -39,6 +39,33 @@ unsupported assumption, and the learner did not request the original appearance.
 cannot replace meaningful branches, and a category axis cannot replace unequal numerical spacing. Judge crop
 quality independently: a good original can be approved even if the proposed redraw is wrong."""
 
+REDRAW_CORRECTION = """If the proposed representation is absent, malformed or loses information,
+consider the supported board forms again before recommending the original. If you can correct
+the diagram using the visible source, return the complete corrected_redraw_json in the same
+format. Otherwise leave that field empty and identify in reason the particular detail that
+requires the pixels. Requests for the exact original and text-only output still apply."""
+REDRAW_FINAL_CHECK = """This is a final independent check of an alternative figure. Compare it with
+the supplied originals. Leave corrected_redraw_json empty and describe any substantive mismatch
+in reason."""
+
+
+def assess_presentation(proposal, *, can_redraw, review):
+    """A reviewer can propose one alternative, which must pass a fresh check against the pixels."""
+    guidance = REDRAW_GUIDANCE + "\n" + REDRAW_REVIEW + "\n" + REDRAW_CORRECTION if can_redraw else ""
+    first = review(proposal, guidance)
+    if not can_redraw or first.decision != "approve" or not (first.readable and first.complete and first.useful):
+        return first, None, ""
+    if proposal is not None and first.redraw_faithful:
+        return first, proposal, ""
+    alternative = parse_redraw(first.corrected_redraw_json)
+    if alternative is not None and alternative != proposal:
+        checked = review(alternative, REDRAW_REVIEW + "\n" + REDRAW_FINAL_CHECK)
+        if checked.decision == "approve" and checked.readable and checked.complete and checked.useful and checked.redraw_faithful:
+            return first, alternative, ""
+        return first, None, checked.reason
+    return first, None, first.reason
+
+
 PLACEMENT_INSTRUCTIONS = """Place each required visual_manifest marker exactly once as an ordinary
 standalone paragraph after the relevant explanation. Teach and cite the actual attached original.
 The marker inserts the checked teaching figure or its verified original fallback. Do not repeat
