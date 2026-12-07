@@ -32,7 +32,7 @@ def lesson_visuals(archive: RidocArchiveV3, lesson_id: str) -> set[str]:
     }
 
 
-def visual_view(archive: RidocArchiveV3, digest: str) -> dict[str, str]:
+def visual_view(archive: RidocArchiveV3, digest: str) -> dict[str, object]:
     artifact = parse_artifact(archive.assets[digest], digest)
     channel = secrets.token_hex(16)
     if isinstance(artifact, ComponentArtifact):

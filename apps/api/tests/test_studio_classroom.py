@@ -29,6 +29,8 @@ with TestClient(app,base_url=config.api_origin,client=("127.0.0.1",55000)) as br
     lesson=imported.json()['active_lesson_id']
     block=next(n['attrs'] for n in board_nodes(current_branch_document(archive,lesson).content_json)
         if n.get('type')=='interactiveVisualBlock' and n['attrs']['title']=='Reading check')
+    view=browser.get('/api/lessons/'+lesson+'/interactive-artifacts/'+block['artifactHash'])
+    assert view.is_success and view.json()['spec']['payload']['kind']=='quiz',view.text[:300]
     receipt=browser.post('/api/learner/lessons/'+lesson+'/quiz-answers',json={'request_id':str(uuid4()),
         'artifact_hash':block['artifactHash'],'component_id':block['componentId'],
         'answers':[{'question_id':'q-combined','choice':1},{'question_id':'q-flow','choice':0}]})
