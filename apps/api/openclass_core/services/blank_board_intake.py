@@ -233,6 +233,8 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
     if source_grounding is not None and source_plan is None and (outcome.requirement is not None) and (not frozen_retry):
         updates = {'source_grounding': source_grounding.model_copy(deep=True)}
         outcome = outcome.model_copy(update={'requirement': outcome.requirement.model_copy(update=updates)})
+    from openclass_core.services.interactive_visuals.local_concept_authoring import freeze_observation
+    freeze_observation(outcome.requirement, request, retry=frozen_retry)
     existing_run_id = None if source_plan is not None else active_state.run_id
     if not outcome.ready_for_board:
         run_id = existing_run_id or new_id('reqrun') if outcome.requirement is not None else existing_run_id
@@ -325,6 +327,9 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
                 visual_insertion_notice = ' '.join((item for item in (visual_insertion_notice, appendix_notice) if item))
         else:
             visual_insertion_metadata.update({'board_visual_registered': getattr(generation_result, 'registered_visuals', []), 'board_visual_excluded': getattr(generation_result, 'excluded_visuals', []), 'board_visual_warnings': getattr(generation_result, 'visual_warnings', [])})
+        from openclass_core.services.interactive_visuals.local_concept_authoring import add_frozen_illustration
+        next_document = add_frozen_illustration(next_document, outcome.requirement, request, owner=user_id,
+            lesson_id=lesson.id, adapter=adapter, on_activity=record_activity, is_cancelled=is_cancelled)
         current_lesson.learning_requirements = None
         commit_operations(current_lesson, operations=[], label='Agent board generation', message='The agent generated the board from a frozen learning requirement.', new_document=next_document, metadata={'kind': 'board_document_generation', 'user_message': request.message, 'assistant_message': '', 'assistant_message_source': _activity_backend(current_activity()), 'agent_backend': _activity_backend(current_activity()), 'follow_up_suggestions': generation_follow_up_suggestions, 'document_changed': True, 'board_state_before': 'empty', 'board_state_after': 'non_empty', 'requirement_run_id': run_id, 'requirement_version_id': frozen_version_id, 'requirement_ready_version_id': ready_version_id, 'requirement_phase': 'consumed', 'frozen_requirement_payload': requirement_payload, 'teaching_plan': outcome.teaching_plan, 'active_requirement_sheet_after': None, 'learning_clarification_after': clarification_payload, 'requirement_cleared': True, 'board_generation_codex_thread_id': generation_result.thread_id, 'board_generation_codex_turn_id': generation_result.turn_id, 'codex_model': model, 'ai_provider': provider, 'ai_model': model, 'codex_branch': branch_name, 'codex_base_commit_id': generation_base_commit_id, 'requirement_retry': frozen_retry, 'board_generation_action': request.board_generation_action, 'post_generation_action_requested': request.post_generation_action, 'original_source_input_parts': getattr(generation_result, 'source_input_parts', []), 'auto_teaching_started': False, 'board_content_extent': 'article', **visual_insertion_metadata, 'agent_activity': [event.model_dump(mode='json') for event in current_activity()]})
         saved = workspace_state.save_lesson_for_user_if_head(user_id, current_lesson, expected_branch_name=branch_name, expected_head_commit_id=generation_base_commit_id)

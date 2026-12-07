@@ -49,6 +49,11 @@ def decide_source_access(*, owner_user_id, package_id, message, adapter, is_canc
         return SourceAccessPlan()
     response = adapter.parse_structured(system_prompt=INSTRUCTIONS, user_prompt=json.dumps({'user_message': message, 'indexed_source_count': len(sources), **({'approved_board_target': approved_target} if approved_target is not None else {}), **({'reference_context': reference_context} if reference_context is not None else {}), 'response_contract': SourceAccessDecision.model_json_schema()}, ensure_ascii=False), schema=SourceAccessDecision, **{'is_cancelled': is_cancelled} if is_cancelled else {})
     decision = SourceAccessDecision.model_validate(response.output_parsed)
+    from .teaching_policy import current_teaching_decision
+    route = current_teaching_decision()
+    if (route and route.board_input_basis == "self_contained_concept" and not approved_target
+            and not reference_context and not decision.explicit_source_request):
+        return SourceAccessPlan(activity=response.activity)
     if decision.action == 'none' or not auto_source_retrieval_enabled(owner_user_id, store.path):
         return SourceAccessPlan(activity=response.activity)
     refs, clarification = ([], '')
