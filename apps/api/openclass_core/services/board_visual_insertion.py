@@ -10,6 +10,7 @@ from openclass_core.models import BoardDocument
 from openclass_core.services.ai_logging import ai_usage_logger
 from openclass_core.services.board_asset_store import BoardAssetStore, get_board_asset_store
 from openclass_core.services.rich_document import rebuild_document_from_content_json
+from openclass_core.services.source_figure_redraw import SourceFigure
 VisualBytesResolver = Callable[[str], tuple[Any, bytes] | bytes | None]
 _MARKER_TOKEN_RE = re.compile('\\[\\[OPENCLASS_VISUAL(?:_RECREATED)?_[A-Za-z0-9_-]+_\\d{4}\\]\\]')
 _MARKER_RE = re.compile(f'^{_MARKER_TOKEN_RE.pattern}$')
@@ -41,6 +42,14 @@ class PlannedBoardVisual:
     content_hash: str = ''
     position_hash: str = ''
     table_data: Any = None
+    reviewed_redraw: SourceFigure | None = None
+    visual_group_id: str = ''
+    covering_visual_group_id: str = ''
+
+    @property
+    def component_id(self) -> str:
+        identity = hashlib.sha256(f'{self.marker}\x00{self.visual_id}'.encode()).hexdigest()
+        return 'visual_source_' + identity[:24]
 
 @dataclass(frozen=True)
 class BoardInsertionPlan:
@@ -61,7 +70,7 @@ class BoardVisualInsertionResult:
     skipped: list[dict[str, str]] = field(default_factory=list)
     asset_ids: list[str] = field(default_factory=list)
 
-def build_board_insertion_plan(confirmed_visuals: Sequence[Any], *, nonce: str | None=None, source_titles: dict[str, str] | None=None, allow_editable_recreation: bool=True) -> BoardInsertionPlan:
+def build_board_insertion_plan(confirmed_visuals: Sequence[Any], *, nonce: str | None=None, source_titles: dict[str, str] | None=None, allow_editable_recreation: bool=True, reviewed_redraws: dict[str, SourceFigure] | None=None) -> BoardInsertionPlan:
     plan_nonce = re.sub('[^A-Za-z0-9_-]', '', nonce or secrets.token_urlsafe(12)) or secrets.token_hex(8)
     items: list[PlannedBoardVisual] = []
     seen: set[str] = set()
@@ -84,7 +93,7 @@ def build_board_insertion_plan(confirmed_visuals: Sequence[Any], *, nonce: str |
         kind = _string_value(visual, 'kind') or 'image'
         table_data = _value(visual, 'table_data')
         supports_editable_recreation = allow_editable_recreation and (not (kind in {'table', 'structured_table', 'native_table'} and table_data is not None))
-        items.append(PlannedBoardVisual(visual_id=visual_id, marker=f'[[OPENCLASS_VISUAL_{plan_nonce}_{index:04d}]]', order_index=_int_value(visual, 'order_index', default=index), recreation_marker=f'[[OPENCLASS_VISUAL_RECREATED_{plan_nonce}_{index:04d}]]' if supports_editable_recreation else '', before_chunk_id=_string_value(visual, 'before_chunk_id'), after_chunk_id=_string_value(visual, 'after_chunk_id'), kind=kind, caption=_string_value(visual, 'caption'), source=_string_value(visual, 'source_title', 'source_name', 'source') or (source_titles or {}).get(source_ingestion_id, ''), source_locator=_source_locator(visual), source_ingestion_id=source_ingestion_id, source_chapter_id=_string_value(visual, 'source_chapter_id', 'chapter_id'), page_no=page_start, page_range=page_range, slide_no=_optional_int_value(visual, 'slide_no'), sheet_name=_string_value(visual, 'sheet_name'), mime_type=_string_value(visual, 'mime_type'), content_hash=_string_value(visual, 'asset_hash', 'content_hash', 'image_hash'), position_hash=_string_value(visual, 'position_hash'), table_data=table_data))
+        items.append(PlannedBoardVisual(visual_id=visual_id, marker=f'[[OPENCLASS_VISUAL_{plan_nonce}_{index:04d}]]', order_index=_int_value(visual, 'order_index', default=index), recreation_marker=f'[[OPENCLASS_VISUAL_RECREATED_{plan_nonce}_{index:04d}]]' if supports_editable_recreation else '', before_chunk_id=_string_value(visual, 'before_chunk_id'), after_chunk_id=_string_value(visual, 'after_chunk_id'), kind=kind, caption=_string_value(visual, 'caption'), source=_string_value(visual, 'source_title', 'source_name', 'source') or (source_titles or {}).get(source_ingestion_id, ''), source_locator=_source_locator(visual), source_ingestion_id=source_ingestion_id, source_chapter_id=_string_value(visual, 'source_chapter_id', 'chapter_id'), page_no=page_start, page_range=page_range, slide_no=_optional_int_value(visual, 'slide_no'), sheet_name=_string_value(visual, 'sheet_name'), mime_type=_string_value(visual, 'mime_type'), content_hash=_string_value(visual, 'asset_hash', 'content_hash', 'image_hash'), position_hash=_string_value(visual, 'position_hash'), table_data=table_data, reviewed_redraw=(reviewed_redraws or {}).get(visual_id), visual_group_id=(_value(visual, 'metadata') or {}).get('visual_group_id', ''), covering_visual_group_id=(_value(visual, 'metadata') or {}).get('covering_visual_group_id', '')))
     return BoardInsertionPlan(nonce=plan_nonce, items=tuple(items))
 
 def derive_board_visual_placements(document: BoardDocument, *, plan: BoardInsertionPlan) -> list[dict[str, str]]:
@@ -143,7 +152,10 @@ def apply_board_insertion_plan(document: BoardDocument, *, plan: BoardInsertionP
             continue
         marker_index, selected_marker = min(located, key=lambda value: value[0])
         candidates.append((item, {'marker': selected_marker}, marker_index))
-    replacements: dict[str, dict[str, Any]] = {}
+    replacements: dict[str, dict[str, Any] | None] = {}
+    reviewed_placements: dict[str, str] = {}
+    from openclass_core.services.source_figure_presentation import SourceFigurePlacement
+    figures = SourceFigurePlacement(root_nodes, owner_user_id)
     recreation_fallback_ids: set[str] = set()
     for item, placement, marker_index in candidates:
         selected_marker = _string_value(placement, 'marker')
@@ -179,6 +191,12 @@ def apply_board_insertion_plan(document: BoardDocument, *, plan: BoardInsertionP
         if expected_hash and expected_hash != content_hash:
             _record_skip(result, item.visual_id, item.marker, 'visual_content_hash_mismatch', lesson_id=lesson_id)
             continue
+        if strict_positions and marker_index is not None:
+            handling, node = figures.place(item, marker_index)
+            if handling:
+                replacements[item.visual_id] = node
+                reviewed_placements[item.visual_id] = handling
+                continue
         mime_type = _string_value(source_visual, 'mime_type') or item.mime_type or 'image/png'
         try:
             asset = store.put_bytes(owner_user_id=owner_user_id, lesson_id=lesson_id, document_id=document.id, content=content, mime_type=mime_type, file_name=_string_value(source_visual, 'file_name') or f'{item.visual_id}', source_visual_id=item.visual_id)
@@ -205,6 +223,14 @@ def apply_board_insertion_plan(document: BoardDocument, *, plan: BoardInsertionP
                 ai_usage_logger.log_event('board_visual_placed', lesson_id=lesson_id, visual_id=item.visual_id, asset_id='', placement_kind='editable_recreation')
                 continue
             replacement = replacements.get(item.visual_id)
+            if item.visual_id in reviewed_placements:
+                if replacement is not None:
+                    next_nodes.append(replacement)
+                result.applied_visual_ids.append(item.visual_id)
+                if reviewed_placements[item.visual_id] == 'redraw':
+                    result.recreated_visual_ids.append(item.visual_id)
+                ai_usage_logger.log_event('board_visual_placed', lesson_id=lesson_id, visual_id=item.visual_id, placement_kind=reviewed_placements[item.visual_id])
+                continue
             if replacement is not None:
                 next_nodes.append(replacement)
                 result.applied_visual_ids.append(item.visual_id)
@@ -272,7 +298,7 @@ def _validate_original_visual_placements(nodes, plan, placements, *, preserved_m
             raise BoardVisualInsertionError('Each original visual requires exactly one standalone placement marker.')
         placement = declarations[item.visual_id]
         if _string_value(placement, 'marker') != item.marker:
-            raise BoardVisualInsertionError('Original visuals cannot be replaced by an editable redraw.')
+            raise BoardVisualInsertionError('A reviewed source figure must use its assigned placement marker.')
         expected_anchor = _node_plain_text(_visual_anchor_node(nodes, positions[0])).strip()
         if not expected_anchor or _string_value(placement, 'target_text_anchor') != expected_anchor:
             raise BoardVisualInsertionError('The original visual has no verified adjacent learning-content anchor.')

@@ -527,7 +527,7 @@ def _generate_blank_board_with_adapter(*, adapter: AIExecutionAdapter, user_id: 
         if not include_raster_images and any((item.metadata.get('input_kind') == 'image' for item in delivery.evidence_items)):
             raise CodexAppServerError('The selected model cannot read original source images; no text substitute is permitted')
         visuals = prepare_original_visuals(delivery, frozen_requirement=requirement, adapter=adapter, owner_user_id=user_id, package_id=delivery.package_id, is_cancelled=is_cancelled, on_activity=on_activity)
-        insertion = build_board_insertion_plan(visuals.evidence, allow_editable_recreation=False, source_titles={reference.source_ingestion_id: reference.source_title for reference in grounding.confirmed_references})
+        insertion = build_board_insertion_plan(visuals.evidence, allow_editable_recreation=False, reviewed_redraws=visuals.reviewed_redraws, source_titles={reference.source_ingestion_id: reference.source_title for reference in grounding.confirmed_references})
         generated = generate_original_board(adapter=adapter, delivery=delivery, requirement=requirement, teaching_plan=teaching_plan, content_extent=content_extent, visual_provider=visuals, visual_plan=insertion, max_document_bytes=_board_max_bytes(), is_cancelled=is_cancelled, on_activity=on_activity)
         from openclass_core.services.teaching_original_sources import register_teaching_original_dependencies
         register_teaching_original_dependencies(delivery, visual_evidence=visuals.evidence, input_parts=generated.input_parts)
