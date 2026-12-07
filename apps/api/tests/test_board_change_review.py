@@ -100,3 +100,29 @@ def test_browser_detects_unreachable_inline_math():
     with pytest.raises(BoardValidationError) as caught:
         review_board_change(BoardDocument(title="Board"), draft)
     assert caught.value.issues[0].code == "clipped"
+
+
+def test_review_preserves_projected_table_math_and_recognizes_explicit_ratios():
+    inline = {"type": "inlineMath", "attrs": {"latex": r"\mathrm{X}_2"}}
+    def cell(kind, contents):
+        return {"type": kind, "content": [{"type": "paragraph", "content": contents}]}
+    table = {"type": "table", "content": [
+        {"type": "tableRow", "content": [cell("tableHeader", [{"type": "text", "text": "Reading"}])]},
+        {"type": "tableRow", "content": [cell("tableCell", [inline, {"type":"text","text":" / "}, inline])]},
+    ]}
+    draft = rebuild_document_from_content_json(BoardDocument(title="Board"), {"type": "doc", "content": [
+        {"type":"paragraph","content":[{"type":"text","text":r"Read \(2:5\) at 12:30."}]}, table]})
+    with board_format_review(lambda: pytest.fail("These complete formulas need no model")):
+        saved = review_board_change(BoardDocument(title="Board"), draft, authored=True)
+    formulas = document_formulas(saved)
+    assert formulas.count((r"\mathrm{X}_2", False)) == 2
+    assert ("2:5", False) in formulas and ("12:30", False) not in formulas
+    assert saved.content_json["content"][0]["content"][-1]["text"] == " at 12:30."
+
+
+def test_missing_authored_table_formula_still_blocks_the_change():
+    source = "| Header |\n| --- |\n| $" + r"\mathrm{X}_2" + "$ |"
+    draft = board_with_text("Only a sentence.").model_copy(update={"content_text":source})
+    with pytest.raises(BoardValidationError) as problem:
+        review_board_change(BoardDocument(title="Board"), draft, authored=True)
+    assert any(i.code=="missing_formula" and i.excerpt==r"\mathrm{X}_2" for i in problem.value.issues)

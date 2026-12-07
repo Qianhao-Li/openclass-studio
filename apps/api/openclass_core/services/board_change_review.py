@@ -20,7 +20,7 @@ from openclass_core.services.board_formula_review import (
     invalid_math_candidates, likely_visible_latex, missing_authored_formulas, proposed_spans, raw_candidates,
 )
 from openclass_core.services.latex_validation import DocumentMathError, document_formulas, validate_document_math
-from openclass_core.services.rich_document import document_changed
+from openclass_core.services.rich_document import document_changed, document_to_markdown
 from openclass_core.services.ridoc_v3 import RidocV3Error
 
 
@@ -235,7 +235,10 @@ def review_board_change(before: BoardDocument, document: BoardDocument, *, autho
         return document
     original = document
     same = _unchanged_blocks(before, document)
-    expected_source = authored_formulas(document.content_text) if authored or _source.get() else []
+    expected_source = authored_formulas(
+        document.content_text,
+        projected_tables=document.content_text == document_to_markdown(document),
+    ) if authored or _source.get() else []
     items = [item for item in raw_candidates(document) if item.path[0] not in same]
     certain = {
         item.path: spans for item in items

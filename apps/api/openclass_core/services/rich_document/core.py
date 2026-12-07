@@ -153,7 +153,7 @@ def _math_inline_nodes(value: str) -> list[dict[str, Any]]:
             nodes.extend(_markdown_text_nodes_with_raw_math(value[cursor:match.start()]))
         raw = match.group(0)
         latex = match.group(1) or match.group(2) or match.group(3) or match.group(4) or ''
-        if latex.strip() and _is_likely_delimited_math(latex):
+        if latex.strip() and _is_likely_delimited_math(latex, explicit=True):
             nodes.append(_inline_math_node(latex))
         else:
             nodes.extend(_mixed_math_text_nodes(latex) or _markdown_text_nodes_with_raw_math(raw))
@@ -257,13 +257,13 @@ def _display_math_block(lines: list[str], index: int) -> tuple[str, int] | None:
                 current = lines[cursor].strip()
                 if current == closer:
                     latex = '\n'.join(formula_lines).strip()
-                    return (latex, cursor + 1) if latex and _is_likely_delimited_math(latex) else None
+                    return (latex, cursor + 1) if latex and _is_likely_delimited_math(latex, explicit=True) else None
                 formula_lines.append(lines[cursor])
                 cursor += 1
             return None
         if line.startswith(opener) and line.endswith(closer) and (len(line) > len(opener) + len(closer)):
             latex = line[len(opener):-len(closer)].strip()
-            return (latex, index + 1) if latex and _is_likely_delimited_math(latex) else None
+            return (latex, index + 1) if latex and _is_likely_delimited_math(latex, explicit=True) else None
     return None
 
 def _html_plain_text(children: list[Any]) -> str:
@@ -540,7 +540,7 @@ def _html_inline_nodes(children: list[Any], marks: list[dict[str, Any]] | None=N
             continue
         if node_type == 'inline-math':
             latex = html.unescape((attrs.get('data-latex') or '').strip())
-            if latex and _is_likely_delimited_math(latex):
+            if latex and _is_likely_delimited_math(latex, explicit=True):
                 nodes.append({'type': 'inlineMath', 'attrs': {'latex': latex}})
             elif latex:
                 text_node = _text_node(latex, active_marks)
@@ -635,7 +635,7 @@ def _html_node_to_blocks(node: dict[str, Any]) -> list[dict[str, Any]]:
         return [{'type': 'pageBreak'}]
     if node_type == 'block-math':
         latex = html.unescape((attrs.get('data-latex') or '').strip())
-        if latex and _is_likely_delimited_math(latex):
+        if latex and _is_likely_delimited_math(latex, explicit=True):
             return [{'type': 'blockMath', 'attrs': {'latex': latex}}]
         if latex:
             return [{'type': 'paragraph', 'content': [{'type': 'text', 'text': latex}]}]
@@ -1032,12 +1032,12 @@ def _sanitize_suspicious_math_node(node: dict[str, Any]) -> tuple[dict[str, Any]
     node_type = node.get('type')
     if node_type == 'inlineMath':
         latex = str(node.get('attrs', {}).get('latex') or '').strip()
-        if latex and (not _is_likely_delimited_math(latex)):
+        if latex and (not _is_likely_delimited_math(latex, explicit=True)):
             return ({'type': 'text', 'text': latex}, True)
         return (dict(node), False)
     if node_type == 'blockMath':
         latex = str(node.get('attrs', {}).get('latex') or '').strip()
-        if latex and (not _is_likely_delimited_math(latex)):
+        if latex and (not _is_likely_delimited_math(latex, explicit=True)):
             return ({'type': 'paragraph', 'content': [{'type': 'text', 'text': latex}]}, True)
         return (dict(node), False)
     sanitized = dict(node)
@@ -1127,7 +1127,7 @@ def _repair_suspicious_math_html(content_html: str) -> str:
         raw = match.group(0)
         latex = _html_attr(raw, 'data-latex').strip()
         node_type = _html_attr(raw, 'data-type').strip()
-        if node_type == 'inline-math' and latex and (not _is_likely_delimited_math(latex)):
+        if node_type == 'inline-math' and latex and (not _is_likely_delimited_math(latex, explicit=True)):
             return html.escape(latex)
         return raw
 
@@ -1135,7 +1135,7 @@ def _repair_suspicious_math_html(content_html: str) -> str:
         raw = match.group(0)
         latex = _html_attr(raw, 'data-latex').strip()
         node_type = _html_attr(raw, 'data-type').strip()
-        if node_type == 'block-math' and latex and (not _is_likely_delimited_math(latex)):
+        if node_type == 'block-math' and latex and (not _is_likely_delimited_math(latex, explicit=True)):
             return f'<p>{html.escape(latex)}</p>'
         return raw
     repaired = re.sub('<span\\b(?=[^>]*data-type=[\'\\"]inline-math[\'\\"])[^>]*>[\\s\\S]*?</span>', inline_replacement, content_html, flags=re.IGNORECASE)
@@ -1618,7 +1618,7 @@ def _latin_words_are_formula_like(value: str) -> bool:
             return False
     return True
 
-def _is_likely_delimited_math(value: str) -> bool:
+def _is_likely_delimited_math(value: str, *, explicit: bool = False) -> bool:
     compact = _TRAILING_SENTENCE_MARKS_RE.sub('', _LEADING_SENTENCE_MARKS_RE.sub('', value.strip()))
     validation_text = _latex_validation_text(compact)
     if not _FORMULA_CHARS_RE.fullmatch(validation_text):
@@ -1626,7 +1626,7 @@ def _is_likely_delimited_math(value: str) -> bool:
     unstyled_text = re.sub(r"\\[A-Za-z]+", "", _LATEX_CHEM_ARGUMENT_RE.sub("", without_latex_roman_arguments(validation_text)))
     if _NON_FORMULA_LETTER_RE.search(unstyled_text) or not _latin_words_are_formula_like(unstyled_text):
         return False
-    return _has_math_signal(compact) or bool(re.fullmatch('[A-Za-zα-ωΑ-Ω]', validation_text)) or bool(re.fullmatch('[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)', validation_text)) or bool(_SYMBOL_LIST_RE.fullmatch(validation_text))
+    return (explicit and bool(re.fullmatch(r"\d+(?:\.\d+)?(?:\s*:\s*\d+(?:\.\d+)?)+", validation_text))) or _has_math_signal(compact) or bool(re.fullmatch('[A-Za-zα-ωΑ-Ω]', validation_text)) or bool(re.fullmatch('[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)', validation_text)) or bool(_SYMBOL_LIST_RE.fullmatch(validation_text))
 
 def _normalize_limit_subscript(value: str) -> str:
     return value.replace('→', '\\to ').replace('∞', '\\infty').replace('+\\infty', '+\\infty').replace('-\\infty', '-\\infty').strip()
@@ -1831,11 +1831,11 @@ def _formula_only_latex(text: str) -> str | None:
     delimited = re.match('^\\\\\\[(.+?)\\\\\\]$', compact) or re.match('^\\\\\\((.+?)\\\\\\)$', compact)
     if delimited:
         latex = delimited.group(1)
-        return _normalize_latex(latex) if _is_likely_delimited_math(latex) else None
+        return _normalize_latex(latex) if _is_likely_delimited_math(latex, explicit=True) else None
     dollar_delimited = re.match('^\\$\\$?(.+?)\\$\\$?$', compact)
     if dollar_delimited:
         latex = dollar_delimited.group(1)
-        return _normalize_latex(latex) if _is_likely_delimited_math(latex) else None
+        return _normalize_latex(latex) if _is_likely_delimited_math(latex, explicit=True) else None
     if not compact or _CJK_RE.search(compact) or (not _has_math_signal(compact)):
         return None
     return _normalize_latex(compact)
@@ -1844,7 +1844,7 @@ def _math_segments(text: str) -> list[tuple[int, int, str]]:
     segments: list[tuple[int, int, str]] = []
     for match in _DELIMITED_MATH_RE.finditer(text):
         latex = match.group(1) or match.group(2) or match.group(3) or match.group(4) or ''
-        if latex.strip() and _is_likely_delimited_math(latex):
+        if latex.strip() and _is_likely_delimited_math(latex, explicit=True):
             segments.append((match.start(), match.end(), _normalize_latex(latex)))
     return sorted(segments, key=lambda segment: segment[0])
 

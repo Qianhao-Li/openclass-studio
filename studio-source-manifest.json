@@ -1401,7 +1401,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/rich_document/core.py",
-      "sha256": "d831b129b1a2f6cf270d4796355a4add917583b68020e63c3fb0db368fa9416a",
+      "sha256": "46dcb88919ff6fb3008ed93a52d517a84f80b89fae45fb34eb5500dbd99088a8",
       "source": "apps/api/app/services/rich_document/core.py",
       "facade": true
     },
