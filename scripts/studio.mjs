@@ -26,6 +26,7 @@ export function studioEnvironment(input, root, launchToken, webPort, apiPort) {
     PATH: `${path.join(projectRoot, "node_modules/.bin")}${path.delimiter}${input.PATH || ""}`,
   });
   if (input.OPENCLASS_STUDIO_POPPLER_ROOT) output.OPENCLASS_POPPLER_ROOT = input.OPENCLASS_STUDIO_POPPLER_ROOT;
+  if (input.OPENCLASS_STUDIO_LEARNER_EMBEDDING_DIR) output.OPENCLASS_LEARNER_EMBEDDING_DIR = input.OPENCLASS_STUDIO_LEARNER_EMBEDDING_DIR;
   for (const key of ["OPENCLASS_STUDIO_SOURCE_PROCESSOR", "OPENCLASS_STUDIO_SOURCE_SERVER_PORT", "OPENCLASS_STUDIO_SOURCE_COLLECTOR_PORT", "OPENCLASS_STUDIO_PLATFORM_ORIGIN", "OPENCLASS_STUDIO_ALLOW_TEST_PLATFORM"]) {
     if (input[key]) output[key] = input[key];
   }

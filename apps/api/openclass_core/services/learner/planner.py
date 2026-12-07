@@ -1,0 +1,116 @@
+"""Translate an explicitly requested review into filters; only stored evidence selects goals."""
+
+import json
+from datetime import date, datetime, timezone
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from pydantic import Field, model_validator
+
+from openclass_core.models import AIModelSelection
+
+from .assessment import role, selected_model
+from .models import Input
+from .records import overview
+from .search import rank_candidates
+from .store import connection
+
+
+class ReviewRequest(Input):
+    request: str = Field(min_length=1, max_length=1000)
+    language: str = Field(default="en", max_length=64)
+    text_model: AIModelSelection | None = None
+
+
+class ReviewFilters(Input):
+    topic: str = Field(default="", max_length=300)
+    since: date | None = None
+    until: date | None = None
+    status: Literal["any", "needs_practice", "due"] = "any"
+
+    @model_validator(mode="after")
+    def valid_dates(self):
+        if self.since and self.until and self.since > self.until:
+            raise ValueError("Review dates must be ordered.")
+        return self
+
+
+def suggest(owner, req):
+    current = overview(owner)
+    zone = ZoneInfo(current["preferences"]["timezone"])
+    if not current["goals"]:
+        return {"goals": [], "filters": None}
+    selection = selected_model(owner, req.text_model)
+    filters = role(
+        owner,
+        selection,
+        ReviewFilters,
+        """
+Parse a learner's explicit request for a personal review into optional filters. Only a named
+subject, concept or skill belongs in topic. Generic references to earlier material or performance
+leave topic empty. Use inclusive calendar dates in the supplied timezone for when an attempt
+happened. 'Last month' is the previous calendar month. 'Due today' uses status due with no
+attempt-date filter. Ask for weaknesses only when requested. Never invent goals, dates or answers.""",
+        {
+            "request": req.request,
+            "today": datetime.now(timezone.utc).astimezone(zone).date().isoformat(),
+            "timezone": zone.key,
+        },
+    )
+    return {
+        "goals": match_goals(owner, current, filters, zone),
+        "filters": filters.model_dump(mode="json"),
+    }
+
+
+def match_goals(owner, current, filters, zone):
+    from .store import visible
+
+    clause, args = visible(owner)
+    with connection() as conn:
+        rows = conn.execute(
+            f"""SELECT c.goal_id,c.content_json,c.feedback,c.answered_at FROM learner_checks c
+             JOIN learner_goals g ON c.goal_id=g.id WHERE g.owner_user_id=? AND {clause}
+             AND c.answered_at IS NOT NULL AND c.result NOT IN ('pending','void') ORDER BY c.answered_at DESC,c.id""",
+            (owner, *args),
+        ).fetchall()
+    recent = {}
+    for row in rows:
+        day = datetime.fromisoformat(row["answered_at"]).astimezone(zone).date()
+        if filters.since and day < filters.since or filters.until and day > filters.until:
+            continue
+        recent.setdefault(row["goal_id"], row)
+    items = []
+    for goal in current["goals"]:
+        evidence = recent.get(goal["id"])
+        if (
+            filters.status == "due"
+            and not goal["due"]
+            or filters.status == "needs_practice"
+            and goal["state"] not in {"checking", "practice"}
+        ):
+            continue
+        if (filters.since or filters.until or filters.status == "needs_practice") and not evidence:
+            continue
+        text = goal["title"]
+        if evidence:
+            text += (
+                "\n" + json.loads(evidence["content_json"])["question"] + "\n" + evidence["feedback"]
+            )
+        items.append(
+            {
+                "id": goal["id"],
+                "text": text,
+                "evidence_date": evidence["answered_at"] if evidence else None,
+                "state": goal["state"],
+                "due": goal["due"],
+                "title": goal["title"],
+            }
+        )
+    items.sort(
+        key=lambda i: (i["state"] == "practice", i["due"], i["evidence_date"] or ""), reverse=True
+    )
+    if filters.topic:
+        rank, _, _ = rank_candidates(owner, filters.topic, items, True)
+        items = [items[index] for index, _ in rank.most_common(20)]
+    return [{k: v for k, v in item.items() if k != "text"} for item in items[:20]]

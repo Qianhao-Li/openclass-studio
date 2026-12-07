@@ -8,6 +8,7 @@ import { HistoryStudioLeaveDialog } from "./course-studio/history-studio-leave-d
 import { BoardEditorPanel } from "./course-studio/board-editor-panel";
 import { CourseStudioChatSidebar } from "./course-studio/chat-sidebar";
 import { CourseStudioPageShell } from "./course-studio/course-studio-page-shell";
+import { LearningEntry } from "./learner/launch";
 import { StudioWorkspaceEntry } from "./course-studio/studio-workspace-entry";
 import { HistoryNodeDeletionDialog } from "./course-studio/history-node-deletion-dialog";
 import type { FormulaInkEditorSubmitPayload } from "./course-studio/word-board-editor";
@@ -581,9 +582,9 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           : appendComposerSelection(current.composerSelections ?? [], normalizedSelection),
     }));
     setSelectionPopover(null);
-    window.requestAnimationFrame(() => {
-      chatInputRef.current?.focus();
-    });
+    // Focus the mounted composer while handling the reference. A later animation
+    // frame can otherwise take focus back from the learner's next toolbar action.
+    chatInputRef.current?.focus();
   }
 
   async function openGeometryWithSelection(explicitSelection?: SelectionRef) {
@@ -759,6 +760,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
       rightSidebarOpen={rightSidebarOpen}
       error={error}
       tabs={lessonTabs}
+      learningAction={activeLesson && studioContext.kind === "workspace" && !readOnly && <LearningEntry key={activeLesson.id} lesson={activeLesson.id} model={textModelReady ? selectedTextModel : null} />}
       accountMenu={host.renderAccountMenu?.(navigation) ?? host.accountMenu}
       selectionPopover={selectionPopoverNode}
       onReturnHome={() => void navigation.returnHome()}
