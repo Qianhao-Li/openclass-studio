@@ -9,6 +9,10 @@ Studio reads RIDOC 3.8 courses with independent History changes, named chart ser
 
 ## Run locally
 
+Open **Learning & review** in a course to practise from saved passages, assess an answer, search earlier learning or open a new review course for the same goals. Practice is private to this local profile. Saved-passage recall works offline; new AI questions use the selected model connection.
+
+For local semantic history search, install `npm ci --prefix integrations/anythingllm` and set `OPENCLASS_STUDIO_LEARNER_EMBEDDING_DIR` to an absolute directory containing the tokenizer and quantized ONNX weights from [multilingual E5 small](https://huggingface.co/MintplexLabs/multilingual-e5-small/tree/4fd851a90ba06323d9428739c08ff91b09a1bfbe). The local search worker makes no network inference calls.
+
 Install Node.js 22.19+ and Python 3.13+. On Windows, run the backend in WSL2 and
 open the local Studio URL in your Windows browser.
 

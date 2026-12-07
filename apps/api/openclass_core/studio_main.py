@@ -65,6 +65,8 @@ def create_app(config=None):
     def health():
         return {'status': 'ok', 'mode': 'local', 'protocol_version': '1'}
     app.include_router(studio_bootstrap.router)
+    from openclass_core.routers import learner
+    app.include_router(learner.router)
     app.include_router(studio_models.router)
     app.include_router(studio_model_accounts.router)
     app.include_router(studio_source_preferences.router)

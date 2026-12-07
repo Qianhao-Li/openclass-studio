@@ -551,3 +551,31 @@ test("local Studio recalculates cross-table data and confirms individual reviews
   expect((await savedNote).ok()).toBeTruthy();
   await expect(panels).toHaveCount(0);
 });
+
+test("local learning record continues in a new review course offline", async ({page,context})=>{
+  await context.route(/^https?:\/\//,route=>["localhost","127.0.0.1"].includes(new URL(route.request().url()).hostname)?route.continue():route.abort());
+  const root=path.resolve(__dirname,"../../..");
+  const fixture=path.join(root,"apps/api/tests/fixtures/bound-measurements.ridoc");
+  const lessonId=execFileSync(path.join(root,".venv/bin/python"),["-c","import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read('package.json'))['lesson_order'][0])",fixture],{encoding:"utf8"}).trim();
+  await page.goto("/studio");
+  await importTestLesson(page,fixture,lessonId);
+  await page.getByRole("button",{name:"Learning & review",exact:true}).click();
+  const panel=page.getByRole("dialog",{name:"Learning & review"});
+  const source=panel.getByLabel("Course passage or question");
+  await expect.poll(()=>source.locator("option").count()).toBeGreaterThan(1);
+  await source.selectOption({index:1});
+  await panel.getByLabel("What do you want to be able to do?").fill("Interpret measurements independently");
+  await panel.getByRole("button",{name:"Save goal",exact:true}).click();
+  await panel.getByRole("button",{name:"Recall this passage"}).click();
+  await panel.getByLabel("Your answer").fill("A new response from this local profile.");
+  await panel.getByRole("button",{name:"Submit my answer"}).click();
+  await panel.getByLabel("Your assessment").selectOption("partial");
+  await panel.getByLabel("Reason",{exact:true}).fill("Missed a unit conversion.");
+  await panel.getByRole("button",{name:"Save assessment"}).click();
+  await expect(panel.getByText(/Needs practice · Assessed attempts 1/)).toBeVisible();
+  await panel.getByRole("button",{name:"Review",exact:true}).click();
+  await panel.getByRole("checkbox",{name:"Interpret measurements independently"}).check();
+  await panel.getByRole("button",{name:"Create review course",exact:true}).click();
+  const [next]=await Promise.all([context.waitForEvent("page"),panel.getByRole("link",{name:/Open the review course/}).click()]);
+  await expect(next.getByRole("dialog",{name:"Learning & review"}).getByText(/Needs practice · Assessed attempts 1/)).toBeVisible();
+});

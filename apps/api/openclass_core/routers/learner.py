@@ -1,0 +1,94 @@
+"""Account-owned practice and review. The authenticated principal supplies the owner."""
+
+from fastapi import APIRouter, Depends, Response
+
+from openclass_core.services.learner import assessment, materials, records, review
+from openclass_core.services.learner.models import (
+    AnswerInput,
+    CheckInput,
+    Correction,
+    GoalInput,
+    PlanInput,
+    Preferences,
+    Search,
+)
+from openclass_core.services.learner.planner import ReviewRequest, suggest
+from openclass_core.services.learner.search import search
+from openclass_core.studio_dependencies import current_user
+
+
+def private(response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+
+
+router = APIRouter(prefix="/api/learner", dependencies=[Depends(private)])
+
+
+@router.get("/overview")
+def overview(lesson_id: str | None = None, user=Depends(current_user)):
+    return records.overview(user.id, lesson_id)
+
+
+@router.get("/lessons/{lesson_id}/materials")
+def lesson_materials(lesson_id: str, user=Depends(current_user)):
+    return [item.summary() for item in materials.materials(user.id, lesson_id)]
+
+
+@router.post("/goals")
+def create_goal(request: GoalInput, timezone: str | None = None, user=Depends(current_user)):
+    return records.add_goal(user.id, request, timezone)
+
+
+@router.get("/goals/{goal_id}")
+def goal_detail(goal_id: str, user=Depends(current_user)):
+    return records.detail(user.id, goal_id)
+
+
+@router.delete("/goals/{goal_id}")
+def forget_goal(goal_id: str, user=Depends(current_user)):
+    return records.forget(user.id, goal_id)
+
+
+@router.post("/checks")
+def create_check(request: CheckInput, user=Depends(current_user)):
+    return assessment.generate(user.id, request)
+
+
+@router.post("/checks/{check_id}/hint")
+def show_hint(check_id: str, user=Depends(current_user)):
+    return assessment.hint(user.id, check_id)
+
+
+@router.delete("/checks/{check_id}")
+def forget_check(check_id: str, user=Depends(current_user)):
+    return records.forget_check(user.id, check_id)
+
+
+@router.post("/checks/{check_id}/answers")
+def submit_answer(check_id: str, request: AnswerInput, user=Depends(current_user)):
+    return assessment.submit(user.id, check_id, request.answer)
+
+
+@router.put("/checks/{check_id}/assessment")
+def correct_answer(check_id: str, request: Correction, user=Depends(current_user)):
+    return assessment.correct(user.id, check_id, request)
+
+
+@router.post("/search")
+def search_history(request: Search, user=Depends(current_user)):
+    return search(user.id, request)
+
+
+@router.post("/review-courses")
+def create_review_course(request: PlanInput, user=Depends(current_user)):
+    return review.start(user.id, request)
+
+
+@router.post("/review-suggestions")
+def suggest_review_goals(request: ReviewRequest, user=Depends(current_user)):
+    return suggest(user.id, request)
+
+
+@router.put("/preferences")
+def save_preferences(request: Preferences, user=Depends(current_user)):
+    return records.set_preferences(user.id, request)
