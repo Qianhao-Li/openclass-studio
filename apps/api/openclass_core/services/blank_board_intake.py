@@ -29,6 +29,10 @@ class BlankBoardAuxiliaryFactor(BaseModel):
     evidence: str = ''
 
 class BlankBoardTurnDecision(BaseModel):
+    single_sentence: bool = Field(default=False, description=(
+        "Request to express the entire answer in one sentence. Exclude quoted instructions, "
+        "length limits on one subsection, and plain-text requests with no length limit."
+    ))
     intent: BlankBoardIntent
     requested_action: BlankBoardRequestedAction = 'none'
     teaching_type: LearningTeachingType | None = None
@@ -327,6 +331,8 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
                 visual_insertion_notice = ' '.join((item for item in (visual_insertion_notice, appendix_notice) if item))
         else:
             visual_insertion_metadata.update({'board_visual_registered': getattr(generation_result, 'registered_visuals', []), 'board_visual_excluded': getattr(generation_result, 'excluded_visuals', []), 'board_visual_warnings': getattr(generation_result, 'visual_warnings', [])})
+        from openclass_core.services.compact_board_reading import prepare_compact_answer
+        next_document, compact_goal = prepare_compact_answer(next_document, outcome.requirement)
         from openclass_core.services.interactive_visuals.local_concept_authoring import add_frozen_illustration
         next_document = add_frozen_illustration(next_document, outcome.requirement, request, owner=user_id,
             lesson_id=lesson.id, adapter=adapter, on_activity=record_activity, is_cancelled=is_cancelled)
@@ -357,7 +363,7 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
             exc.add_note(f'Learning-requirement failure audit could not be saved: {failure_record_error}')
         raise
     if request.post_generation_action == 'auto_explain':
-        teaching_result = _start_auto_board_teaching(owner_user_id=user_id, lesson_id=lesson.id, model=model, adapter=adapter, on_delta=on_delta, on_activity=record_activity, is_cancelled=is_cancelled)
+        teaching_result = _start_auto_board_teaching(**({"compact_goal": compact_goal} if compact_goal else {}), owner_user_id=user_id, lesson_id=lesson.id, model=model, adapter=adapter, on_delta=on_delta, on_activity=record_activity, is_cancelled=is_cancelled)
         merge_unreported_activity(teaching_result.activity)
         if teaching_result.status == 'succeeded' and teaching_result.chatbot_message.strip():
             final_chatbot_message = teaching_result.chatbot_message.strip()
@@ -509,7 +515,7 @@ def _requirement_from_decision(decision: BlankBoardTurnDecision, *, previous_req
     target_scenario = _resolved_target_scenario(decision, current_level=current_level)
     auxiliary_factors = [LearningRequirementAuxiliaryFactor(label=factor.label.strip(), value=factor.value.strip(), evidence=factor.evidence.strip()) for factor in decision.auxiliary_factors if factor.label.strip() and factor.value.strip()]
     is_knowledge = teaching_type == 'knowledge_point'
-    requirement = LearningRequirementSheet(teaching_type=teaching_type, learning_content=learning_content, current_level=current_level, target_scenario=target_scenario, auxiliary_factors=auxiliary_factors, theme=learning_content, learning_goal=learning_content, level=current_level, known_background=current_level, current_questions=[], learning_need_checklist=[], target_depth='', output_preference='', boundary='', board_scope=[], success_criteria='', board_workflow='generate_from_scratch', work_mode='knowledge_board' if is_knowledge else 'practice_artifact', granularity='single_knowledge_point' if is_knowledge and decision.content_is_specific else 'broad_topic' if is_knowledge else 'practice_artifact')
+    requirement = LearningRequirementSheet(teaching_type=teaching_type, learning_content=learning_content, current_level=current_level, target_scenario=target_scenario, auxiliary_factors=auxiliary_factors, theme=learning_content, learning_goal=learning_content, level=current_level, known_background=current_level, current_questions=[], learning_need_checklist=[], target_depth='', output_preference='single_sentence' if decision.single_sentence else '', boundary='', board_scope=[], success_criteria='', board_workflow='generate_from_scratch', work_mode='knowledge_board' if is_knowledge else 'practice_artifact', granularity='single_knowledge_point' if is_knowledge and decision.content_is_specific else 'broad_topic' if is_knowledge else 'practice_artifact')
     return _preserve_confirmed_source_context(requirement, previous_requirement=previous_requirement)
 
 def _preserve_confirmed_source_context(requirement: LearningRequirementSheet, *, previous_requirement: LearningRequirementSheet | None) -> LearningRequirementSheet:
@@ -522,7 +528,7 @@ def _preserve_confirmed_source_context(requirement: LearningRequirementSheet, *,
         if key not in seen_factors:
             merged_factors.append(factor.model_copy(deep=True))
             seen_factors.add(key)
-    return requirement.model_copy(deep=True, update={'auxiliary_factors': merged_factors, 'source_grounding': previous_requirement.source_grounding.model_copy(deep=True), 'boundary': previous_requirement.boundary, 'board_scope': list(previous_requirement.board_scope), 'learning_need_checklist': list(previous_requirement.learning_need_checklist), 'target_depth': previous_requirement.target_depth, 'output_preference': previous_requirement.output_preference, 'success_criteria': previous_requirement.success_criteria, 'work_mode': previous_requirement.work_mode, 'granularity': previous_requirement.granularity})
+    return requirement.model_copy(deep=True, update={'auxiliary_factors': merged_factors, 'source_grounding': previous_requirement.source_grounding.model_copy(deep=True), 'boundary': previous_requirement.boundary, 'board_scope': list(previous_requirement.board_scope), 'learning_need_checklist': list(previous_requirement.learning_need_checklist), 'target_depth': previous_requirement.target_depth, 'output_preference': requirement.output_preference or previous_requirement.output_preference, 'success_criteria': previous_requirement.success_criteria, 'work_mode': previous_requirement.work_mode, 'granularity': previous_requirement.granularity})
 
 def _unknown_requirement_from_decision(decision: BlankBoardTurnDecision, *, previous_requirement: LearningRequirementSheet | None) -> LearningRequirementSheet | None:
     learning_content = decision.learning_content.strip()
