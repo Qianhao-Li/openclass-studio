@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 import hashlib
 from itertools import chain
 import json
+from openclass_core.services.source_figure_redraw import PLACEMENT_INSTRUCTIONS
 from openclass_core.models import new_id
 from openclass_core.services.ai_execution_adapter import BoardGenerationExecutionRequest, StructuredBoardGenerationResult
 from openclass_core.services.codex_app_server import CodexTurnCancelledError
@@ -68,7 +69,7 @@ def _request_for_batch(*, requirement, teaching_plan, content_extent, batch, par
             placement = planned.get(visual.visual_id)
             if placement is None:
                 raise ValueError('A prepared original visual has no frozen insertion identity')
-            manifest.append({'visual_id': visual.visual_id, 'marker': placement.marker, 'kind': visual.kind, 'source_unit_id': visual.metadata.get('source_unit_id'), 'content_hash': visual.content_hash, 'image_index': positions[visual.content_hash], 'source_range': visual.metadata.get('source_range'), 'crop_pixel_bbox': visual.metadata.get('crop_pixel_bbox'), 'visual_group_id': visual.metadata.get('visual_group_id'), 'dependency_unit_ids': visual.metadata.get('dependency_unit_ids', []), 'representation': 'verified_original_visual', 'required': True})
+            manifest.append({'visual_id': visual.visual_id, 'marker': placement.marker, 'kind': visual.kind, 'source_unit_id': visual.metadata.get('source_unit_id'), 'content_hash': visual.content_hash, 'image_index': positions[visual.content_hash], 'source_range': visual.metadata.get('source_range'), 'crop_pixel_bbox': visual.metadata.get('crop_pixel_bbox'), 'visual_group_id': visual.metadata.get('visual_group_id'), 'dependency_unit_ids': visual.metadata.get('dependency_unit_ids', []), 'representation': 'verified_original_visual', 'required': True, 'board_presentation': placement.reviewed_redraw.form if placement.reviewed_redraw else 'original'})
     else:
         model_images = list(getattr(batch, 'model_image_inputs', batch.image_inputs))
     input_manifest = {'representation': 'original_source_input', 'primary_unit_ids': part.unit_ids, 'context_unit_ids': part.context_ids, 'original_heading': part.heading, 'source_units': [{'id': item.id, 'source_id': item.source_ingestion_id, 'source_content_hash': item.metadata.get('source_content_hash'), 'source_version': item.metadata.get('source_version'), 'catalog_version': item.metadata.get('catalog_version'), 'source_range': item.metadata.get('source_range'), 'content_unit_sha256': item.metadata.get('content_unit_sha256') or item.metadata.get('page_image_sha256')} for item in batch.evidence_items], 'image_sha256': [_image_digest(image) for image in model_images], 'image_manifest': batch.image_manifest}
@@ -102,7 +103,7 @@ def generate_original_board(*, adapter, delivery, requirement, teaching_plan, co
             except BoardVisualInsertionError as error:
                 if attempt == 2:
                     raise
-                request = replace(request, teaching_plan=teaching_plan + '\nThe previous output did not satisfy the original-image placement contract. Generate this final fragment again directly from the attached originals. Place every required visual_manifest marker exactly once as its own paragraph immediately after the relevant explanation. Do not add unknown markers, redraws or an image appendix. Placement validation: ' + str(error))
+                request = replace(request, teaching_plan=teaching_plan + '\nThe previous output did not satisfy the original-image placement contract. Generate this final fragment again directly from the attached originals. ' + PLACEMENT_INSTRUCTIONS + ' Placement validation: ' + str(error))
             else:
                 break
         _cancelled(is_cancelled)

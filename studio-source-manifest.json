@@ -165,7 +165,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/ai_execution_adapter.py",
-      "sha256": "b7e423893802e8667993400864af55798b63c1ee570f95d051f16c7a57e4e567",
+      "sha256": "ff9efe6cb6417bddfec8111d5a35182873f623ca40da36ec39f1a386753c0cc5",
       "source": "apps/api/app/services/ai_execution_adapter.py",
       "facade": true
     },
@@ -297,7 +297,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/board_visual_insertion.py",
-      "sha256": "1d5abb6aeb9ecfe9197f18088a4175729dddc3c943402583ce6b7b1ab32a7962",
+      "sha256": "8635ba4a8a946f57c165e1598aa00cfb6f760689534ae28bd6afcb0e85547f9c",
       "source": "apps/api/app/services/board_visual_insertion.py",
       "facade": true
     },
@@ -321,7 +321,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/chat/prompts/blank_board.py",
-      "sha256": "6380cbcecffc89d8b868056e054155b169767441c70b2aa67aea9f860164ea4a",
+      "sha256": "2de19f57eea7e02b0f9f9fa87f98f485e3f636c62d039861b292d210ae93ba6c",
       "source": "apps/api/app/services/chat/prompts/blank_board.py",
       "facade": true
     },
@@ -333,7 +333,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/chat/prompts/existing_board.py",
-      "sha256": "f11d88b8a6a9fa972492f7d6dff602ace9cfb905ac0483ef7a3a7a8aabc2389f",
+      "sha256": "9410123fa10b0694bf072e8636eb05d0c1c0ff9ffac8480bdbbf7aa7d7499311",
       "source": "apps/api/app/services/chat/prompts/existing_board.py",
       "facade": true
     },
@@ -405,7 +405,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/codex_chat.py",
-      "sha256": "332b348b167b7fa509a7eb911da5f04ad854530b9ba38f3f3169ba12f9182dcf",
+      "sha256": "c69bc0b7e735a5bc77debe3167411279db23219693cf15062556a4f22714cc19",
       "source": "apps/api/app/services/codex_chat.py",
       "facade": true
     },
@@ -561,13 +561,13 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/mutation_planner.py",
-      "sha256": "4362defa112de078ce7c433b959221b6e9a8d8582270367f920260c7086a5dd7",
+      "sha256": "5ebffcd6283ae4e9cf18ad8807d2bd08d803e0227daa90fa4c434b772b6c1a64",
       "source": "apps/api/app/services/existing_board/mutation_planner.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/original_task_generation.py",
-      "sha256": "86de2e0eb38426804223c11dfb6d3b5c4cd5e18169cb7df0998c4f5ff038727a",
+      "sha256": "d4c9f9cf7dd94f07ace41bee66700ce1af787105ce73d6cc9a3bfd75321f8938",
       "source": "apps/api/app/services/existing_board/original_task_generation.py",
       "facade": true
     },
@@ -1083,7 +1083,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/long_source_generation.py",
-      "sha256": "066e597cee342579fd037177187e4b30ec8f639a40871015a70d536e8c7f38a2",
+      "sha256": "e0922faa78bb34d2cc8e17391393b8fd84ec88ee198663561af0fa32890286da",
       "source": "apps/api/app/services/long_source_generation.py",
       "facade": true
     },
@@ -1203,13 +1203,13 @@
     },
     {
       "path": "apps/api/openclass_core/services/original_visual_groups.py",
-      "sha256": "41f175a95e25a23a49f0685f48f69a7ea07764b5b6ec12c67bf9c7abb9aab560",
+      "sha256": "cf24cdcfc72fd7906c6b37dbbd163c9398f9403d893bb13e976b881e835ab8f6",
       "source": "apps/api/app/services/original_visual_groups.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/original_visual_preparation.py",
-      "sha256": "9b8bb5b62cd76b4085703dbac9332858b335f3c1b5bbbfa76529d384cc39d1fa",
+      "sha256": "e12bad38e4941845b2463b7852d2003aaced7d3d4dae9770097434ae214d2bed",
       "source": "apps/api/app/services/original_visual_preparation.py",
       "facade": true
     },
@@ -1287,7 +1287,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/pi_agent_runtime.py",
-      "sha256": "0d7bfee801603cee837de0b3c451c41bb37b8b515dc00c1b56b329fc576270be",
+      "sha256": "893c9994688cf7951ded7b558ee047a8b6940b44562437054cf21f0d5d19c7c5",
       "source": "apps/api/app/services/pi_agent_runtime.py",
       "facade": true
     },
@@ -1401,7 +1401,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/rich_document/core.py",
-      "sha256": "d831b129b1a2f6cf270d4796355a4add917583b68020e63c3fb0db368fa9416a",
+      "sha256": "46dcb88919ff6fb3008ed93a52d517a84f80b89fae45fb34eb5500dbd99088a8",
       "source": "apps/api/app/services/rich_document/core.py",
       "facade": true
     },
@@ -2102,6 +2102,24 @@
       "facade": true
     },
     {
+      "path": "apps/api/openclass_core/services/source_figure_presentation.py",
+      "sha256": "ab00caab733fc0bab40a662f7227c2c8b8006d8e7b47acc06b8eb536a0b0fd46",
+      "source": "apps/api/app/services/source_figure_presentation.py",
+      "facade": true
+    },
+    {
+      "path": "apps/api/openclass_core/services/source_figure_redraw.py",
+      "sha256": "e1c0aafbe0cb5dfcc5f1c7ac9128cceeed20d54b76a4cb14841433cff22a17a3",
+      "source": "apps/api/app/services/source_figure_redraw.py",
+      "facade": false
+    },
+    {
+      "path": "apps/api/openclass_core/services/source_figure_schematic.py",
+      "sha256": "3a60a4416efbd7c31774b0d5c93ed2c335945e6146bf5ceb69b4c2c09e07cf8f",
+      "source": "apps/api/app/services/source_figure_schematic.py",
+      "facade": false
+    },
+    {
       "path": "apps/api/openclass_core/services/source_grounded_board.py",
       "sha256": "00af94dd543991e41fd5833e5d3ac03f226dd83c6a223a28262ea747d30accd4",
       "source": "apps/api/app/services/source_grounded_board.py",
@@ -2343,7 +2361,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/staged_board_assets.py",
-      "sha256": "735a2214383b13059a2d6a51e025304a1920631013d1210b17b70cfb489fd04c",
+      "sha256": "c6653064c3a7dc80b1ca04ce12646fedaa912b8f59b59084cf0c572f59ca88cd",
       "source": "apps/api/app/services/staged_board_assets.py",
       "facade": true
     },
@@ -2658,6 +2676,30 @@
       "sha256": "240cb85cb26f20bb08ddfea52deb6ab724aa9bb095ff32e9bff1fe9633563aa3",
       "source": "apps/web/src/app/theme-utilities.css",
       "facade": true
+    },
+    {
+      "path": "packages/studio-ui/src/components/board-visuals/chart-reading.ts",
+      "sha256": "57d4dfb97e8f6ba69dbf886fcd68abeadcca667e54ce0e7f1a42d8a476b6d158",
+      "source": "apps/web/src/components/board-visuals/chart-reading.ts",
+      "facade": false
+    },
+    {
+      "path": "packages/studio-ui/src/components/board-visuals/echarts.tsx",
+      "sha256": "9875c94089e71cb4551d8ec143649072cc8f5069490b80a03ec592a483909614",
+      "source": "apps/web/src/components/board-visuals/echarts.tsx",
+      "facade": false
+    },
+    {
+      "path": "packages/studio-ui/src/components/board-visuals/markmap.tsx",
+      "sha256": "c2b10b1325aacf09c3af02b9752afea3038be20e6e8f690688c18ee13479e6e1",
+      "source": "apps/web/src/components/board-visuals/markmap.tsx",
+      "facade": false
+    },
+    {
+      "path": "packages/studio-ui/src/components/board-visuals/mermaid.tsx",
+      "sha256": "4e8c9902cdafb51b06bb269619e710ad5fda35b92465f43b3b07de794b2bf80a",
+      "source": "apps/web/src/components/board-visuals/mermaid.tsx",
+      "facade": false
     },
     {
       "path": "packages/studio-ui/src/components/chatbot.tsx",

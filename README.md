@@ -39,6 +39,11 @@ export a self-contained HTML view. Select an equation and choose **Plot formula*
 in the Board toolbar. See the
 [public course specification](https://github.com/Qianhao-Li/agent-package-spec/blob/main/profiles/openclass.lesson/ridoc-v3-mapping.md).
 
+When creating a Board from reference pages, Studio can reproduce a verified figure as a flowchart,
+mind map, spatial diagram, data chart or editable table. The selected model checks the proposed
+labels, values and relationships against the original pixels. Pictures that require the original
+appearance remain as verified crops. Both representations travel with the local course.
+
 To use your OpenClass account credits, open the avatar menu and choose **Sign in
 to OpenClass**. The official site opens in another tab. Sign in with a login method
 already linked to your account, compare the device code, and approve the connection.

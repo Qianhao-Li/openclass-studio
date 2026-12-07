@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pydantic import BaseModel, ConfigDict, Field
+from openclass_core.services.source_figure_redraw import PLACEMENT_INSTRUCTIONS
 from openclass_core.models import LearningSourceGrounding
 from openclass_core.services.board_visual_insertion import apply_board_insertion_plan, build_board_insertion_plan, derive_board_visual_placements
 from openclass_core.services.original_delivery_group import OriginalDeliveryGroup
@@ -56,7 +57,7 @@ def prepare_task_originals(*, source_context, safe_task, adapter, on_activity=No
     delivery = OriginalDeliveryGroup([original])
     requirement = OriginalBoardTaskInput(board_task=safe_task, learning_content=str(safe_task['question_or_topic']), learning_goal=str(safe_task['question_or_topic']), output_preference=str(safe_task.get('special_interaction_requirements') or 'none'), content_extent=str(safe_task['content_extent']), source_grounding=LearningSourceGrounding(frozen_evidence=delivery.evidence_items))
     visuals = prepare_original_visuals(delivery, frozen_requirement=requirement, adapter=adapter, owner_user_id=delivery.owner_user_id, package_id=delivery.package_id, on_activity=on_activity, is_cancelled=is_cancelled)
-    insertion = build_board_insertion_plan(visuals.evidence, allow_editable_recreation=False, source_titles={item.source_ingestion_id: item.source_title for item in delivery.evidence_items})
+    insertion = build_board_insertion_plan(visuals.evidence, allow_editable_recreation=False, reviewed_redraws=visuals.reviewed_redraws, source_titles={item.source_ingestion_id: item.source_title for item in delivery.evidence_items})
     register_teaching_original_sources(delivery)
     register_teaching_original_dependencies(delivery, visual_evidence=visuals.evidence)
     return OriginalTaskPreparation(delivery, requirement, visuals, insertion)
@@ -72,7 +73,7 @@ def generate_task_from_originals(*, adapter, source_context, safe_task, system_p
             payload['current_board_markdown'] = current_board_markdown
         if approved_target is not None:
             payload['approved_target'] = approved_target
-        response = adapter.parse_structured(system_prompt=system_prompt + '\nGenerate only the final content for primary_unit_ids using the attached originals. context_unit_ids are dependencies, not additional output sections. Place each visual_manifest marker exactly once as a standalone paragraph directly after its relevant explanation. Do not redraw images or append an image gallery. Existing board text is the edit target, never a replacement for the cited originals. Do not fabricate source details from the task fields. ' + ('Cite exact [evidence_ID] markers.' if citation_style == 'identity' else 'Use supplied citation_numbers as [^n] markers.'), user_prompt=json.dumps(payload, ensure_ascii=False, separators=(',', ':')), schema=OriginalTaskFragment, image_inputs=request.image_inputs, source_delivery=batch, preserve_image_bytes=bool(request.image_inputs), allow_live_web_search=False, on_activity=on_activity, is_cancelled=is_cancelled)
+        response = adapter.parse_structured(system_prompt=system_prompt + '\nGenerate only the final content for primary_unit_ids using the attached originals. context_unit_ids are dependencies, not additional output sections. ' + PLACEMENT_INSTRUCTIONS + ' Existing board text is the edit target, never a replacement for the cited originals. Do not fabricate source details from the task fields. ' + ('Cite exact [evidence_ID] markers.' if citation_style == 'identity' else 'Use supplied citation_numbers as [^n] markers.'), user_prompt=json.dumps(payload, ensure_ascii=False, separators=(',', ':')), schema=OriginalTaskFragment, image_inputs=request.image_inputs, source_delivery=batch, preserve_image_bytes=bool(request.image_inputs), allow_live_web_search=False, on_activity=on_activity, is_cancelled=is_cancelled)
         output = OriginalTaskFragment.model_validate(response.output_parsed)
         if output.title.strip():
             titles.append(output.title.strip())

@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from openclass_core.services.source_figure_redraw import PLACEMENT_INSTRUCTIONS
 from openclass_core.models import AgentActivityEvent, BoardFocusRef, BoardTaskRequirementSheet, new_id
 from openclass_core.services.ai_execution_adapter import AIExecutionAdapter
 from openclass_core.services.source_content_contract import source_context_image_kwargs
@@ -175,7 +176,7 @@ def plan_existing_board_mutation(*, adapter: AIExecutionAdapter, board_task: Boa
                 from openclass_core.services.board_visual_insertion import validate_original_visual_positions
                 from openclass_core.services.rich_document import build_document
                 for attempt in range(3):
-                    response = adapter.parse_structured(system_prompt=MUTATION_PLANNER_INSTRUCTIONS + '\nPlace every required visual_manifest marker exactly once as a standalone paragraph after the relevant explanation in an authorized edit or write operation. Do not redraw or append a gallery.', user_prompt=json.dumps(payload, ensure_ascii=False, separators=(',', ':')), schema=MutationPlannerModelDraft, allow_live_web_search=False, on_activity=on_activity, is_cancelled=is_cancelled, **source_context_image_kwargs(source_context))
+                    response = adapter.parse_structured(system_prompt=MUTATION_PLANNER_INSTRUCTIONS + '\n' + PLACEMENT_INSTRUCTIONS, user_prompt=json.dumps(payload, ensure_ascii=False, separators=(',', ':')), schema=MutationPlannerModelDraft, allow_live_web_search=False, on_activity=on_activity, is_cancelled=is_cancelled, **source_context_image_kwargs(source_context))
                     model_draft = MutationPlannerModelDraft.model_validate(response.output_parsed)
                     try:
                         validate_original_visual_positions(build_document(title='', content_text='\n\n'.join((item.content_markdown for item in model_draft.operations))), plan=original_preparation.insertion_plan)

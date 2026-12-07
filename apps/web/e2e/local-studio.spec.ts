@@ -22,6 +22,45 @@ async function createLocalCourse(page: Page) {
   await expect(page.locator(".ProseMirror").first()).toBeEmpty();
 }
 
+test("a redrawn source chart can be read and reopened in the offline course", async ({ page, context }) => {
+  await context.route("**/*", route => {
+    const host = new URL(route.request().url()).hostname;
+    return ["127.0.0.1", "localhost"].includes(host) ? route.continue() : route.abort();
+  });
+  const root = path.resolve(__dirname, "../../..");
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "studio-source-figure-"));
+  try {
+    const fixture = path.join(folder, "chart.ridoc");
+    execFileSync(path.join(root, ".venv/bin/python"),
+      [path.join(root, "apps/api/tests/test_studio_source_figure.py"), fixture],
+      { cwd: root, env: { ...process.env, PYTHONPATH: path.join(root, "apps/api") } });
+    await page.goto("/studio");
+    await openLocalCourses(page);
+    await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
+    const editor = page.locator(".ProseMirror").first();
+    const figure = editor.locator('[data-type="interactive-visual-block"]');
+    const chart = figure.frameLocator("iframe").frameLocator("iframe").locator('[role="img"]');
+    await expect(chart).toHaveAccessibleName(/Work/);
+    await expect(chart.locator("svg")).toContainText("Work (J)");
+    await expect(editor.locator('[data-type="resource-visual-block"]')).toHaveCount(0);
+    await page.reload();
+    await expect(chart.locator("svg")).toContainText("Displacement (m)");
+    await chart.evaluate(el => el.dispatchEvent(new Event("openclass-read-view")));
+    await expect(chart).toHaveAttribute("data-oc-outline", /0, 0\s+2, 6\s+5, 15/);
+    const series = chart.locator("svg text").filter({ hasText: /^Work$/ });
+    const currentReading = () => chart.evaluate(el => {
+      el.dispatchEvent(new Event("openclass-read-view"));
+      return el.getAttribute("data-oc-outline");
+    });
+    await series.click();
+    await expect.poll(currentReading).not.toContain("5, 15");
+    await series.click();
+    await expect.poll(currentReading).toContain("5, 15");
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
+
 test("local Studio edits and reopens a course without any platform session or network", async ({ page, context, browser, baseURL }) => {
   const platformCalls: string[] = [];
   const errors: string[] = [];

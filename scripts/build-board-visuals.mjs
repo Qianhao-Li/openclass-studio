@@ -24,3 +24,16 @@ const jsxgraph = resolve(dirname(require.resolve("jsxgraph")), "..");
 const notice = await readFile(resolve(jsxgraph, "LICENSE.MIT"), "utf8");
 const runtime = await readFile(resolve(jsxgraph, "distrib/jsxgraphcore.js"), "utf8");
 await writeFile(new URL(".cache/interactive-visuals/jsxgraph.js", root), "/*! JSXGraph\n" + notice + "\n*/\n" + runtime);
+
+for (const engine of ["markmap", "mermaid", "echarts"]) {
+  await build({
+    stdin: {
+      contents: `import {start} from "./source-figure-runtime"; import Figure from "./${engine}"; start(Figure);`,
+      resolveDir: fileURLToPath(new URL("packages/studio-ui/src/components/board-visuals", root)),
+      loader: "tsx",
+    },
+    outfile: fileURLToPath(new URL(`.cache/interactive-visuals/components/${engine}.js`, root)),
+    bundle: true, minify: true, jsx: "automatic", format: "iife", target: "es2022",
+    define: { "process.env.NODE_ENV": '"production"' }, legalComments: "inline",
+  });
+}

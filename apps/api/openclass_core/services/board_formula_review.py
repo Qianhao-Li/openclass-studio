@@ -69,19 +69,23 @@ def _formula_match(match: re.Match[str]) -> str:
     return next(group.strip() for group in match.groups() if group is not None)
 
 
-def authored_formulas(markdown: str) -> list[tuple[int, str]]:
+def authored_formulas(markdown: str, *, projected_tables: bool = False) -> list[tuple[int, str]]:
     """Record explicit formula occurrences before conversion, outside literal examples."""
     lines = markdown.splitlines(keepends=True)
-    for token in MarkdownIt("commonmark").parse(markdown):
+    for token in MarkdownIt("commonmark").enable("table").parse(markdown):
         if token.type in {"fence", "code_block"} and token.map:
             for index in range(*token.map):
                 lines[index] = "\n"
+        elif projected_tables and token.type == "table_open" and token.map:
+            # The board's table projection escapes every backslash and pipe once.
+            for index in range(*token.map):
+                lines[index] = re.sub(r"\\([\\|])", r"\1", lines[index])
     prose = CODE_SPAN.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), "".join(lines))
     line_ends = [match.start() for match in re.finditer("\n", prose)]
     captured = []
     for match in DELIMITED.finditer(prose):
         latex = _formula_match(match)
-        if latex and _is_likely_delimited_math(latex):
+        if latex and _is_likely_delimited_math(latex, explicit=True):
             captured.append((bisect_right(line_ends, match.start()) + 1, latex))
     unwrapped = DELIMITED.sub(lambda match: re.sub(r"[^\n]", " ", match[0]), prose)
     for number, line in enumerate(unwrapped.splitlines(), 1):
@@ -144,7 +148,7 @@ def certain_spans(text: str, *, standalone: bool) -> tuple[FormulaSpan, ...]:
     spans = tuple(
         FormulaSpan(match.start(), match.end(), latex, bool(match["display"] or match["bracket"]))
         for match in DELIMITED.finditer(text)
-        if (latex := _formula_match(match)) and _is_likely_delimited_math(latex)
+        if (latex := _formula_match(match)) and _is_likely_delimited_math(latex, explicit=True)
     )
     if spans or not standalone:
         return spans
@@ -182,7 +186,7 @@ def proposed_spans(text: str, excerpts: list[str], *, display: bool) -> tuple[Fo
             value == "$" and source.endswith(r"\$")
         )), ""):
             source = source[:-len(delimiter)].rstrip()
-        if not _is_likely_delimited_math(source) or not likely_visible_latex(excerpt):
+        if not _is_likely_delimited_math(source, explicit=True) or not likely_visible_latex(excerpt):
             return ()
         # Prevent a proposal from leaving a coefficient or operator just outside
         # the retyped range. Adjacent prose and punctuation stay where written.

@@ -18,6 +18,7 @@ class StagedBoardAssetStore:
         self.archive = archive
         self._temporary = tempfile.TemporaryDirectory(prefix='.board-turn-', dir=underlying.asset_dir.parent)
         self.items: dict[str, tuple[BoardAssetRecord, Path]] = {}
+        self.figure_payloads: dict[str, dict[str, bytes]] = {}
 
     def __getattr__(self, name):
         return getattr(self.underlying, name)
@@ -74,9 +75,12 @@ class StagedBoardAssetStore:
         return BoardAssetReference(identity, asset_id, owner_user_id, lesson_id, document_id, source_visual_id, now_iso())
 
     def document_payloads(self, document):
+        from .interactive_visuals.assets import document_artifact_hashes
         from openclass_core.services.learning_session_assets import document_asset_ids
         from openclass_core.services.ridoc_v3 import RidocV3Error
         payloads = {}
+        for root in document_artifact_hashes(document):
+            payloads.update(self.figure_payloads.get(root, {}))
         for asset_id in document_asset_ids(document):
             stored = self.read_bytes(asset_id, self.owner_user_id)
             if stored is None:
