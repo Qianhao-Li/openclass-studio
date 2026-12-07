@@ -77,7 +77,7 @@ def get_formula_preview() -> dict[str, str]:
 
 @router.get('/api/lessons/{lesson_id}/interactive-artifacts/{artifact_hash}')
 def get_interactive_artifact(lesson_id: str, artifact_hash: str, response: Response,
-                             user: UserView = Depends(current_user)) -> dict[str, str]:
+                             user: UserView = Depends(current_user)) -> dict[str, object]:
     from openclass_core.services.interactive_visuals.read_service import lesson_visuals, visual_view
 
     if not is_ridoc_lesson_for_user(user.id, lesson_id):

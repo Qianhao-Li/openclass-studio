@@ -2,10 +2,12 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { figureAction, figureExpansion, setFigureAction } from "./figure-actions";
 import { Node as TiptapNode } from "@tiptap/core";
 import { requestFrameView, validSnapshot, type ReadingSnapshot } from "../board-visuals/reading-snapshot";
+import { classroomQuiz, quizTransport } from "../learner/classroom-quiz";
 import { api } from "../../lib/api";
 import { writeTextToClipboard } from "../../lib/clipboard";
 
 type VisualView = {
+  spec?: unknown;
   title: string;
   description: string;
   srcdoc: string;
@@ -160,7 +162,9 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
           heading.textContent = displayTitle(result.title);
           caption.textContent = result.description;
           if (result.preview_png) preview.src = "data:image/png;base64," + result.preview_png;
-          frame.srcdoc = result.srcdoc;
+          const sheet = editor.isEditable && client === api && classroomQuiz(frame,result.spec,result.channel,controller.signal,
+            quizTransport(client.request, lessonId, String(node.attrs.artifactHash), String(node.attrs.componentId), () => !controller.signal.aborted && editor.isEditable));
+          frame.srcdoc = sheet || result.srcdoc;
           frame.hidden = false;
           readyTimeout = setTimeout(fallback, 15000);
         }).catch(() => {

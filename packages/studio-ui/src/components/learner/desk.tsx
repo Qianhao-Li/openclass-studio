@@ -211,6 +211,30 @@ export function StudyDesk({
       )}
       {tab === "study" && data && (
         <>
+          {lesson &&
+            !temporary &&
+            !data.plan &&
+            data.preferences.personalize &&
+            goals.some(
+              (g) =>
+                g.lesson_id !== lesson &&
+                g.evidence_count &&
+                (g.due || g.state === "practice" || g.last_hint_used),
+            ) && (
+              <button
+                className={button}
+                disabled={cmd.busy}
+                onClick={() =>
+                  void cmd.run(async () => {
+                    const plan = await learning.reviewHere(lesson);
+                    setSelected(plan.goals[0] ?? "");
+                    refresh();
+                  })
+                }
+              >
+                {t("reviewHere")}
+              </button>
+            )}
           {data.plan && (
             <div className="rounded-lg bg-amber-50 p-3 text-sm">
               <strong>{data.plan.title}</strong>

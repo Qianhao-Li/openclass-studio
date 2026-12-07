@@ -1,4 +1,6 @@
 from __future__ import annotations
+from openclass_core.services.learner import continuity as learner_continuity
+from openclass_core.services.learner.conversation import continue_after_hint, retain_committed_answer
 import hashlib
 import json
 import sqlite3
@@ -57,6 +59,7 @@ def _replay_completed_ridoc_turn(store, archive, request, *, user_id, package_id
     lesson = next((item for item in package.lessons if item.id == node.lesson_id))
     return ChatResponse(chatbot_message=node.assistant_message, source_citations=citations, turn_decision=node.decision_metadata.get('turn_decision'), board_decision=BoardDecision(action='no_change', reason='This completed turn was replayed from the verified course.'), course_package=workspace_state.package_view(package, is_standalone=package.package_kind == 'standalone', resource_lesson_id=node.lesson_id, isolate_lesson_resources=package.package_kind == 'standalone'), ridoc_revision=package.ridoc_revision, **preserved_learning_response_state(lesson))
 
+@retain_committed_answer
 def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str, on_delta: Callable[[str], None] | None=None, on_requirement_update: Callable[[dict[str, object]], None] | None=None, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None, on_document_commit: Callable[[str, str], None] | None=None, is_cancelled: Callable[[], bool] | None=None, commit_metadata: dict[str, object] | None=None, prepared_gate: TurnGateResult | None=None, _ridoc_scoped: bool=False) -> ChatResponse:
     if not _ridoc_scoped and workspace_state.is_ridoc_lesson_for_user(user_id, lesson_id):
         expected_revision = (request.expected_ridoc_revision or '').strip()
@@ -253,6 +256,7 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
     initial_lesson = lesson_context.lesson
     initial_document = initial_lesson.board_document.model_copy(deep=True)
     gate = prepared_gate or route_chat_request(lesson_id, request, user_id=user_id, on_agent_activity=on_agent_activity)
+    gate = continue_after_hint(gate,user_id,initial_lesson)
     active_interaction = gate.decision.continuation == 'interaction_session'
     if prepared_gate is not None and (not active_interaction):
         active_interaction = _active_interaction_owns_turn(lesson_id, user_id=user_id)
@@ -278,7 +282,7 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
         effective_request, attachment_context = prepare_teaching_attachments(effective_request, user_id=user_id, package_id=lesson_context.package_id, board_empty=not bool(initial_document.content_text.strip()), board_write_opt_out=gate.decision.board_write_opt_out)
     from openclass_core.services.board_change_review import board_format_review
     with board_format_review(lambda: gate.adapter, cancelled=is_cancelled, authored=True), \
-        bind_teaching_decision(gate.decision), bind_teaching_attachments(attachment_context), bind_commit_metadata({**(commit_metadata or {}), **_chat_edit_metadata(effective_request), **pending_offer_metadata}):
+        bind_teaching_decision(gate.decision), learner_continuity.for_turn(user_id, lesson_id, effective_request, gate.decision, gate.envelope.selected_model), bind_teaching_attachments(attachment_context), bind_commit_metadata({**(commit_metadata or {}), **_chat_edit_metadata(effective_request), **pending_offer_metadata}):
         if gate.decision.intent in {'ordinary_chat', 'unclear'}:
             return complete_non_learning_turn(lesson_id, effective_request, gate, user_id=user_id, on_delta=on_delta, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
         effective_request, gate = _apply_empty_board_source_learning_policy(lesson_id, effective_request, gate, user_id=user_id)

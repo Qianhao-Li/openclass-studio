@@ -8,16 +8,13 @@ from openclass_core.services.lesson_factory import create_empty_lesson
 from openclass_core.services.ridoc_v3 import RidocV3ConflictError
 from openclass_core.services.ridoc_workspace_store import course_store_mode
 
-from .policy import project
 from .store import (
-    attempts,
     conflict,
     connection,
     digest,
     lock,
     new_key,
     owned,
-    preferences,
     receipt,
     stamp,
 )
@@ -137,36 +134,6 @@ def start(owner, req):
 
 
 def context_for_intake(owner, lesson_id):
-    # An imported course with identical lesson IDs carries no plan binding for its recipient.
-    if not lesson_id.startswith("lesson_review_"):
-        return None
-    if (
-        workspace_state.current_repository_workspace_scope()
-        or workspace_state.learning_session_scope.get()
-    ):
-        return None
-    with connection() as conn:
-        goals = conn.execute(
-            """SELECT g.id,g.title FROM learner_plans p JOIN learner_plan_goals b ON p.id=b.plan_id
-                  JOIN learner_goals g ON g.id=b.goal_id AND p.owner_user_id=g.owner_user_id
-                  WHERE p.owner_user_id=? AND p.lesson_id=? AND p.ready=1 ORDER BY b.position""",
-            (owner, lesson_id),
-        ).fetchall()
-        if not goals:
-            return None
-        prefs = preferences(conn, owner)
-        result = {"review_goals": [g["title"] for g in goals]}
-        if prefs["personalize"]:
-            result["observations"] = [
-                {
-                    "goal": g["title"],
-                    "evidence_count": state["evidence_count"],
-                    "status": state["state"],
-                }
-                for g in goals
-                if (state := project(attempts(conn, owner, g["id"]), timezone_name=prefs["timezone"]))[
-                    "evidence_count"
-                ]
-            ]
-            result["stated_teaching_preference"] = prefs["teaching_preference"]
-        return result
+    from .continuity import current_or_load
+
+    return current_or_load(owner, lesson_id)

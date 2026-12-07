@@ -1,4 +1,5 @@
 from __future__ import annotations
+from openclass_core.services.learner.continuity import teaching_input
 import base64
 import copy
 import hashlib
@@ -728,7 +729,7 @@ def _process_structured_existing_board_turn(*, lesson_id: str, request: ChatRequ
     codex_board_text, preserved_visuals = _document_for_codex(initial_lesson.board_document)
     verified_context = '\n\n'.join((part for part in (source_context.prompt_context if source_context is not None else '', attachment_context, _merge_handoff_context(initial_lesson)) if part))
     document_write_authorized = board_write_decision.action in {'edit_now', 'confirm_offered_write'}
-    turn_payload = {'board_markdown': codex_board_text, 'board_write_policy': board_write_policy_prompt(board_write_decision, pending_write_offer), 'conversation': [turn.model_dump(mode='json') for turn in request.conversation], 'selection': request.selection.model_dump(mode='json') if request.selection is not None else None, 'formula_latex': request.formula_ink.source_latex if request.formula_ink is not None else None, 'verified_context': verified_context, 'user_message': request.message}
+    turn_payload = {**(teaching_input() if not document_write_authorized else {}), 'board_markdown': codex_board_text, 'board_write_policy': board_write_policy_prompt(board_write_decision, pending_write_offer), 'conversation': [turn.model_dump(mode='json') for turn in request.conversation], 'selection': request.selection.model_dump(mode='json') if request.selection is not None else None, 'formula_latex': request.formula_ink.source_latex if request.formula_ink is not None else None, 'verified_context': verified_context, 'user_message': request.message}
     chatbot_streamed = False
     complete_text = getattr(adapter, 'complete_text', None)
     if not document_write_authorized and callable(complete_text):
