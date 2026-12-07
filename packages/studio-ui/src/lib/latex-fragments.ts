@@ -48,7 +48,7 @@ function latinWordsAreFormulaLike(value: string) {
   return true;
 }
 
-export function isLikelyDelimitedMath(value: string) {
+export function isLikelyDelimitedMath(value: string, explicit = false) {
   const compact = value.trim().replace(TRAILING_SENTENCE_MARKS, "").replace(LEADING_SENTENCE_MARKS, "");
   const validationText = latexValidationText(compact);
   if (!validationText || !FORMULA_CHARS.test(validationText)) return false;
@@ -57,6 +57,7 @@ export function isLikelyDelimitedMath(value: string) {
     return false;
   }
   return (
+    (explicit && /^\d+(?:\.\d+)?(?:\s*:\s*\d+(?:\.\d+)?)+$/.test(validationText)) ||
     hasStrongMathSignal(compact) ||
     /^[+\-−][A-Za-zα-ωΑ-Ω]$/.test(validationText) ||
     /^[A-Za-zα-ωΑ-Ω]$/.test(validationText) ||
@@ -119,7 +120,7 @@ export function formulaOnlyLatex(text: string) {
 
   const dollarDelimited = compact.match(/^\$\$?(.+?)\$\$?$/);
   if (dollarDelimited) {
-    return isLikelyDelimitedMath(dollarDelimited[1]) ? normalizeLatex(dollarDelimited[1]) : null;
+    return isLikelyDelimitedMath(dollarDelimited[1], true) ? normalizeLatex(dollarDelimited[1]) : null;
   }
 
   const raw = rawLatexSegments(compact);
@@ -208,7 +209,7 @@ function delimitedMathSegments(text: string): MathSegment[] {
     if (!latex?.trim()) {
       continue;
     }
-    if (!isLikelyDelimitedMath(latex)) {
+    if (!isLikelyDelimitedMath(latex, true)) {
       continue;
     }
 

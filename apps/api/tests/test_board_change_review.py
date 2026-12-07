@@ -8,6 +8,7 @@ from openclass_core.services.board_browser_review import inspect_board
 from openclass_core.services.board_change_review import BoardValidationError, board_format_review, review_board_change
 from openclass_core.services.latex_validation import document_formulas
 from openclass_core.services.rich_document import build_document, rebuild_document_from_content_json
+from openclass_core.services.rich_document.reopen_projection import restore_board_math
 from openclass_core.services.ridoc_v3 import RidocDocumentNode
 from test_ridoc_learning_sequence import Course
 
@@ -126,3 +127,31 @@ def test_missing_authored_table_formula_still_blocks_the_change():
     with pytest.raises(BoardValidationError) as problem:
         review_board_change(BoardDocument(title="Board"), draft, authored=True)
     assert any(i.code=="missing_formula" and i.excerpt==r"\mathrm{X}_2" for i in problem.value.issues)
+
+
+def test_reopened_ratio_keeps_citations_code_and_plain_text():
+    marks = [{"type": "bold"}]
+    ratio = r"\(2:5\)"
+    reference = {"type": "citationRef", "attrs": {"label": "7", "anchorId": "openclass-ref-7"}}
+    paragraph = {"type": "paragraph", "attrs": {"blockId": "coefficient-ratio"}, "content": [
+        {"type": "text", "text": "系数比为 " + ratio + "。", "marks": marks}, reference,
+    ]}
+    literal = {"type": "paragraph", "content": [{"type": "text", "text": ratio, "marks": [{"type": "code"}]}]}
+    time = {"type": "paragraph", "content": [{"type": "text", "text": "12:30"}]}
+    escaped = {"type": "paragraph", "content": [{"type": "text", "text": r"\\(2:5\\)"}]}
+    old = BoardDocument(title="Ratio", content_text="original source",
+                        content_json={"type": "doc", "content": [paragraph, literal, time, escaped]})
+    before = old.model_dump()
+
+    view = restore_board_math(old)
+    rebuilt, *unchanged = view.content_json["content"]
+    assert rebuilt["attrs"] == paragraph["attrs"]
+    assert rebuilt["content"] == [
+        {"type": "text", "text": "系数比为 ", "marks": marks},
+        {"type": "inlineMath", "attrs": {"latex": "2:5"}, "marks": marks},
+        {"type": "text", "text": "。", "marks": marks},
+        reference,
+    ]
+    assert unchanged == [literal, time, escaped]
+    assert view.content_text == old.content_text
+    assert old.model_dump() == before and restore_board_math(view) is view

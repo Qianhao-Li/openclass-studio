@@ -1,5 +1,6 @@
 from openclass_core.models import BoardDocument
-from openclass_core.services.rich_document.core import _raw_latex_fragments, tiptap_doc_to_html
+from openclass_core.services.board_formula_review import apply_spans, certain_spans, raw_candidates
+from openclass_core.services.rich_document.core import _NUMERIC_RATIO_RE, _raw_latex_fragments, tiptap_doc_to_html
 
 
 def restore_standalone_roman_math(document: BoardDocument) -> BoardDocument:
@@ -26,3 +27,23 @@ def restore_standalone_roman_math(document: BoardDocument) -> BoardDocument:
         return document
     tree = {**document.content_json, "content": restored}
     return document.model_copy(update={"content_json": tree, "content_html": tiptap_doc_to_html(tree)})
+
+
+def restore_board_math(document: BoardDocument) -> BoardDocument:
+    """Restore complete formulas in the view of a previously saved board."""
+    document = restore_standalone_roman_math(document)
+    repairs = {}
+    for candidate in raw_candidates(document):
+        ratios = tuple(
+            span for span in certain_spans(candidate.text, standalone=False)
+            if _NUMERIC_RATIO_RE.fullmatch(span.latex)
+        )
+        if ratios:
+            repairs[candidate.path] = ratios
+    if not repairs:
+        return document
+    projected = apply_spans(document, repairs)
+    return document.model_copy(update={
+        "content_json": projected.content_json,
+        "content_html": projected.content_html,
+    })

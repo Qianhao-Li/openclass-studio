@@ -586,7 +586,7 @@ def lesson_view(lesson: Lesson) -> LessonView:
     return LessonView.model_validate(lesson.model_dump(mode='json', exclude={'teaching_guide', 'board_teaching_guide'}))
 
 def _codex_only_lesson(lesson: Lesson) -> Lesson:
-    from openclass_core.services.rich_document.reopen_projection import restore_standalone_roman_math
+    from openclass_core.services.rich_document.reopen_projection import restore_board_math
 
     board_is_empty = not lesson.board_document.content_text.strip()
     active_requirement = active_requirement_from_history(lesson) if board_is_empty else None
@@ -594,7 +594,7 @@ def _codex_only_lesson(lesson: Lesson) -> Lesson:
     active_board_task = runtime.board_task_requirements if not board_is_empty and runtime is not None else None
     return lesson.model_copy(update={
         'summary': lesson_content_summary(lesson),
-        'board_document': restore_standalone_roman_math(lesson.board_document),
+        'board_document': restore_board_math(lesson.board_document),
         'board_teaching_guide': None,
         'board_teaching_progress': None,
         'learning_requirements': active_requirement,
