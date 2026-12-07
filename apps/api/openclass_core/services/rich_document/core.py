@@ -1625,6 +1625,8 @@ _NUMERIC_RATIO_RE = re.compile(r"\d+(?:\.\d+)?(?:\s*:\s*\d+(?:\.\d+)?)+")
 def _is_likely_delimited_math(value: str, *, explicit: bool = False) -> bool:
     compact = _TRAILING_SENTENCE_MARKS_RE.sub('', _LEADING_SENTENCE_MARKS_RE.sub('', value.strip()))
     validation_text = _latex_validation_text(compact)
+    if explicit and re.fullmatch(r"[+\-−]?[A-Za-zα-ωΑ-Ω]{2,3}", validation_text):
+        return True
     if not _FORMULA_CHARS_RE.fullmatch(validation_text):
         return False
     unstyled_text = re.sub(r"\\[A-Za-z]+", "", _LATEX_CHEM_ARGUMENT_RE.sub("", without_latex_roman_arguments(validation_text)))
