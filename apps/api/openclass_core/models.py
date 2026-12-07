@@ -1801,6 +1801,8 @@ class TurnEnvelope(BaseModel):
     has_source_query_scope: bool = False
 
 class TurnDecision(BaseModel):
+    teaching_request_phrase: str = Field(default="", max_length=160, exclude_if=lambda v: not v,
+        description="Shortest verbatim instruction asking for a teaching session on a self-contained topic. Leave empty for a question.")
     board_input_basis: Literal["unspecified", "self_contained_concept"] = Field(default="unspecified", exclude_if=lambda v: v == "unspecified")
     concept_observation: ConceptObservation | None = Field(default=None, exclude_if=lambda v: v is None)
     intent: TurnIntent

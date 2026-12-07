@@ -106,6 +106,14 @@ def has_explicit_board_location_cue(message: str, *, has_board_selection: bool=F
         return False
     return bool(re.search('这段|这段话|这段文字|选中|选区|板书|文档里|讲义里|这一节|这一段|这一章|上面那段|下面那段|刚才那|标题下|该节|该段|第[一二三四五六七八九十百零〇\\d]+[章节小节部分]|this(?:section|paragraph|heading|part)|(?:the)?(?:board|document|selection|selected(?:text|part|section)?)|section\\d+|paragraph\\d+', normalized))
 
+def has_concept_teaching_instruction(message: str, phrase: str, subject: str) -> bool:
+    """Distinguish the current teaching instruction from a topic, quoted request or whole question."""
+    unquoted = re.sub(r'```[\s\S]*?```|`[^`\n]*`|「[^」]*」|『[^』]*』|“[^”]*”|‘[^’]*’|«[^»]*»|"[^"\n]*"', " ", message).strip()
+    phrase = phrase.strip()
+    return bool(phrase and phrase != subject.strip() and phrase in unquoted
+                and not (unquoted.endswith(("?", "？")) and unquoted.rstrip("?？").strip() == phrase.rstrip("?？").strip()))
+
+
 def wants_direct_learning_answer_without_board_target(message: str) -> bool:
     """True when the learner asks to be answered now and skip board location work."""
     normalized = re.sub('[\\s，。！？,.!?、；;：:]+', '', message or '').casefold()
