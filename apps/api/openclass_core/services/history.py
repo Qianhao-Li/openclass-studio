@@ -151,18 +151,14 @@ def commit_operations(lesson: Lesson, operations: list[PatchOperation], label: s
     if new_document is None:
         new_document = lesson.board_document
     from openclass_core.services.rich_document import document_changed
-    if document_changed(head.snapshot, new_document):
-        from openclass_core.services.latex_validation import DocumentMathError, validate_document_math
-        try:
-            validate_document_math(new_document)
-        except DocumentMathError as exc:
-            from fastapi import HTTPException
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
     scoped = (metadata or {}).get("kind") == "board_document_mutation"
     if scoped:
         new_document = ensure_document_block_ids(new_document, unchanged_from=head.snapshot)
     elif new_document.content_json != head.snapshot.content_json:
         new_document = ensure_document_block_ids(new_document)
+    if document_changed(head.snapshot, new_document):
+        from openclass_core.services.board_change_review import review_board_change
+        new_document = review_board_change(head.snapshot, new_document)
     snapshot_document = BoardDocument.model_validate(new_document.model_dump(mode='json'))
     context_metadata = _commit_metadata_context.get() or {}
     commit_metadata = {**context_metadata, **(metadata or {})}

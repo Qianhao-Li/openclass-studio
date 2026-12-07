@@ -4,6 +4,7 @@ from collections.abc import Callable
 from openclass_core.services.latex_syntax import raw_latex_bounds
 
 LatexFragment = tuple[int, int, str]
+CODE_SPAN = re.compile(r"(?<!\x60)(\x60+)(?!\x60)([\s\S]*?)(?<!\x60)\1(?!\x60)")
 _RAW_LATEX_COMMAND_RE = re.compile('\\\\(?:begin|end|frac|dfrac|tfrac|sqrt|lim|sum|prod|int|sin|cos|tan|ln|log|exp|to|left|right|leftarrow|rightarrow|leftrightarrow|Leftarrow|Rightarrow|Leftrightarrow|Longleftarrow|Longrightarrow|Longleftrightarrow|infty|cdot|times|div|leq?|geq?|approx|neq?|pm|sim|in|notin|mid|subseteq?|supseteq?|cup|cap|mathbb|mathcal|mathfrak|mathbf|boldsymbol|mathrm|operatorname|text|ce|pu|dots|cdots|ldots|vdots|partial|nabla|forall|exists|alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|iota|kappa|lambda|mu|xi|pi|rho|varrho|sigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Phi|Psi|Omega)(?![A-Za-z])')
 _ESCAPED_SET_RE = re.compile('\\\\\\{(?P<body>[^{}\\n]{1,120})\\\\\\}')
 _ESCAPED_SET_SIGNAL_RE = re.compile('[_^0-9,=<>≤≥≈≠+\\-−*/]|\\\\[A-Za-z]+|[α-ωΑ-Ω]')

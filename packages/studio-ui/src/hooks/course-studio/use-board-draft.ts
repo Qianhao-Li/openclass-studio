@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { useStudioApi, useStudioContext } from "../../contexts/studio-api-context";
+import { BoardValidationRequestError, type BoardReviewIssue, type BoardValidationFailure } from "../../lib/board-validation";
 import { readTemporaryDraft, writeTemporaryDraft } from "../../lib/temporary-learning-draft";
 import {
   AUTO_SAVE_DELAY_MS,
@@ -11,7 +12,7 @@ import {
   type PendingHistoricalFork,
 } from "../../components/course-studio/history-utils";
 import type { AppliedCoursePackage, CoursePackageApplyOptions } from "./use-course-workspace";
-import type { BoardDocument, CoursePackage, DocumentSaveDelta, Lesson } from "../../types";
+import type { AIModelSelection, BoardDocument, CoursePackage, DocumentSaveDelta, Lesson } from "../../types";
 
 export type AutoSaveStatus = "idle" | "pending" | "saving" | "saved" | "error";
 export type AutoSaveReason =
@@ -41,6 +42,7 @@ type AutoSavedPackageResult = {
 
 type UseBoardDraftOptions = {
   repositoryId?: string | null;
+  formatReviewModel?: AIModelSelection | null;
   storageKind?: "legacy" | "ridoc";
   ridocRevision?: string | null;
   activeLesson: Lesson | null;
@@ -221,6 +223,7 @@ function wouldFlattenRenderedDocument(
 
 export function useBoardDraft({
   repositoryId,
+  formatReviewModel,
   storageKind = "legacy",
   ridocRevision = null,
   activeLesson,
@@ -235,6 +238,7 @@ export function useBoardDraft({
   const api = useStudioApi();
   const studioContext = useStudioContext();
   const learningSessionId = studioContext.kind === "temporary" ? studioContext.sessionId : studioContext.kind === "review" ? `review:${studioContext.sessionId}` : null;
+  const draftScope = learningSessionId ?? repositoryId ?? "local-studio";
   const recoveredLessons = useRef(new Set<string>());
   const autoSaveTimerRef = useRef<number | null>(null);
   const autoSaveInFlightRef = useRef<Promise<boolean> | null>(null);
@@ -258,6 +262,7 @@ export function useBoardDraft({
   const [isDocumentDirty, setIsDocumentDirty] = useState(false);
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [autoSaveStatus, setAutoSaveStatus] = useState<AutoSaveStatus>("idle");
+  const [validationIssues, setValidationIssues] = useState<BoardReviewIssue[]>([]);
 
   const displayedDocument = useMemo(
     () => draftDocument ?? activeLesson?.board_document ?? null,
@@ -282,13 +287,17 @@ export function useBoardDraft({
       let nextDocument = lesson?.board_document ?? null;
       let recovered = false;
       let recoveredTransaction: string | null = null;
-      if (lesson && !recoveredLessons.current.has(lesson.id)) {
+      let recoveredIssues: BoardReviewIssue[] = [];
+      let previewOnly = false;
+      const cached = lesson ? readTemporaryDraft(draftScope, lesson.id) ?? readTemporaryDraft(learningSessionId, lesson.id) : null;
+      if (lesson && (cached?.issues?.length || !recoveredLessons.current.has(lesson.id))) {
         recoveredLessons.current.add(lesson.id);
-        const cached = readTemporaryDraft(learningSessionId, lesson.id);
-        if (cached && cached.document.id === nextDocument?.id && !documentsEqual(cached.document, nextDocument)) {
-          if (cached.revision === latestRidocRevisionRef.current) {
+        if (cached && (cached.document.id === nextDocument?.id || cached.previewOnly) && !documentsEqual(cached.document, nextDocument)) {
+          if (cached.revision === (latestRidocRevisionRef.current ?? currentHeadCommitId(lesson))) {
             nextDocument = cached.document; recovered = true; recoveredTransaction = cached.transactionId;
-          } else setError("A recovered draft belongs to an older course revision. It was retained locally and has not overwritten the current version.");
+            recoveredIssues = cached.issues ?? [];
+            previewOnly = Boolean(cached.previewOnly);
+          } else setError("The recovered draft belongs to another board revision.");
         }
       }
       clearAutoSaveTimer();
@@ -301,18 +310,41 @@ export function useBoardDraft({
       documentTransactionIdRef.current = recoveredTransaction;
       lastDocumentEditAtRef.current = 0;
       pendingHistoricalForkRef.current = null;
-      isDocumentDirtyRef.current = recovered;
-      isPreviewingRef.current = false;
+      isDocumentDirtyRef.current = recovered && !recoveredIssues.length;
+      isPreviewingRef.current = previewOnly;
       if (!nextDocument || ignoredStreamingPreviewRef.current?.id !== nextDocument.id) {
         ignoredStreamingPreviewRef.current = null;
       }
       setDraftDocument(nextDocument);
-      setIsDocumentDirty(recovered);
-      setIsPreviewing(false);
-      setAutoSaveStatus(recovered ? "pending" : "idle");
+      setIsDocumentDirty(isDocumentDirtyRef.current);
+      setIsPreviewing(previewOnly);
+      setValidationIssues(recoveredIssues);
+      setAutoSaveStatus(recoveredIssues.length ? "error" : recovered ? "pending" : "idle");
     },
-    [clearAutoSaveTimer, learningSessionId, setError]
+    [clearAutoSaveTimer, draftScope, learningSessionId, setError]
   );
+
+  const preserveReviewDraft = useCallback((lesson: Lesson, failure: BoardValidationFailure,
+    baseRevision: string | null = null, branchPreview = false) => {
+    const active = activeLessonRef.current?.id === lesson.id;
+    const preview = branchPreview || Boolean(active && pendingHistoricalForkRef.current) ||
+      failure.draft.id !== lesson.board_document.id;
+    const revision = baseRevision ?? (active ? latestRidocRevisionRef.current : null) ?? currentHeadCommitId(lesson);
+    writeTemporaryDraft(draftScope, lesson.id, failure.draft, revision,
+      active ? documentTransactionIdRef.current : null, failure.issues, preview);
+    if (!active || (latestRidocRevisionRef.current && latestRidocRevisionRef.current !== revision)) return;
+    clearAutoSaveTimer();
+    draftDocumentRef.current = failure.draft;
+    lastStructuredDocumentRef.current = isStructuredDocument(failure.draft) ? failure.draft : null;
+    isPreviewingRef.current = preview;
+    isDocumentDirtyRef.current = false;
+    ignoredStreamingPreviewRef.current = null;
+    setDraftDocument(failure.draft);
+    setIsDocumentDirty(false);
+    setIsPreviewing(preview);
+    setValidationIssues(failure.issues);
+    setAutoSaveStatus("error");
+  }, [clearAutoSaveTimer, draftScope]);
 
   const enterHistoricalFork = useCallback(
     (fork: PendingHistoricalFork, document: BoardDocument) => {
@@ -475,7 +507,8 @@ export function useBoardDraft({
 
       activeLessonRef.current = savedLesson;
       if (documentDraftVersionRef.current === savedVersion) {
-        writeTemporaryDraft(learningSessionId, lessonId, null, null);
+        writeTemporaryDraft(draftScope, lessonId, null, null);
+        setValidationIssues([]);
         setDraftDocument(savedLesson.board_document);
         draftDocumentRef.current = savedLesson.board_document;
         if (isStructuredDocument(savedLesson.board_document)) {
@@ -494,13 +527,13 @@ export function useBoardDraft({
         lastStructuredDocumentRef.current = savedLesson.board_document;
       }
       const stillDirty = Boolean(latestDraft && !documentsEqual(latestDraft, savedLesson.board_document));
-      writeTemporaryDraft(learningSessionId, lessonId, stillDirty ? latestDraft : null, latestRidocRevisionRef.current, documentTransactionIdRef.current);
+      writeTemporaryDraft(draftScope, lessonId, stillDirty ? latestDraft : null, latestRidocRevisionRef.current ?? currentHeadCommitId(savedLesson), documentTransactionIdRef.current);
       setIsDocumentDirty(stillDirty);
       isDocumentDirtyRef.current = stillDirty;
       setAutoSaveStatus(stillDirty ? "pending" : "saved");
       setError(null);
     },
-    [learningSessionId, applyAutoSavedCoursePackage, getHistoryDeletionGeneration, onHistoricalForkCommitted, setError]
+    [draftScope, applyAutoSavedCoursePackage, getHistoryDeletionGeneration, onHistoricalForkCommitted, setError]
   );
 
   const flushAutoSave = useCallback(
@@ -599,7 +632,7 @@ export function useBoardDraft({
       if (storageKind === "ridoc") {
         documentTransactionIdRef.current = transactionId;
       }
-      const payload = buildDocumentSavePayload(
+      const payload = { ...buildDocumentSavePayload(
         document,
         reason,
         baseCommitId,
@@ -608,7 +641,7 @@ export function useBoardDraft({
         latestRidocRevisionRef.current ?? ridocRevision,
         transactionId,
         pendingHistoricalForkRef.current
-      );
+      ), format_review_model: formatReviewModel };
       if (isManualSave) {
         setBusyAction("save");
       }
@@ -621,6 +654,12 @@ export function useBoardDraft({
           applyAutoSavedPackage(delta, lesson.id, savedVersion, requestDeletionGeneration);
           return true;
         } catch (saveError) {
+          if (saveError instanceof BoardValidationRequestError) {
+            if (documentDraftVersionRef.current === savedVersion && activeLessonRef.current?.id === lesson.id) {
+              preserveReviewDraft(lesson, saveError.failure, payload.expected_ridoc_revision);
+            }
+            return false;
+          }
           setAutoSaveStatus("error");
           setError(saveError instanceof Error ? saveError.message : "Autosave failed");
           return false;
@@ -644,7 +683,7 @@ export function useBoardDraft({
         }
       }
     },
-    [api, applyAutoSavedPackage, applyCoursePackage, baselineDocumentForLesson, clearAutoSaveTimer, getHistoryDeletionGeneration, repositoryId, ridocRevision, setBusyAction, setError, storageKind]
+    [api, applyAutoSavedPackage, applyCoursePackage, baselineDocumentForLesson, clearAutoSaveTimer, formatReviewModel, getHistoryDeletionGeneration, preserveReviewDraft, repositoryId, ridocRevision, setBusyAction, setError, storageKind]
   );
 
   const scheduleAutoSave = useCallback(
@@ -673,7 +712,17 @@ export function useBoardDraft({
 
   useEffect(() => {
     latestRidocRevisionRef.current = ridocRevision ?? null;
-  }, [ridocRevision]);
+    const lesson = activeLesson;
+    if (!lesson || !ridocRevision || isDocumentDirtyRef.current || isPreviewingRef.current) return;
+    const cached = readTemporaryDraft(draftScope, lesson.id);
+    if (!cached?.issues?.length || cached.revision !== ridocRevision ||
+        documentsEqual(draftDocumentRef.current, cached.document)) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled && activeLessonRef.current?.id === lesson.id && !isDocumentDirtyRef.current) resetToLesson(lesson);
+    });
+    return () => { cancelled = true; };
+  }, [activeLesson, draftScope, resetToLesson, ridocRevision]);
 
   const getLatestRidocRevision = useCallback(
     () => latestRidocRevisionRef.current,
@@ -830,7 +879,11 @@ export function useBoardDraft({
         lastStructuredDocumentRef.current = nextDocument;
       }
       isDocumentDirtyRef.current = dirty;
-      writeTemporaryDraft(learningSessionId, lesson.id, dirty ? nextDocument : null, latestRidocRevisionRef.current, documentTransactionIdRef.current);
+      if (hasChanged) {
+        writeTemporaryDraft(draftScope, lesson.id, dirty ? nextDocument : null,
+          latestRidocRevisionRef.current ?? currentHeadCommitId(lesson), documentTransactionIdRef.current);
+        setValidationIssues([]);
+      }
       setDraftDocument((current) => {
         if (current && current.id === nextDocument.id && documentsEqual(current, nextDocument)) {
           return current;
@@ -840,7 +893,7 @@ export function useBoardDraft({
       setIsDocumentDirty(dirty);
       setAutoSaveStatus(dirty ? "pending" : "idle");
     },
-    [learningSessionId, baselineDocumentForLesson, storageKind]
+    [draftScope, baselineDocumentForLesson, storageKind]
   );
 
   const markStructureRemovalIntent = useCallback(() => {
@@ -1005,6 +1058,8 @@ export function useBoardDraft({
 
   return {
     draftDocument,
+    validationIssues,
+    preserveReviewDraft,
     displayedDocument,
     isDocumentDirty,
     isPreviewing,

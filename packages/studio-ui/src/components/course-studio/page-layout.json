@@ -1,0 +1,12 @@
+{
+  "sizes": {
+    "a4": { "width": 860, "height": 1216 },
+    "letter": { "width": 884, "height": 1142 },
+    "a3": { "width": 980, "height": 1386 }
+  },
+  "margins": {
+    "narrow": { "paddingX": 42, "paddingY": 54 },
+    "normal": { "paddingX": 56, "paddingY": 68 },
+    "wide": { "paddingX": 74, "paddingY": 86 }
+  }
+}

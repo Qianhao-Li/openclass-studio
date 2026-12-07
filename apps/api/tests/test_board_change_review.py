@@ -1,0 +1,102 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from openclass_core.models import BoardDocument
+from openclass_core.services.board_browser_review import inspect_board
+from openclass_core.services.board_change_review import BoardValidationError, board_format_review, review_board_change
+from openclass_core.services.latex_validation import document_formulas
+from openclass_core.services.rich_document import build_document, rebuild_document_from_content_json
+from openclass_core.services.ridoc_v3 import RidocDocumentNode
+from test_ridoc_learning_sequence import Course
+
+
+def board_with_text(text):
+    return rebuild_document_from_content_json(BoardDocument(title="Board"), {"type": "doc", "content": [
+        {"type": "paragraph", "attrs": {"blockId": "equation"}, "content": [{"type": "text", "text": text}]},
+    ]})
+
+
+def test_checks_and_repairs_valid_source_without_a_model():
+    original = r"\begin{aligned}\mathrm{2Na+Cl_2}&\rightarrow\mathrm{2NaCl}\\ x&=2\end{aligned}"
+    draft = board_with_text(original)
+    with board_format_review(lambda: pytest.fail("No model is needed for complete TeX.")):
+        saved = review_board_change(BoardDocument(title="Board"), draft)
+    assert document_formulas(saved) == ((original, True),)
+    assert saved.content_json["content"][0]["attrs"]["blockId"] == "equation"
+    assert inspect_board(saved)["math"] == [{"block": 0, "latex": original, "display": True, "error": ""}]
+    assert draft.content_json["content"][0]["content"][0]["text"] == original
+
+
+def test_fenced_and_inline_source_examples_remain_literal():
+    example = "\\[\n\\frac{x}{2}\n\\]"
+    draft = build_document(title="Board", content_text=(
+        f"Show the source \x60$2x+1$\x60.\n\n\x60\x60\x60latex\n{example}\n\x60\x60\x60\n\n"
+        "$3x-1$ is the formula."
+    ))
+    saved = review_board_change(BoardDocument(title="Board"), draft, authored=True)
+    assert saved == draft
+    assert saved.content_json["content"][1]["content"][0]["text"] == example
+    assert document_formulas(saved) == (("3x-1", False),)
+
+
+class ReviewAdapter:
+    def __init__(self, excerpt):
+        self.excerpt = excerpt
+        self.calls = []
+
+    def parse_structured(self, *, user_prompt, **kwargs):
+        self.calls.append(json.loads(user_prompt))
+        return SimpleNamespace(output_parsed={"edits": [{"index": 0, "excerpts": [self.excerpt]}]})
+
+
+def test_mixed_text_reviewer_gets_browser_evidence_and_selects_original_spans():
+    source = r"$2x-\frac{3}{4}"
+    draft = board_with_text("Use " + source + " 中文解释。")
+    adapter = ReviewAdapter(source)
+    with board_format_review(lambda: adapter):
+        saved = review_board_change(BoardDocument(title="Board"), draft)
+    assert adapter.calls[0][0]["displayed"] == draft.content_json["content"][0]["content"][0]["text"]
+    assert adapter.calls[0][0]["block"] == 1
+    assert document_formulas(saved) == ((r"2x-\frac{3}{4}", False),)
+    assert [node.get("text", "") for node in saved.content_json["content"][0]["content"]] == ["Use ", "", " 中文解释。"]
+
+
+def test_reviewer_cannot_change_coefficients_or_submit_a_partial_history_action(tmp_path):
+    course = Course(tmp_path)
+    draft = board_with_text(r"Use $2x-\frac{3}{4} 中文解释。")
+    adapter = ReviewAdapter(r"$9x-\frac{3}{4}")
+    archive = course.store.package_path("owner", course.package.id)
+    before = archive.read_bytes()
+    with board_format_review(lambda: adapter), pytest.raises(BoardValidationError) as caught:
+        course.write("commit_turn", transaction_id="bad-board", user_message="Generate",
+                     assistant_message="Done", document=draft)
+    assert caught.value.detail()["draft"]["content_json"] == draft.content_json
+    assert caught.value.issues[0].block_id == "equation"
+    assert archive.read_bytes() == before
+    assert not [node for node in course.store.load_archive("owner", package_id=course.package.id).nodes.values()
+                if isinstance(node, RidocDocumentNode) and not node.initial]
+
+
+def test_tracks_duplicate_formula_occurrences_and_retains_the_dropped_source():
+    draft = build_document(title="Board", content_text="$3x-1$\n")
+    draft = draft.model_copy(update={"content_text": "$3x-1$\n\nAgain $3x-1$."})
+    with pytest.raises(BoardValidationError) as caught:
+        review_board_change(BoardDocument(title="Board"), draft, authored=True)
+    assert caught.value.draft.content_text == draft.content_text
+    assert [(issue.code, issue.source_line, issue.excerpt) for issue in caught.value.issues] == [
+        ("missing_formula", 3, "3x-1"),
+    ]
+
+
+def test_browser_detects_unreachable_inline_math():
+    formula = "+".join(["100x"] * 180)
+    draft = build_document(title="Board", content_text="Inline $" + formula + "$")
+    report = inspect_board(draft)
+    assert report["math"][0]["error"] == ""
+    assert report["issues"][0]["kind"] == "clipped"
+    assert report["issues"][0]["pixels"] > 100
+    with pytest.raises(BoardValidationError) as caught:
+        review_board_change(BoardDocument(title="Board"), draft)
+    assert caught.value.issues[0].code == "clipped"

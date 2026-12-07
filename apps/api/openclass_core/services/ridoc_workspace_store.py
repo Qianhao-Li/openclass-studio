@@ -197,6 +197,19 @@ def _index_view(archive: RidocArchiveV3, *, visibility: str='private', active_le
         tabs.append(active)
     return RidocPackageIndexView(id=archive.package.id, package_kind=archive.package.kind, title=archive.package.title, summary=archive.package.summary, tags=list(archive.package.tags), visibility=visibility, revision=archive.revision.value, lessons=lessons, active_lesson_id=active, open_lesson_ids=opened, workspace_tab_order=tabs)
 
+def current_branch_document(archive: RidocArchiveV3, lesson_id: str) -> BoardDocument:
+    if is_v34(archive):
+        return archive_state(archive, lesson_id)["document"]
+    graph = _graph(archive, lesson_id)
+    branch = graph.branches[graph.current_branch]
+    if branch.document_cursor_node_id is not None:
+        return applied_branch_replay(archive, lesson_id)["document"]
+    if branch.learning_node_ids:
+        head = branch_sequence(archive, lesson_id)[-1]
+        return BoardDocument.model_validate(archive.documents[branch.replay_document_refs[head]])
+    return _document_at(archive, lesson_id, branch.head_node_id)
+
+
 def materialize_course_package(archive: RidocArchiveV3, *, index: RidocPackageIndexView | None=None) -> CoursePackage:
     lessons: list[Lesson] = []
     for lesson_id in archive.package.lesson_order:
@@ -239,11 +252,7 @@ def materialize_course_package(archive: RidocArchiveV3, *, index: RidocPackageIn
             commits.append(CommitRecord(id=node.id, label=label, message=message, branch_name=node.branch_name, created_at=node.created_at, parent_ids=[identity for identity in node.parent_ids if not is_v34(archive) or f'{lesson_id}/{identity}' in archive.nodes], operations=[], snapshot=snapshot, runtime_snapshot=None, metadata=metadata))
         document_states = {name: document_history_state(archive, lesson_id, name) for name in graph.branches if not any((isinstance(_node(archive, lesson_id, identity), RidocMergeEventNode) for identity in branch_sequence(archive, lesson_id, name)))}
         branches = {name: BranchRef(name=name, head_commit_id=continuation_node_id(archive, lesson_id, name) if is_v34(archive) else branch.head_node_id, base_commit_id=branch.base_node_id if f'{lesson_id}/{branch.base_node_id}' in archive.nodes else graph.node_order[0], document_cursor_commit_id=document_states[name]['current_document_node_id'] if name in document_states else branch.head_node_id, document_redo_commit_ids=document_states[name]['withdrawn_node_ids'] if name in document_states else [], node_refs=branch_refs_view(archive, lesson_id, branch) if is_v34(archive) else [], learning_node_ids=list(branch.learning_node_ids), learning_order_merged=branch.learning_order_merged or any((record.get('target_branch') == name for record in graph.merge_records)), replay_documents={identity: BoardDocument.model_validate(archive.documents[ref]) for identity, ref in (saved_replay(archive, lesson_id, branch.learning_node_ids, branch_name=name)['document_refs'] if is_v34(archive) else branch.replay_document_refs).items()}) for name, branch in graph.branches.items()}
-        current_head = branches[graph.current_branch].head_commit_id
-        learning_ids = branch_sequence(archive, lesson_id)
-        current_branch = graph.branches[graph.current_branch]
-        replay_refs = current_branch.replay_document_refs
-        current_document = archive_state(archive, lesson_id)['document'] if is_v34(archive) else applied_branch_replay(archive, lesson_id)['document'] if current_branch.document_cursor_node_id is not None else BoardDocument.model_validate(archive.documents[replay_refs[learning_ids[-1]]]) if current_branch.learning_node_ids else _document_at(archive, lesson_id, current_head)
+        current_document = current_branch_document(archive, lesson_id)
         lessons.append(Lesson(id=graph.id, title=graph.title, slug=graph.slug, summary=graph.summary, tags=list(graph.tags), board_document=current_document.model_copy(update={'title': graph.title}), teaching_guide=build_teaching_guide(graph.id, graph.title, current_document), history_graph=LessonHistoryGraph(branches=branches, commits=commits, current_branch=graph.current_branch), created_at=graph.created_at, updated_at=graph.updated_at))
     view = index or _index_view(archive)
     return CoursePackage(id=archive.package.id, title=archive.package.title, summary=archive.package.summary, tags=list(archive.package.tags), visibility=view.visibility, lessons=lessons, course_graph=[], resources=[], open_lesson_ids=list(view.open_lesson_ids), active_lesson_id=view.active_lesson_id, workspace_tab_order=list(view.workspace_tab_order), storage_kind='ridoc', ridoc_revision=view.revision, package_kind=archive.package.kind)
@@ -519,6 +528,20 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                 raise RidocV3Error('RIDOC index is unavailable')
             return RidocWorkspaceRecord(owner_user_id=owner_user_id, package_id=package_id, path=str(self.package_path(owner_user_id, package_id)), revision=current.revision.value, index=index)
 
+        if document is not None:
+            from openclass_core.services.board_change_review import review_board_change
+            if current.revision is None or current.revision.value != expected_revision:
+                raise RidocV3ConflictError("The course changed before this board could be checked")
+            if new_lesson is not None:
+                base = new_lesson.board_document
+            elif branch_action_kind is not None:
+                _, parent = resolve_history_branch_parent(current, lesson_id, branch_action_kind, branch_source_node_id)
+                base = document_at_history_node(current, lesson_id, parent)
+            else:
+                base = current_branch_document(current, lesson_id)
+            document = review_board_change(base, document.model_copy(update={"title": base.title}),
+                                           authored=document_source == "ai")
+
         def append(archive: RidocArchiveV3) -> None:
             _graph(archive, origin_lesson_id)
             lesson_id = new_lesson.id if new_lesson is not None else origin_lesson_id
@@ -573,6 +596,8 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                 from .interactive_visuals.table_binding import archive_table_edit, visual_resource_refs
                 result_document, generated = archive_table_edit(current_document, result_document, owner_user_id,
                                                                 archive, strict=True)
+                from openclass_core.services.board_change_review import review_board_change
+                result_document = review_board_change(current_document, result_document)
                 archive.assets.update(generated)
                 projected_refs = visual_resource_refs(archive, current_document, result_document)
             current_ref = store_document(archive.documents, current_document)
@@ -847,13 +872,18 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
         return commit_sequence_mutation(self, owner_user_id, package_id, expected_revision, transaction, merge)
 
     def commit_document(self, *, owner_user_id: str, package_id: str, lesson_id: str, expected_revision: str, transaction_id: str, document: BoardDocument, source: str='manual', label: str='Document update', scope_block_ids: list[str] | None=None, branch_action_kind: Literal['regenerate', 'fork'] | None=None, branch_source_node_id: str='') -> RidocWorkspaceRecord:
+        from openclass_core.services.board_change_review import review_board_change
         from .interactive_visuals.table_binding import archive_table_edit, visual_resource_refs
 
         def candidate(base, archive, original_input=None):
             proposed = document.model_copy(update={"title": base.title})
             if source == "manual" and not scope_block_ids:
-                return archive_table_edit(base, proposed, owner_user_id, archive, original_input=original_input)
-            return proposed, {}
+                proposed, assets = archive_table_edit(base, proposed, owner_user_id, archive, original_input=original_input)
+            else:
+                assets = {}
+            if document_changed(base, proposed) and (archive.revision is None or archive.revision.value != expected_revision):
+                raise RidocV3ConflictError("The course changed before this board could be checked")
+            return review_board_change(base, proposed, authored=source == "ai"), assets
 
         transaction = transaction_id.strip()
         if not transaction:
@@ -923,6 +953,15 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                 raise RidocV3Error('RIDOC index is unavailable')
             return RidocWorkspaceRecord(owner_user_id=owner_user_id, package_id=package_id, path=str(self.package_path(owner_user_id, package_id)), revision=current.revision.value, index=index)
 
+        if current.revision is None or current.revision.value != expected_revision:
+            raise RidocV3ConflictError("The course changed before this board could be checked")
+        if branch_action_kind is not None:
+            _, parent = resolve_history_branch_parent(current, lesson_id, branch_action_kind, branch_source_node_id)
+            checked_base = document_at_history_node(current, lesson_id, parent)
+        else:
+            checked_base = current_branch_document(current, lesson_id)
+        result_document, resources = candidate(checked_base, current)
+
         def append(archive: RidocArchiveV3) -> None:
             self.assert_action_not_deleted(owner_user_id=owner_user_id, package_id=package_id, lesson_id=lesson_id, transaction_id=transaction)
             graph = _graph(archive, lesson_id)
@@ -941,7 +980,8 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                 diverging = True
             input_state = _write_input_state(archive, lesson_id, input_sequence, parent_id)
             current_document = input_state['document']
-            result_document, resources = candidate(current_document, archive)
+            if current_document != checked_base:
+                raise RidocV3ConflictError("The checked board no longer matches the document being edited")
             content_changed = document_changed(current_document, result_document)
             rename_requested = source == 'manual' and bool(document.title.strip()) and (document.title.strip() != graph.title) and (branch_action_kind is None or document.title.strip() != current_document.title)
             if branch_action_kind is not None and rename_requested and (not content_changed):

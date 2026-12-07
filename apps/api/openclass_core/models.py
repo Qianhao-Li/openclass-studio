@@ -2555,6 +2555,7 @@ class DocumentSaveRequest(BaseModel):
     expected_ridoc_revision: str | None = Field(default=None, min_length=64, max_length=64)
     transaction_id: str | None = Field(default=None, min_length=1, max_length=200)
     history_branch_action: HistoryBranchAction | None = None
+    format_review_model: AIModelSelection | None = None
 
 class DocumentAIEditRequest(BaseModel):
     instruction: str

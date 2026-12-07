@@ -129,6 +129,16 @@ def _legacy_document_package(user_id: str, lesson_id: str) -> CoursePackageView:
     return package_view_for_lesson(workspace, package, lesson.id)
 
 def _save_document_request(lesson_id: str, request: DocumentSaveRequest, user_id: str, *, response_mode: Literal['full', 'delta']='full') -> CoursePackageView | DocumentSaveDelta:
+    from openclass_core.services.board_change_review import BoardValidationError, board_format_review, document_review_adapter
+    with board_format_review(document_review_adapter(request.format_review_model, user_id)):
+        try:
+            return _commit_document_request(lesson_id, request, user_id, response_mode=response_mode)
+        except BoardValidationError as exc:
+            raise HTTPException(status_code=422, detail=exc.detail()) from exc
+
+
+def _commit_document_request(lesson_id: str, request: DocumentSaveRequest, user_id: str, *, response_mode: Literal['full', 'delta']) -> CoursePackageView | DocumentSaveDelta:
+    from openclass_core.services.board_change_review import BoardValidationError
     if is_ridoc_lesson_for_user(user_id, lesson_id):
         expected_revision = (request.expected_ridoc_revision or '').strip()
         transaction_id = (request.transaction_id or '').strip()
@@ -151,6 +161,8 @@ def _save_document_request(lesson_id: str, request: DocumentSaveRequest, user_id
             record = store.commit_document(owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id, expected_revision=expected_revision, transaction_id=transaction_id, document=request.document, source='manual', label=request.label, branch_action_kind=branch_action.kind if branch_action else None, branch_source_node_id=branch_action.source_node_id if branch_action else '')
         except RidocV3ConflictError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except BoardValidationError:
+            raise
         except RidocV3Error as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         package = store.load_package(user_id, package_id=package_id)
@@ -266,7 +278,8 @@ async def save_document_beacon(lesson_id: str, request: Request, response_mode: 
         save_request = DocumentSaveRequest.model_validate(payload)
     except Exception as exc:
         raise HTTPException(status_code=400, detail='Invalid document save payload') from exc
-    return _save_document_request(lesson_id, save_request, user.id, response_mode=response_mode)
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(_save_document_request, lesson_id, save_request, user.id, response_mode=response_mode)
 
 @router.post('/api/lessons/{lesson_id}/document/ai-edit', response_model=ChatResponse)
 def ai_edit_document(lesson_id: str, request: DocumentAIEditRequest, user: UserView=Depends(current_user)) -> ChatResponse:

@@ -11,7 +11,10 @@ import type {
   SelectionRef,
 } from "../../types";
 
+import type { BoardReviewIssue } from "../../lib/board-validation";
+
 type BoardEditorPanelProps = {
+  validationIssues?: BoardReviewIssue[];
   historyPending?: boolean;
   readOnly?: boolean;
   activeLesson: Lesson;
@@ -109,6 +112,7 @@ function currentTeachingFocus(lesson: Lesson, previewCommit: CommitRecord | null
 }
 
 export function BoardEditorPanel({
+  validationIssues = [],
   historyPending = false,
   readOnly = false,
   activeLesson,
@@ -144,6 +148,24 @@ export function BoardEditorPanel({
 
   return (
     <section className="relative z-10 flex min-w-0 flex-col overflow-hidden bg-white shadow-[0_0_20px_rgba(0,0,0,0.02)]">
+      {validationIssues.length && !isPreviewMode && !isMergeMode ? (
+        <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950" role="alert" data-testid="board-validation-issues">
+          <p className="font-medium">The board draft is available for correction.</p>
+          <ul className="mt-1 max-h-28 list-disc overflow-auto pl-4">
+            {validationIssues.map((issue, index) => (
+              <li key={index} className="break-words">
+                {issue.block !== null ? "Block " + (issue.block + 1) + "." :
+                  issue.source_line !== null ? "Draft line " + issue.source_line + "." : null}
+                {" "}{issue.detail}{issue.excerpt ? <code className="ml-1 whitespace-pre-wrap">{issue.excerpt}</code> : null}
+              </li>
+            ))}
+          </ul>
+          <style>{validationIssues.flatMap(issue => Number.isInteger(issue.block) && issue.block !== null && issue.block >= 0
+            ? [`[data-board-viewport] .word-editor__content > :nth-child(${issue.block + 1})`] : [])
+            .join(",") + (validationIssues.some(issue => Number.isInteger(issue.block))
+              ? "{outline:2px solid #b45309;outline-offset:1px}" : "")}</style>
+        </div>
+      ) : null}
       {historyPending ? <p data-testid="history-pending-banner" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">History has pending changes. New conversations and board edits are paused. Keep or discard these changes when leaving Studio.</p> : null}
       {pendingHistoricalFork ? (
         <div

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { isMissingChatStreamFinalError } from "../../lib/api";
+import { BoardValidationRequestError, type BoardValidationFailure } from "../../lib/board-validation";
 import { useStudioApi } from "../../contexts/studio-api-context";
 import {
   mergeAgentActivityEvent,
@@ -70,6 +71,7 @@ type UseLessonChatAgentOptions = {
   updateLessonMessages: (lessonId: string, updater: (messages: ChatMessage[]) => ChatMessage[]) => void;
   updateLessonComposerState: (lessonId: string, updater: (current: LessonComposerState) => LessonComposerState) => void;
   setStreamingDocumentPreview: (lessonId: string, document: BoardDocument) => boolean;
+  preserveReviewDraft: (lesson: Lesson, failure: BoardValidationFailure, revision?: string | null, branchPreview?: boolean) => void;
   onTransientBoardFocusChange: (lessonId: string, focus: BoardFocusRef | null) => void;
   clearSelection: () => void;
   setError: Dispatch<SetStateAction<string | null>>;
@@ -161,6 +163,7 @@ export function useLessonChatAgent({
   updateLessonMessages,
   updateLessonComposerState,
   setStreamingDocumentPreview,
+  preserveReviewDraft,
   onTransientBoardFocusChange,
   clearSelection,
   setError,
@@ -956,6 +959,10 @@ export function useLessonChatAgent({
         return;
       }
       const rawErrorMessage = chatError instanceof Error ? chatError.message : "Chat failed";
+      if (chatError instanceof BoardValidationRequestError) {
+        preserveReviewDraft(requestLesson, chatError.failure,
+          payloadWithConversation.expected_ridoc_revision, Boolean(payloadWithConversation.history_branch_action));
+      }
       const isTransientNetworkError =
         rawErrorMessage.toLowerCase().includes("network error") ||
         rawErrorMessage.toLowerCase().includes("failed to fetch");
@@ -973,7 +980,7 @@ export function useLessonChatAgent({
           let refreshedPackage: CoursePackage | null = null;
           let refreshedLesson: Lesson | null = null;
           let recoveredCommit: CommitRecord | null = null;
-          let turnStatus: "running" | "finished" | null = null;
+          let turnStatus: "running" | "finished" | "failed" | null = null;
           let lastRefreshError: unknown = null;
           for (const delayMs of INTERRUPTED_CHAT_RECOVERY_DELAYS_MS) {
             await waitForInterruptedChatRecovery(delayMs);
@@ -985,8 +992,15 @@ export function useLessonChatAgent({
               const status = await api.getChatTurnStatus(requestLesson.id, {
                 session_id: identifiedPayload.session_id,
                 input_event_id: identifiedPayload.input_event_id,
+                turn_id: identifiedPayload.turn_id ?? undefined,
               }, repositoryId);
               turnStatus = status.status;
+              if (status.status === "failed" && status.board_validation) {
+                preserveReviewDraft(requestLesson, status.board_validation,
+                  payloadWithConversation.expected_ridoc_revision, Boolean(payloadWithConversation.history_branch_action));
+                updateLessonMessages(lessonId, current => current.filter(message => message.id !== pendingAssistantMessage.id));
+                return;
+              }
             } catch (statusError) {
               lastRefreshError = statusError;
             }
@@ -1113,7 +1127,7 @@ export function useLessonChatAgent({
       if (isRequestLessonActive()) {
         setError(userFacingError);
       }
-      if (rollbackOnFailure) {
+      if (rollbackOnFailure && !(chatError instanceof BoardValidationRequestError)) {
         restorePendingHistoricalFork();
       }
     } finally {
