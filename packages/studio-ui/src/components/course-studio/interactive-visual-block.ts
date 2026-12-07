@@ -4,6 +4,7 @@ import { Node as TiptapNode } from "@tiptap/core";
 import { requestFrameView, validSnapshot, type ReadingSnapshot } from "../board-visuals/reading-snapshot";
 import { api } from "../../lib/api";
 import { writeTextToClipboard } from "../../lib/clipboard";
+import { loadNearbyFigure } from "../board-visuals/nearby";
 
 type VisualView = {
   title: string;
@@ -61,6 +62,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
       dom.dataset.type = "interactive-visual-block";
       dom.dataset.componentId = node.attrs.componentId;
       dom.contentEditable = "false";
+      dom.setAttribute("aria-busy", "true");
 
       const toolbar = document.createElement("div");
       const heading = document.createElement("strong");
@@ -84,7 +86,8 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
 
       const frame = document.createElement("iframe");
       frame.title = node.attrs.title;
-      frame.hidden = true;
+      // Reserve the figure's height so preloading remains bounded to nearby blocks.
+      frame.style.visibility = "hidden";
       frame.setAttribute("sandbox", "allow-scripts");
       frame.referrerPolicy = "no-referrer";
       frame.style.height = Math.max(120, Math.min(1000, Number(node.attrs.height) || 560)) + "px";
@@ -96,7 +99,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
       preview.hidden = true;
       const caption = document.createElement("p");
       caption.className = "word-editor__interactive-caption";
-      dom.append(toolbar, frame, preview, status, caption);
+      dom.append(toolbar, status, frame, preview, caption);
 
       let view: VisualView | undefined;
       let reading: ReadingSnapshot | undefined;
@@ -104,6 +107,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
 
       function fallback() {
         clearTimeout(readyTimeout);
+        dom.setAttribute("aria-busy", "false");
         frame.hidden = true;
         preview.hidden = !view?.preview_png;
         copy.disabled = true;
@@ -116,6 +120,8 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         }
         if (event.data.type === "ready") {
           clearTimeout(readyTimeout);
+          frame.style.visibility = "visible";
+          dom.setAttribute("aria-busy", "false");
           status.textContent = "";
           copy.disabled = false;
           dom.dataset.visualReady = "true";
@@ -145,9 +151,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         }
       }, { signal: controller.signal });
 
-      const observer = new IntersectionObserver((entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
+      loadNearbyFigure(dom, controller.signal, () => {
         if (!lessonId || !/^[0-9a-f]{64}$/.test(node.attrs.artifactHash)) {
           fallback();
           return;
@@ -166,8 +170,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         }).catch(() => {
           if (!controller.signal.aborted) fallback();
         });
-      }, { rootMargin: "200px" });
-      observer.observe(dom);
+      });
 
       return {
         dom,
@@ -175,7 +178,6 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         stopEvent: (event) => toolbar.contains(event.target as Node),
         destroy() {
           controller.abort();
-          observer.disconnect();
           clearTimeout(readyTimeout);
         },
       };
