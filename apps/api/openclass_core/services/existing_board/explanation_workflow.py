@@ -1,4 +1,5 @@
 from __future__ import annotations
+from openclass_core.services.learner.continuity import teaching_input
 from openclass_core.services.chat.prompts.math_format import CHAT_MATH_FORMAT_CONTRACT
 import hashlib
 import json
@@ -46,7 +47,7 @@ def run_existing_board_explanation(*, adapter: AIExecutionAdapter, board_task: B
     directive = BoardExplanationDirective.model_validate(directive_response.output_parsed)
     directive = _bound_directive(directive, safe_focus)
     approved = directive.status == 'approved'
-    chatbot_payload: dict[str, object] = {'response_mode': 'approved_bounded_explanation' if approved else 'directive_status_only', 'board_explanation_directive': directive.model_dump(mode='json')}
+    chatbot_payload: dict[str, object] = {**(teaching_input() if approved else {}), 'response_mode': 'approved_bounded_explanation' if approved else 'directive_status_only', 'board_explanation_directive': directive.model_dump(mode='json')}
     if approved:
         if source_context:
             chatbot_payload['verified_source_context'] = source_context

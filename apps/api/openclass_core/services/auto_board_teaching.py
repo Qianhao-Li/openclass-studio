@@ -1,4 +1,5 @@
 from __future__ import annotations
+from openclass_core.services.learner.continuity import teaching_input
 from openclass_core.services.chat.prompts.math_format import CHAT_MATH_FORMAT_CONTRACT
 import hashlib
 import json
@@ -87,7 +88,7 @@ def _teach_section(*, compact_goal: str = '', owner_user_id: str, lesson_id: str
         directive = BoardExplanationDirective.model_validate(directive_response.output_parsed)
         if directive.status != 'approved' or not directive.target_excerpt.strip():
             raise RuntimeError(directive.reason or 'board_explanation_not_approved')
-        explanation_payload = {**original_payload, **({'response_format': 'single_sentence'} if compact_goal else {}), 'board_explanation_directive': directive.model_dump(mode='json'), 'resolved_target_heading': section.heading, 'teaching_context': {'is_opening_unit': requested_index == 0, 'has_next_unit': requested_index + 1 < len(guide.section_plans)}}
+        explanation_payload = {**teaching_input(), **original_payload, **({'response_format': 'single_sentence'} if compact_goal else {}), 'board_explanation_directive': directive.model_dump(mode='json'), 'resolved_target_heading': section.heading, 'teaching_context': {'is_opening_unit': requested_index == 0, 'has_next_unit': requested_index + 1 < len(guide.section_plans)}}
         complete_text = getattr(adapter, 'complete_text', None)
         if callable(complete_text):
 

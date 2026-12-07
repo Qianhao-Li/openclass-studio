@@ -1738,6 +1738,7 @@ class ExternalSourceReference(BaseModel):
 
 class ChatRequest(BaseModel):
     board_visual_mode: Literal["proactive", "on_request"] | None = None
+    learner_timezone: str | None = Field(default=None, max_length=100, exclude_if=lambda v: not v)
     message: str
     session_id: str | None = Field(default=None, min_length=1, max_length=160)
     turn_id: str | None = Field(default=None, min_length=1, max_length=200)
@@ -1805,6 +1806,10 @@ class TurnDecision(BaseModel):
         description="Shortest verbatim instruction asking for a teaching session on a self-contained topic. Leave empty for a question.")
     board_input_basis: Literal["unspecified", "self_contained_concept"] = Field(default="unspecified", exclude_if=lambda v: v == "unspecified")
     concept_observation: ConceptObservation | None = Field(default=None, exclude_if=lambda v: v is None)
+    practice_follow_up: bool = Field(default=False, exclude_if=lambda v: not v)
+    personal_review: bool = Field(default=False, exclude_if=lambda v: not v)
+    asks_practice_hint: bool = Field(default=False, exclude_if=lambda v: not v)
+    answers_practice: bool = Field(default=False, exclude_if=lambda v: not v)
     intent: TurnIntent
     learning_flow: LearningFlow = 'none'
     board_write_opt_out: bool = False

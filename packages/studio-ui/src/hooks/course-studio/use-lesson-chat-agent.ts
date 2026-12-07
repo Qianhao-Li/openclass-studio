@@ -503,7 +503,9 @@ export function useLessonChatAgent({
       textChatSessionId = createTextChatSessionId();
       textChatSessionIdsRef.current.set(lessonId, textChatSessionId);
     }
-    const identifiedPayload = freezeTextChatTurnIdentity(payload, textChatSessionId);
+    const identifiedPayload = freezeTextChatTurnIdentity({
+      ...payload, learner_timezone: payload.learner_timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }, textChatSessionId);
     const payloadWithConversation: ChatRequestPayload = {
       ...identifiedPayload,
       expected_ridoc_revision:

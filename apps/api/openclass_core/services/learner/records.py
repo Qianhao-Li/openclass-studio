@@ -27,8 +27,11 @@ def goal_view(row, evidence, timezone_name):
     usable = (
         not row["session_id"] or learning_session_scope.get() is not None or row["saved_repository"]
     )
+    last = next((r for r in reversed(evidence) if r["result"] not in {"pending","void"}), None)
     return {
         "id": row["id"],
+        "last_result": last["result"] if last else None,
+        "last_hint_used": bool(last and last["hint_used"]),
         "title": row["title"],
         "lesson_id": row["origin_lesson"],
         "material": json.loads(row["material_json"]) if row["material_json"] and usable else None,

@@ -11,6 +11,7 @@ from openclass_core.services.ai_execution_adapter import build_ai_execution_adap
 from openclass_core.services.ai_model_catalog import resolve_text_model_selection
 
 from . import materials
+from .continuity import prior_answers
 from .models import CheckContent, Grading
 from .policy import project
 from .records import check_view
@@ -96,12 +97,7 @@ def generate(owner, req):
                 return check_view(cached)
             goal = owned(conn, "learner_goals", owner, req.goal_id)
             prefs = preferences(conn, owner)
-            recent = conn.execute(
-                """SELECT content_json,result,feedback,hint_used FROM learner_checks
-                WHERE goal_id=? AND answered_at IS NOT NULL AND result NOT IN ('void','pending')
-                ORDER BY answered_at DESC,id LIMIT 4""",
-                (req.goal_id,),
-            ).fetchall()
+            prior = prior_answers(conn, owner, req.goal_id) if prefs["personalize"] else []
             state = project(attempts(conn, owner, req.goal_id), timezone_name=prefs["timezone"])
         if req.lesson_id:
             materials.owned_lesson(owner, req.lesson_id)
@@ -118,22 +114,13 @@ def generate(owner, req):
             content = _recall(item, req.language)
         else:
             selection = selected_model(owner, req.text_model)
-            prior = [
-                {
-                    "question": json.loads(r["content_json"])["question"],
-                    "result": r["result"],
-                    "feedback": r["feedback"],
-                    "assisted": bool(r["hint_used"]),
-                }
-                for r in recent
-            ]
             content = role(
                 owner,
                 selection,
                 CheckContent,
                 """
 Generate one fresh transfer question for the given objective. If there is a selected text, it must suffice
-to answer the question without an unseen diagram. Cover the relevant difficulty in new wording.
+to answer the question without an unseen diagram. Target the specific error shown by the previous learner answer using a different situation. When the learner used a hint, test the same step unaided and keep a progressively smaller hint optional. A single correct repeated answer is not transfer.
 For choice mode give 2–5 plausible distinct choices and a zero-based correct_index. For written mode
 use no choices and a null index. reference is the correct answer and specific grading criteria;
 feedback explains the reasoning. The optional hint must not disclose the answer.""",

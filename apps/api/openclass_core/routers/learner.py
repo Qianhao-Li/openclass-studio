@@ -1,5 +1,7 @@
 """Account-owned practice and review. The authenticated principal supplies the owner."""
 
+from openclass_core.services.learner.classroom import QuizHint, QuizSubmission, board_quiz, reveal_board_hint
+from openclass_core.services.learner.continuity import default_review_here
 from fastapi import APIRouter, Depends, Response
 
 from openclass_core.services.learner import assessment, materials, records, review
@@ -92,3 +94,16 @@ def suggest_review_goals(request: ReviewRequest, user=Depends(current_user)):
 @router.put("/preferences")
 def save_preferences(request: Preferences, user=Depends(current_user)):
     return records.set_preferences(user.id, request)
+
+@router.post("/lessons/{lesson_id}/quiz-answers")
+def save_classroom_quiz(lesson_id: str, request: QuizSubmission, user=Depends(current_user)):
+    return board_quiz(user.id, lesson_id, request)
+
+
+@router.post("/lessons/{lesson_id}/review-here")
+def use_previous_practice(lesson_id: str, user=Depends(current_user)):
+    return default_review_here(user.id, lesson_id)
+
+@router.post("/lessons/{lesson_id}/quiz-hints")
+def save_classroom_hint(lesson_id: str, request: QuizHint, user=Depends(current_user)):
+    return reveal_board_hint(user.id, lesson_id, request)

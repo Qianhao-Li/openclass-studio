@@ -26,6 +26,7 @@ class ReviewFilters(Input):
     topic: str = Field(default="", max_length=300)
     since: date | None = None
     until: date | None = None
+    evidence: Literal["any", "mistakes", "hints", "mistakes_or_hints"] = "any"
     status: Literal["any", "needs_practice", "due"] = "any"
 
     @model_validator(mode="after")
@@ -50,7 +51,7 @@ Parse a learner's explicit request for a personal review into optional filters. 
 subject, concept or skill belongs in topic. Generic references to earlier material or performance
 leave topic empty. Use inclusive calendar dates in the supplied timezone for when an attempt
 happened. 'Last month' is the previous calendar month. 'Due today' uses status due with no
-attempt-date filter. Ask for weaknesses only when requested. Never invent goals, dates or answers.""",
+attempt-date filter. Ask for weaknesses only when requested. Use evidence mistakes for explicit wrong answers, hints for explicit hint use, and mistakes_or_hints when either qualifies. Never invent goals, dates or answers.""",
         {
             "request": req.request,
             "today": datetime.now(timezone.utc).astimezone(zone).date().isoformat(),
@@ -69,8 +70,8 @@ def match_goals(owner, current, filters, zone):
     clause, args = visible(owner)
     with connection() as conn:
         rows = conn.execute(
-            f"""SELECT c.goal_id,c.content_json,c.feedback,c.answered_at FROM learner_checks c
-             JOIN learner_goals g ON c.goal_id=g.id WHERE g.owner_user_id=? AND {clause}
+            f"""SELECT c.goal_id,c.content_json,c.feedback,c.answered_at,c.result,c.hint_used FROM learner_checks c
+             JOIN learner_goals g ON c.goal_id=g.id AND c.owner_user_id=g.owner_user_id WHERE g.owner_user_id=? AND {clause}
              AND c.answered_at IS NOT NULL AND c.result NOT IN ('pending','void') ORDER BY c.answered_at DESC,c.id""",
             (owner, *args),
         ).fetchall()
@@ -78,6 +79,9 @@ def match_goals(owner, current, filters, zone):
     for row in rows:
         day = datetime.fromisoformat(row["answered_at"]).astimezone(zone).date()
         if filters.since and day < filters.since or filters.until and day > filters.until:
+            continue
+        wrong, aided = row["result"] in {"incorrect","partial"}, bool(row["hint_used"])
+        if filters.evidence == "mistakes" and not wrong or filters.evidence == "hints" and not aided or filters.evidence == "mistakes_or_hints" and not (wrong or aided):
             continue
         recent.setdefault(row["goal_id"], row)
     items = []
@@ -90,7 +94,7 @@ def match_goals(owner, current, filters, zone):
             and goal["state"] not in {"checking", "practice"}
         ):
             continue
-        if (filters.since or filters.until or filters.status == "needs_practice") and not evidence:
+        if (filters.since or filters.until or filters.status == "needs_practice" or filters.evidence != "any") and not evidence:
             continue
         text = goal["title"]
         if evidence:
