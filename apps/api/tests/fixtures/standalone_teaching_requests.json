@@ -1,0 +1,8 @@
+[
+  {"message":"请系统讲解相变的原因。","phrase":"请系统讲解","subject":"相变","explicit":true},
+  {"message":"那么相变为什么会吸热？","phrase":"","subject":"相变","explicit":false},
+  {"message":"讨论“请系统讲解”这句话是什么意思？","phrase":"请系统讲解","subject":"这句话","explicit":false},
+  {"message":"Could you teach me about lens focus?","phrase":"teach me","subject":"lens focus","explicit":true},
+  {"message":"Why does lens focus shift?","phrase":"Why does lens focus shift?","subject":"lens focus","explicit":false},
+  {"message":"What about lens focus?","phrase":"lens focus","subject":"lens focus","explicit":false}
+]
