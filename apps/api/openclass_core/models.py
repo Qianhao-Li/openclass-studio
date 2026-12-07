@@ -1731,6 +1731,7 @@ class ExternalSourceReference(BaseModel):
         return self
 
 class ChatRequest(BaseModel):
+    learner_timezone: str | None = Field(default=None, max_length=100, exclude_if=lambda v: not v)
     message: str
     session_id: str | None = Field(default=None, min_length=1, max_length=160)
     turn_id: str | None = Field(default=None, min_length=1, max_length=200)
@@ -1794,6 +1795,9 @@ class TurnEnvelope(BaseModel):
     has_source_query_scope: bool = False
 
 class TurnDecision(BaseModel):
+    personal_review: bool = Field(default=False, exclude_if=lambda v: not v)
+    asks_practice_hint: bool = Field(default=False, exclude_if=lambda v: not v)
+    answers_practice: bool = Field(default=False, exclude_if=lambda v: not v)
     intent: TurnIntent
     learning_flow: LearningFlow = 'none'
     board_write_opt_out: bool = False

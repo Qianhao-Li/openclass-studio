@@ -257,6 +257,12 @@ export function Practice({
             </>
           )}
         </p>
+        {goal.last_result && (
+          <p className="text-sm text-stone-600">
+            {t(goal.last_result)} ·{" "}
+            {t(goal.last_hint_used ? "assisted" : "withoutHint")}
+          </p>
+        )}
         <details className="mt-2 text-sm text-stone-600">
           <summary>{t("whyState")}</summary>
           <p>{t(reason[goal.state])}</p>

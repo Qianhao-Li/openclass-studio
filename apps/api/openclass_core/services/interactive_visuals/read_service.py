@@ -45,6 +45,7 @@ def visual_view(archive: RidocArchiveV3, digest: str) -> dict[str, str]:
     else:
         srcdoc = sandbox_document(artifact, channel=channel)
     return {
+        **({"spec":artifact.spec.model_dump(mode="json")} if isinstance(artifact,ComponentArtifact) and artifact.spec.engine=="activity" else {}),
         "channel": channel,
         "title": artifact.spec.title,
         "description": artifact.spec.description,

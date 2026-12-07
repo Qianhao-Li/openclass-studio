@@ -10,6 +10,8 @@ export type Material = {
 };
 export type Score = "correct" | "incorrect" | "partial" | "pending" | "void";
 export type Goal = {
+  last_result?: "correct" | "partial" | "incorrect" | null;
+  last_hint_used?: boolean;
   id: string;
   lesson_id: string;
   title: string;
@@ -79,6 +81,11 @@ export function learningApi(session?: string) {
   const send = <T>(path: string, data: unknown, method = "POST") =>
     request<T>(root + path, { method, body: JSON.stringify(data) });
   return {
+    reviewHere: (lesson: string) =>
+      send<{ goals: string[] }>(
+        "/lessons/" + encodeURIComponent(lesson) + "/review-here",
+        {},
+      ),
     keep: () => send<{ keeping: boolean }>("/keep", {}),
     suggest: (
       request: string,

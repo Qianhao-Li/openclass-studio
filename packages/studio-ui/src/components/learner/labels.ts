@@ -1,5 +1,6 @@
 export const studyLabels = {
   en: {
+    reviewHere:"Review earlier practice in this lesson",
     whyState: "Why this status?",
     showEvidence: "Show the latest contributing answer",
     whyUnchecked: "No scored answer is available for this goal yet.",
@@ -111,6 +112,7 @@ export const studyLabels = {
     close: "Close",
   },
   "zh-CN": {
+    reviewHere: "在本课复习以前的练习",
     whyState: "为什么是这个状态？",
     showEvidence: "查看最近一次有效作答",
     whyUnchecked: "这个目标还没有可用于判断的作答。",

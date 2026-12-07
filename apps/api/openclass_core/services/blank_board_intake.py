@@ -1,4 +1,5 @@
 from __future__ import annotations
+from openclass_core.services.learner.continuity import prompt_suffix
 from openclass_core.services.chat.prompts.math_format import CHAT_MATH_FORMAT_CONTRACT
 import json
 import time
@@ -422,7 +423,7 @@ def _ordinary_chat_user_prompt(request: ChatRequest, *, conversation_text: str) 
     if conversation_text:
         sections.append(f'Recent conversation:\n{conversation_text}')
     sections.append(f'Current user message:\n{request.message}')
-    return '\n\n'.join(sections)
+    return '\n\n'.join(sections) + prompt_suffix()
 
 def _latest_requirement_run_id(lesson: Lesson) -> str | None:
     return _active_requirement_state_from_history(lesson).run_id

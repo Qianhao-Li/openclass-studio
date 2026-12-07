@@ -11,7 +11,6 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from openclass_core.services import workspace_state
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS learner_goals (
@@ -92,6 +91,8 @@ def conflict(message):
 def connection(write=False, *, owner=None):
     # Use the active installation's private business store. Courses, source data and
     # credentials have separate authorities. Tests and local Studio use their own path.
+    from openclass_core.services import workspace_state
+
     path = Path(workspace_state.DATABASE_PATH)
     scope = workspace_state.learning_session_scope.get()
     guard = scope.ridoc_store.sessions.lock(scope.session_id) if write and scope else nullcontext()
@@ -149,6 +150,8 @@ def _database(path, write, owner):
 
 
 def visible(owner):
+    from openclass_core.services import workspace_state
+
     scope = workspace_state.learning_session_scope.get()
     if scope is None:
         return "g.retained=1", ()

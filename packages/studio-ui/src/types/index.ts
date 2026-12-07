@@ -1636,6 +1636,7 @@ export interface BoardDecision {
 }
 
 export interface ChatRequestPayload {
+  learner_timezone?: string;
   message: string;
   session_id?: string;
   turn_id?: string;
