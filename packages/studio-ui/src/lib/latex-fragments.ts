@@ -48,6 +48,11 @@ function latinWordsAreFormulaLike(value: string) {
   return true;
 }
 
+function isCompactProduct(token: string) {
+  return /^[+\-−]?[A-Za-zα-ωΑ-Ω]{2,3}$/.test(token) &&
+    (/^[+\-−]|[A-Zα-ωΑ-Ω]/.test(token) || !/[aeiou]/.test(token));
+}
+
 export function isLikelyDelimitedMath(value: string, explicit = false) {
   const compact = value.trim().replace(TRAILING_SENTENCE_MARKS, "").replace(LEADING_SENTENCE_MARKS, "");
   const validationText = latexValidationText(compact);
@@ -57,7 +62,7 @@ export function isLikelyDelimitedMath(value: string, explicit = false) {
     return false;
   }
   return (
-    (explicit && /^[+\-−]?[A-Za-zα-ωΑ-Ω]{2,3}$/.test(validationText)) ||
+    (explicit && isCompactProduct(validationText)) ||
     (explicit && /^\d+(?:\.\d+)?(?:\s*:\s*\d+(?:\.\d+)?)+$/.test(validationText)) ||
     hasStrongMathSignal(compact) ||
     /^[+\-−][A-Za-zα-ωΑ-Ω]$/.test(validationText) ||
