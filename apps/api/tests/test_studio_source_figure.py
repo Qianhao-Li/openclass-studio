@@ -1,5 +1,6 @@
 """A locally authored figure retains only its checked diagram and offline viewer in the course."""
 
+import json
 import hashlib
 import io
 
@@ -86,3 +87,20 @@ def test_comparison_with_a_ratio_preserves_writer_markdown():
     from openclass_core.services.rich_document import looks_like_html_content
     assert not looks_like_html_content(r"At half speed, \(v<P/f\). Next compare \(a>0\).")
     assert looks_like_html_content('<p title="a > b">Text</p>')
+
+
+def test_replacement_must_be_verified_with_the_original_pixels():
+    from openclass_core.services.original_visual_preparation import OriginalVisualReview
+    from openclass_core.services.source_figure_redraw import assess_presentation
+    replacement = {"form":"mindmap", "title":"Relations", "description":"The two source categories.",
+                   "data":{"label":"Whole", "children":[{"label":"Group A"},{"label":"Group B"}]}}
+    calls=[]
+    def review(candidate, instructions):
+        calls.append(candidate)
+        correcting = candidate is None
+        return OriginalVisualReview(decision="approve", readable=True, complete=True, useful=True,
+            reason="Both labels checked", redraw_faithful=not correcting,
+            corrected_redraw_json=json.dumps(replacement) if correcting else "")
+    _, accepted, _ = assess_presentation(None, can_redraw=True, review=review)
+    assert len(calls)==2 and calls[0] is None and calls[1]==accepted
+    assert accepted.title=="Relations"
