@@ -80,3 +80,9 @@ if __name__ == "__main__":
     with TemporaryDirectory() as folder, pytest.MonkeyPatch.context() as patch:
         _, saved, *_ = source_figure_course(Path(folder), patch)
         shutil.copyfile(saved.path, sys.argv[1])
+
+
+def test_comparison_with_a_ratio_preserves_writer_markdown():
+    from openclass_core.services.rich_document import looks_like_html_content
+    assert not looks_like_html_content(r"At half speed, \(v<P/f\). Next compare \(a>0\).")
+    assert looks_like_html_content('<p title="a > b">Text</p>')

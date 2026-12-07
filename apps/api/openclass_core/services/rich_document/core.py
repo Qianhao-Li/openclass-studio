@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable
 from functools import lru_cache
 from html.parser import HTMLParser
+from markdown_it.common.html_re import attribute as html_attribute
 from pathlib import Path
 from typing import Any
 from docx import Document as DocxDocument
@@ -34,7 +35,7 @@ _LATEX_ENVIRONMENT_RE = re.compile('\\\\(?:begin|end)\\{[A-Za-z*]+\\}')
 _LATEX_CHEM_ARGUMENT_RE = re.compile('\\\\(?:ce|pu)\\{[^{}]*\\}')
 _MIXED_MATH_TEXT_RE = re.compile('([\\u3400-\\u9fff，。；：、]+)')
 _HTML_BLOCK_RE = re.compile('<(?P<tag>h[1-6]|p|li|blockquote)\\b[^>]*>.*?</(?P=tag)>', re.IGNORECASE | re.DOTALL)
-_HTML_CONTENT_RE = re.compile('</?(?:h[1-6]|p|ul|ol|li|table|thead|tbody|tfoot|tr|td|th|strong|em|blockquote|br|div|section)\\b[^>]*>', re.IGNORECASE)
+_HTML_CONTENT_RE = re.compile(rf"</?(?:h[1-6]|p|ul|ol|li|table|thead|tbody|tfoot|tr|td|th|strong|em|blockquote|br|div|section){html_attribute}*\s*/?>", re.IGNORECASE)
 _DELIMITED_MATH_RE = re.compile('\\\\\\[([\\s\\S]+?)\\\\\\]|\\\\\\((.+?)\\\\\\)|\\$\\$([\\s\\S]+?)\\$\\$|\\$(?!\\$)([^$\\n]+?)\\$(?!\\$)')
 _TRAILING_SENTENCE_MARKS_RE = re.compile('[\\s.,，。；;:：]+$')
 _LEADING_SENTENCE_MARKS_RE = re.compile('^[\\s.,，。；;:：]+')
