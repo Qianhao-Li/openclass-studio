@@ -1,6 +1,6 @@
 from __future__ import annotations
 from openclass_core.services.learner import continuity as learner_continuity
-from openclass_core.services.learner.conversation import retain_committed_answer
+from openclass_core.services.learner.conversation import continue_after_hint, retain_committed_answer
 import hashlib
 import json
 import sqlite3
@@ -256,6 +256,7 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
     initial_lesson = lesson_context.lesson
     initial_document = initial_lesson.board_document.model_copy(deep=True)
     gate = prepared_gate or route_chat_request(lesson_id, request, user_id=user_id, on_agent_activity=on_agent_activity)
+    gate = continue_after_hint(gate,user_id,initial_lesson)
     active_interaction = gate.decision.continuation == 'interaction_session'
     if prepared_gate is not None and (not active_interaction):
         active_interaction = _active_interaction_owns_turn(lesson_id, user_id=user_id)

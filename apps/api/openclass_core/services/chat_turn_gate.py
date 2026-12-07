@@ -15,7 +15,7 @@ Set personal_review only for an explicit request to use the student's own earlie
 or due work in another lesson. Reading a new document, reviewing the current text, scheduling someone else's
 practice, or requesting generic revision is not a request for personal history.
 Set answers_practice only when the learner makes their own attempt at a substantive exercise previously posed
-by the tutor. Choosing a topic, asking for a hint, quoting a sample, or asking a new question is not an attempt.
+by the tutor. A proposed rule, intermediate calculation or method offered for judgement is an attempt even when voiced as a question and even without a final answer. Leave practice_follow_up false; the server checks the previous private classroom turn itself. Choosing a topic, asking for a hint, quoting a sample, or asking a new question is not an attempt.
 Set asks_practice_hint when a learner wants a nudge on the tutor's current exercise and intends to keep trying.
 Set neither practice flag when the learner specifically asks to edit the board, prepare a new lesson or start a different task.
 A genuine answer or request for a hint belongs to the current learning exercise. These flags grant no document access or write permission."""
@@ -72,7 +72,7 @@ def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on
                 learning_flow = 'teach' if explicit_teaching and learning_flow != 'generate_only' else 'generate_only'
     if learning_flow == 'generate_only':
         explicit_teaching = False
-    decision = parsed_decision.model_copy(update={'intent': intent, 'learning_flow': learning_flow, 'explicit_teaching_request': explicit_teaching, 'continuation': 'none', 'board_access': 'state_check_only' if intent == 'learning_need' else 'forbidden', 'relation_to_active': parsed_decision.relation_to_active if intent == 'learning_need' else 'none'})
+    decision = parsed_decision.model_copy(update={"practice_follow_up": False, 'intent': intent, 'learning_flow': learning_flow, 'explicit_teaching_request': explicit_teaching, 'continuation': 'none', 'board_access': 'state_check_only' if intent == 'learning_need' else 'forbidden', 'relation_to_active': parsed_decision.relation_to_active if intent == 'learning_need' else 'none'})
     if (decision.intent == "learning_need" and (decision.answers_practice or decision.asks_practice_hint)
         and not envelope.explicit_action and not envelope.references and not envelope.has_attachments
         and not envelope.has_source_query_scope and not envelope.has_formula_ink

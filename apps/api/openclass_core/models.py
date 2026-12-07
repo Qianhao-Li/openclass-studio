@@ -1795,6 +1795,7 @@ class TurnEnvelope(BaseModel):
     has_source_query_scope: bool = False
 
 class TurnDecision(BaseModel):
+    practice_follow_up: bool = Field(default=False, exclude_if=lambda v: not v)
     personal_review: bool = Field(default=False, exclude_if=lambda v: not v)
     asks_practice_hint: bool = Field(default=False, exclude_if=lambda v: not v)
     answers_practice: bool = Field(default=False, exclude_if=lambda v: not v)

@@ -174,6 +174,8 @@ def for_turn(owner, lesson, request, decision, model):
         instruction = "Give one small hint for the current exercise and invite another attempt. Keep its solution hidden."
     elif getattr(decision, "answers_practice", False):
         instruction = "Evaluate the learner's actual answer to the tutor's current question. Explain the specific error or what was demonstrated. Distinguish uncertainty from an incorrect answer."
+    elif getattr(decision, "practice_follow_up", False):
+        instruction = "Continue the same exercise in chat. Evaluate any method or answer the learner just offered; answer requests for clarification without assigning a grade."
     practice_token = _practice.set(instruction)
     token = _teaching.set(context)
     try:

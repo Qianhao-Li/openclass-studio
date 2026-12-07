@@ -61,6 +61,100 @@ def grade_for_scope(verdict, feedback):
     return verdict.result
 
 
+def remember_hint(owner, lesson, request, response):
+    exchange = matching_exchange(owner, lesson, request, response)
+    if exchange is None:
+        return
+    (node_id, _, _, _), _ = exchange
+    with connection(True, owner=owner) as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS learner_classroom_hints(
+          owner_user_id TEXT NOT NULL,lesson_id TEXT NOT NULL,node_id TEXT NOT NULL,
+          created_at TEXT NOT NULL,PRIMARY KEY(owner_user_id,lesson_id,node_id))""")
+        conn.execute(
+            "INSERT OR IGNORE INTO learner_classroom_hints VALUES(?,?,?,?)",
+            (owner, lesson, node_id, stamp()),
+        )
+        conn.execute(
+            """DELETE FROM learner_classroom_hints WHERE owner_user_id=? AND lesson_id=? AND node_id NOT IN
+          (SELECT node_id FROM learner_classroom_hints WHERE owner_user_id=? AND lesson_id=? ORDER BY created_at DESC,node_id LIMIT 8)""",
+            (owner, lesson, owner, lesson),
+        )
+
+
+def personal_hints(owner, lesson):
+    with connection() as conn:
+        if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='learner_classroom_hints'"
+        ).fetchone():
+            return {
+                r[0]
+                for r in conn.execute(
+                    "SELECT node_id FROM learner_classroom_hints WHERE owner_user_id=? AND lesson_id=?",
+                    (owner, lesson),
+                )
+            }
+    return set()
+
+
+def continue_after_hint(gate, owner, lesson):
+    from dataclasses import replace
+    from openclass_core.services import workspace_state
+    from openclass_core.services.ridoc_learning_sequence import branch_sequence
+
+    decision, envelope = gate.decision, gate.envelope
+    if (
+        decision.intent != "learning_need"
+        or decision.learning_flow != "teach"
+        or decision.explicit_teaching_request
+        or decision.personal_review
+        or decision.answers_practice
+        or decision.asks_practice_hint
+        or decision.relation_to_active not in {"continue", "supplement"}
+        or envelope.explicit_action
+        or envelope.references
+        or envelope.has_attachments
+        or envelope.has_formula_ink
+        or envelope.has_source_query_scope
+        or getattr(decision, "board_revision_instruction", "")
+        or not private_classroom()
+    ):
+        return gate
+    ids = personal_hints(owner, lesson.id)
+    if not ids:
+        return gate
+    store = workspace_state.get_ridoc_workspace_store()
+    if store.package_id_for_lesson(owner, lesson.id):
+        archive = store.load_archive(owner, lesson_id=lesson.id)
+        chain = branch_sequence(archive, lesson.id)
+        last = chain[-1] if chain else ""
+    else:
+        from .materials import _legacy_pairs
+
+        last = next((entry[0] for entry in _legacy_pairs(lesson)), "")
+    if last not in ids:
+        return gate
+    # A follow-up belongs to the current exercise. The evidence extractor still has
+    # to identify a substantive, verbatim student claim before it can count as an answer.
+    return replace(
+        gate,
+        decision=decision.model_copy(
+            update={
+                "practice_follow_up": True,
+                "board_write_opt_out": True,
+                "learning_flow": "none",
+            }
+        ),
+        trace=gate.trace.model_copy(
+            update={
+                "matched_rules": [
+                    *gate.trace.matched_rules,
+                    "follow_up_to_committed_personal_hint",
+                ]
+            }
+        ),
+    )
+
+
 def retain_committed_answer(fn):
     @wraps(fn)
     def wrapped(lesson_id, request, *args, **kwargs):
@@ -71,11 +165,21 @@ def retain_committed_answer(fn):
             not kwargs.get("_ridoc_scoped")
             and request.turn_id
             and not workspace_state.current_ridoc_turn_workspace_scope()
-            and getattr(response.turn_decision, "answers_practice", False)
+            and any(
+                getattr(response.turn_decision, field, False)
+                for field in (
+                    "answers_practice",
+                    "asks_practice_hint",
+                    "practice_follow_up",
+                )
+            )
             and private_classroom()
         ):
             try:
-                capture(kwargs["user_id"], lesson_id, request, response)
+                if getattr(response.turn_decision, "asks_practice_hint", False):
+                    remember_hint(kwargs["user_id"], lesson_id, request, response)
+                else:
+                    capture(kwargs["user_id"], lesson_id, request, response)
             except Exception:
                 # A profile projection cannot invalidate an already committed course turn.
                 # Replaying the same completed turn retries this projection with the same receipt.
@@ -93,7 +197,7 @@ def matching_exchange(owner, lesson, request, response):
     from openclass_core.services import workspace_state
 
     store = workspace_state.get_ridoc_workspace_store()
-    hint_turns = set()
+    hint_turns = personal_hints(owner, lesson)
     if response.ridoc_revision:
         archive = store.load_archive(owner, lesson_id=lesson)
         tx = (
@@ -118,12 +222,6 @@ def matching_exchange(owner, lesson, request, response):
         for node_id in reversed(ids[:-1]):
             m = archive.nodes[f"{lesson}/{node_id}"]
             if isinstance(m, RidocMessageNode):
-                decision = m.decision_metadata.get("turn_decision")
-                if (
-                    isinstance(decision, dict)
-                    and decision.get("asks_practice_hint") is True
-                ):
-                    hint_turns.add(m.id)
                 pairs.append((m.id, m.user_message, m.assistant_message, m.created_at))
                 if len(pairs) == 8:
                     break
@@ -337,7 +435,8 @@ def capture(owner, lesson, request, response):
             verdict.hint_quote
             and verdict.hint_request
             and any(
-                (not verdict.hint_turn_id or verdict.hint_turn_id == item["id"])
+                item["requested_hint"]
+                and (not verdict.hint_turn_id or verdict.hint_turn_id == item["id"])
                 and contains_quote(verdict.hint_request, item["student"])
                 and contains_quote(verdict.hint_quote, item["teacher"])
                 for item in prior[ask:]
