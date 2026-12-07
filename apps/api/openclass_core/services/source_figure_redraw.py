@@ -46,6 +46,13 @@ the figure in another component or a screenshot gallery. Use only the supplied m
 items with an explicit recreation_marker, follow their supplied editable placement contract."""
 
 
+def authors_source_figures(schema):
+    from .original_visual_groups import GroupRedrawDraft
+    from .original_visual_preparation import AssessedVisualInspection
+
+    return schema in (AssessedVisualInspection, GroupRedrawDraft)
+
+
 class FigureData(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 

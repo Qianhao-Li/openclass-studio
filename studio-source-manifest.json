@@ -165,7 +165,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/ai_execution_adapter.py",
-      "sha256": "b50dabc13a32bd3e792c0943abc13a9f1e5520032d2d29db0d4c76a0bcc829d0",
+      "sha256": "ff9efe6cb6417bddfec8111d5a35182873f623ca40da36ec39f1a386753c0cc5",
       "source": "apps/api/app/services/ai_execution_adapter.py",
       "facade": true
     },
@@ -1287,7 +1287,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/pi_agent_runtime.py",
-      "sha256": "0d7bfee801603cee837de0b3c451c41bb37b8b515dc00c1b56b329fc576270be",
+      "sha256": "893c9994688cf7951ded7b558ee047a8b6940b44562437054cf21f0d5d19c7c5",
       "source": "apps/api/app/services/pi_agent_runtime.py",
       "facade": true
     },
@@ -2109,7 +2109,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/source_figure_redraw.py",
-      "sha256": "c6212fed6e8561c5a1e0a06ee5869db77a2dbcc5e77bb2f7f53ed1e47ec4a9d3",
+      "sha256": "e1c0aafbe0cb5dfcc5f1c7ac9128cceeed20d54b76a4cb14841433cff22a17a3",
       "source": "apps/api/app/services/source_figure_redraw.py",
       "facade": false
     },

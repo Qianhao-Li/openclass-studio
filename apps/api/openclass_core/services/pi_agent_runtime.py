@@ -267,7 +267,7 @@ def _stage_image_inputs(image_inputs: list[str], *, workspace: Path, preserve_im
         staged.append(image_path)
     return staged
 
-def _run_streaming_pi_process(command: list[str], *, input_text: str, cwd: Path, env: dict[str, str], timeout: int, recorder: _PiActivityRecorder, is_cancelled: Callable[[], bool] | None) -> subprocess.CompletedProcess[str]:
+def _run_streaming_pi_process(command: list[str], *, input_text: str, cwd: Path, env: dict[str, str], timeout: int | None, recorder: _PiActivityRecorder, is_cancelled: Callable[[], bool] | None) -> subprocess.CompletedProcess[str]:
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, cwd=cwd, env=env)
     register_provider_process(process)
     stdout_lines: list[str] = []
@@ -300,7 +300,7 @@ def _run_streaming_pi_process(command: list[str], *, input_text: str, cwd: Path,
         process.stdin.close()
     except BrokenPipeError:
         pass
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout if timeout is not None else None
     terminal_received_at: float | None = None
     completed_from_terminal_event = False
     while process.poll() is None:
@@ -310,8 +310,8 @@ def _run_streaming_pi_process(command: list[str], *, input_text: str, cwd: Path,
             stderr_thread.join()
             recorder.fail('The user stopped the current model request.')
             raise CodexTurnCancelledError('Pi turn was cancelled')
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        remaining = deadline - time.monotonic() if deadline is not None else None
+        if remaining is not None and remaining <= 0:
             _terminate_process(process)
             stdout_thread.join()
             stderr_thread.join()
@@ -326,7 +326,7 @@ def _run_streaming_pi_process(command: list[str], *, input_text: str, cwd: Path,
                 completed_from_terminal_event = True
                 break
         try:
-            process.wait(timeout=min(PI_PROCESS_POLL_SECONDS, remaining))
+            process.wait(timeout=PI_PROCESS_POLL_SECONDS if remaining is None else min(PI_PROCESS_POLL_SECONDS, remaining))
         except subprocess.TimeoutExpired:
             continue
     returncode = 0 if completed_from_terminal_event else int(process.returncode or 0)
@@ -582,8 +582,12 @@ def _validated_service_tier(provider: str, service_tier: str | None) -> str | No
         raise RuntimeError('The selected Pi model does not support this service tier')
     return normalized
 
-def _pi_request_timeout_seconds() -> int:
+def _pi_request_timeout_seconds(*, long_running: bool = False) -> int | None:
     raw = (os.getenv('OPENCLASS_PI_REQUEST_TIMEOUT_SECONDS') or '').strip()
+    from .ai_call_budget import current_ai_call_budget
+    budget = current_ai_call_budget() if long_running else None
+    if not raw and long_running:
+        return max(1, int(budget.remaining_seconds())) if budget is not None else None
     if not raw:
         return PI_REQUEST_TIMEOUT_SECONDS
     try:
@@ -592,7 +596,7 @@ def _pi_request_timeout_seconds() -> int:
         raise RuntimeError('OPENCLASS_PI_REQUEST_TIMEOUT_SECONDS must be an integer') from exc
     if not 30 <= timeout <= 30 * 60:
         raise RuntimeError('OPENCLASS_PI_REQUEST_TIMEOUT_SECONDS must be between 30 and 1800 seconds')
-    return timeout
+    return min(timeout, max(1, int(budget.remaining_seconds()))) if budget is not None else timeout
 
 def _assistant_text(stdout: str) -> str:
     final_text = ''
@@ -686,7 +690,7 @@ class PiTextClient:
         return command
 
     @guarded_codex_process
-    def _run_once(self, *, system_prompt: str, user_prompt: str, turn_id: str, request_id: str, on_activity: Callable[[AgentActivityEvent], None] | None, on_text_delta: Callable[[str], None] | None, image_inputs: list[str] | None, is_cancelled: Callable[[], bool] | None, preserve_image_bytes: bool=False) -> str:
+    def _run_once(self, *, system_prompt: str, user_prompt: str, turn_id: str, request_id: str, on_activity: Callable[[AgentActivityEvent], None] | None, on_text_delta: Callable[[str], None] | None, image_inputs: list[str] | None, is_cancelled: Callable[[], bool] | None, preserve_image_bytes: bool=False, long_running: bool=False) -> str:
         load_root_dotenv()
         if preserve_image_bytes and (not image_inputs):
             raise RuntimeError('Original PDF page reading requires image attachments')
@@ -727,7 +731,7 @@ class PiTextClient:
             image_paths = _stage_image_inputs(image_inputs or [], workspace=temporary_path, preserve_image_bytes=preserve_image_bytes, provider=self.provider, model=self.model)
             if preserve_image_bytes:
                 _write_private_text(temporary_path / '.pi' / 'settings.json', json.dumps({'images': {'autoResize': False, 'blockImages': False}}))
-            timeout_seconds = _pi_request_timeout_seconds()
+            timeout_seconds = _pi_request_timeout_seconds(long_running=long_running)
             recorder = _PiActivityRecorder(turn_id=turn_id, request_id=request_id, owner_user_id=self.owner_user_id, lesson_id=str(current_ai_log_context().get('lesson_id') or '') or None, provider=self.provider, model=self.model, request_kind=request_id.rsplit(':', 2)[-2], callback=on_activity, on_text_delta=on_text_delta)
             billing: BillingService | None = None
             reservation_active = False
@@ -782,7 +786,7 @@ class PiTextClient:
         ai_usage_logger.log_model_run_event('completed', run_id=request_id, provider=self.provider, model=self.model, status='completed', user_id=self.owner_user_id, turn_id=turn_id, request_kind=recorder.request_kind, output_data={'character_count': len(output_text), 'sha256': hashlib.sha256(output_text.encode()).hexdigest()} if recorder.request_kind != 'text' else {'text': output_text}, usage=recorder.usage, metadata=recorder.timing_payload())
         return output_text
 
-    def _run(self, *, system_prompt: str, user_prompt: str, turn_id: str, request_kind: str, on_activity: Callable[[AgentActivityEvent], None] | None, on_text_delta: Callable[[str], None] | None=None, image_inputs: list[str] | None=None, is_cancelled: Callable[[], bool] | None=None, preserve_image_bytes: bool=False) -> str:
+    def _run(self, *, system_prompt: str, user_prompt: str, turn_id: str, request_kind: str, on_activity: Callable[[AgentActivityEvent], None] | None, on_text_delta: Callable[[str], None] | None=None, image_inputs: list[str] | None=None, is_cancelled: Callable[[], bool] | None=None, preserve_image_bytes: bool=False, long_running: bool=False) -> str:
         for attempt in range(PI_TRANSIENT_RETRY_ATTEMPTS + 1):
             attempt_emitted_text = False
 
@@ -792,7 +796,7 @@ class PiTextClient:
                 if on_text_delta is not None:
                     on_text_delta(delta)
             try:
-                return self._run_once(system_prompt=system_prompt, user_prompt=user_prompt, turn_id=turn_id, request_id=f'{turn_id}:{request_kind}:{attempt + 1}', on_activity=on_activity, on_text_delta=publish_text_delta if on_text_delta is not None else None, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes)
+                return self._run_once(system_prompt=system_prompt, user_prompt=user_prompt, turn_id=turn_id, request_id=f'{turn_id}:{request_kind}:{attempt + 1}', on_activity=on_activity, on_text_delta=publish_text_delta if on_text_delta is not None else None, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes, long_running=long_running)
             except RuntimeError as error:
                 if attempt_emitted_text or attempt >= PI_TRANSIENT_RETRY_ATTEMPTS or (not (_is_transient_pi_error(error) or (preserve_image_bytes and 'fetch failed' in str(error).casefold()))):
                     raise
@@ -802,7 +806,7 @@ class PiTextClient:
         raise RuntimeError('Pi model request failed after a transient retry')
 
     @guarded_codex_call
-    def parse(self, *, system_prompt: str, user_prompt: str, schema: type[StructuredModel], image_inputs: list[str] | None=None, on_activity: Callable[[AgentActivityEvent], None] | None=None, is_cancelled: Callable[[], bool] | None=None, preserve_image_bytes: bool=False) -> PiStructuredResponse:
+    def parse(self, *, system_prompt: str, user_prompt: str, schema: type[StructuredModel], image_inputs: list[str] | None=None, on_activity: Callable[[AgentActivityEvent], None] | None=None, is_cancelled: Callable[[], bool] | None=None, preserve_image_bytes: bool=False, long_running: bool=False) -> PiStructuredResponse:
         turn_id = new_id('piturn')
         activity_by_id: dict[str, AgentActivityEvent] = {}
         activity_order: list[str] = []
@@ -818,7 +822,7 @@ class PiTextClient:
             return [activity_by_id[event_id] for event_id in activity_order]
         schema_text = json.dumps(schema.model_json_schema(), ensure_ascii=False, separators=(',', ':'))
         structured_system_prompt = f'{system_prompt}\n\nReturn one valid JSON object matching this JSON schema. Do not wrap it in Markdown and do not add prose outside the JSON.\nJSON schema: {schema_text}'
-        output_text = self._run(system_prompt=structured_system_prompt, user_prompt=user_prompt, turn_id=turn_id, request_kind='primary', on_activity=record_activity, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes)
+        output_text = self._run(system_prompt=structured_system_prompt, user_prompt=user_prompt, turn_id=turn_id, request_kind='primary', on_activity=record_activity, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes, long_running=long_running)
         validation_event = AgentActivityEvent(turn_id=turn_id, stage='verify', label='OpenClass is validating the model result', status='running', role='OpenClass', metadata={'kind': 'structured_validation', 'detail': f'Checking the result against the {schema.__name__} schema.', 'agent_backend': 'pi', 'provider': self.provider, 'model': self.model})
         record_activity(validation_event)
         try:
