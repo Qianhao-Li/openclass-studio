@@ -293,7 +293,11 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
     provider_generation_finished = False
     ai_usage_logger.log_event('blank_board_generation_started', provider=provider, model=model, lesson_id=lesson.id, requirement_run_id=run_id, requirement_version_id=frozen_version_id, requirement_retry=frozen_retry, source_reference_count=len(outcome.requirement.source_grounding.confirmed_references))
     try:
-        generation_result, generated_content = generate_board(user_id, model, outcome.requirement, outcome.teaching_plan, 'article', is_cancelled, record_activity)
+        from openclass_core.services.interactive_visuals.local_presentation import prepare_writer_outline
+        from openclass_core.services.interactive_visuals.presentation_planning import requirement_brief
+        guidance = prepare_writer_outline(adapter, requirement_brief(outcome.requirement, outcome.teaching_plan),
+                                          owner=user_id, on_activity=record_activity, is_cancelled=is_cancelled)
+        generation_result, generated_content = generate_board(user_id, model, outcome.requirement, outcome.teaching_plan + guidance, 'article', is_cancelled, record_activity)
         provider_generation_finished = True
         ai_usage_logger.log_event('blank_board_provider_generation_completed', provider=provider, model=model, lesson_id=lesson.id, requirement_run_id=run_id, requirement_version_id=frozen_version_id, elapsed_ms=round((time.monotonic() - generation_started_at) * 1000), generated_character_count=len(generated_content))
         merge_unreported_activity(getattr(generation_result, 'activity', []))
@@ -334,8 +338,8 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
             visual_insertion_metadata.update({'board_visual_registered': getattr(generation_result, 'registered_visuals', []), 'board_visual_excluded': getattr(generation_result, 'excluded_visuals', []), 'board_visual_warnings': getattr(generation_result, 'visual_warnings', [])})
         from openclass_core.services.compact_board_reading import prepare_compact_answer
         next_document, compact_goal = prepare_compact_answer(next_document, outcome.requirement)
-        from openclass_core.services.interactive_visuals.local_concept_authoring import add_frozen_illustration
-        next_document = add_frozen_illustration(next_document, outcome.requirement, request, owner=user_id,
+        from openclass_core.services.interactive_visuals.local_presentation import add_initial_presentations
+        next_document = add_initial_presentations(next_document, outcome.requirement, request, owner=user_id,
             lesson_id=lesson.id, adapter=adapter, on_activity=record_activity, is_cancelled=is_cancelled)
         current_lesson.learning_requirements = None
         commit_operations(current_lesson, operations=[], label='Agent board generation', message='The agent generated the board from a frozen learning requirement.', new_document=next_document, metadata={'kind': 'board_document_generation', 'user_message': request.message, 'assistant_message': '', 'assistant_message_source': _activity_backend(current_activity()), 'agent_backend': _activity_backend(current_activity()), 'follow_up_suggestions': generation_follow_up_suggestions, 'document_changed': True, 'board_state_before': 'empty', 'board_state_after': 'non_empty', 'requirement_run_id': run_id, 'requirement_version_id': frozen_version_id, 'requirement_ready_version_id': ready_version_id, 'requirement_phase': 'consumed', 'frozen_requirement_payload': requirement_payload, 'teaching_plan': outcome.teaching_plan, 'active_requirement_sheet_after': None, 'learning_clarification_after': clarification_payload, 'requirement_cleared': True, 'board_generation_codex_thread_id': generation_result.thread_id, 'board_generation_codex_turn_id': generation_result.turn_id, 'codex_model': model, 'ai_provider': provider, 'ai_model': model, 'codex_branch': branch_name, 'codex_base_commit_id': generation_base_commit_id, 'requirement_retry': frozen_retry, 'board_generation_action': request.board_generation_action, 'post_generation_action_requested': request.post_generation_action, 'original_source_input_parts': getattr(generation_result, 'source_input_parts', []), 'auto_teaching_started': False, 'board_content_extent': 'article', **visual_insertion_metadata, 'agent_activity': [event.model_dump(mode='json') for event in current_activity()]})

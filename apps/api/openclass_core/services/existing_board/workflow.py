@@ -304,13 +304,17 @@ def _execute_ready_mutation(*, lesson_id: str, lesson: Lesson, request: ChatRequ
     execution = bind_and_execute_board_mutation(draft=planned.plan, document=lesson.board_document, current_commit_id=base_head_id, resolved_focus=focus, confirmed_write_anchors=write_anchors)
     if execution.status != 'applied' or execution.execution_audit is None:
         raise ExistingBoardWorkflowError(f'The mutation was rejected before persistence: {execution.reason}')
+    from .write_scope import verify_materialization
+    from .mutation_plan import board_document_hash
+    from openclass_core.services.interactive_visuals.local_presentation import reflect_local_write
+    before_visuals = execution.document
     if planned.original_preparation is not None:
-        from .write_scope import verify_materialization
-        before_visuals = execution.document
         execution.document = planned.original_preparation.apply_visuals(before_visuals.model_copy(deep=True), lesson_id=lesson_id)
-        verify_materialization(before_visuals, execution.document, execution.authored_blocks)
-        from openclass_core.services.existing_board.mutation_plan import board_document_hash
-        execution.execution_audit.document_hash_after = board_document_hash(execution.document)
+    execution.document = reflect_local_write(execution.document, owner=user_id, lesson_id=lesson_id, adapter=adapter,
+        original=lesson.board_document, authorized_span=(before_visuals, execution.authored_blocks),
+        on_activity=on_agent_activity, is_cancelled=is_cancelled)
+    verify_materialization(before_visuals, execution.document, execution.authored_blocks)
+    execution.execution_audit.document_hash_after = board_document_hash(execution.document)
     task.mutation_plan = planned.plan.model_dump(mode='json')
     roles.extend([_role_execution('content_planner_editor', selected_model, ['board_task_sheet', 'resolved_target_excerpt', 'version_identity']), _role_execution('backend_mutation_executor', None, ['bounded_mutation_plan', 'current_document', 'version_identity'], document_write_allowed=True)])
     explanation_directive = None

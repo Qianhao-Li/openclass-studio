@@ -6,6 +6,12 @@ import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
 const require = createRequire(new URL("../package.json", import.meta.url));
+await build({
+  stdin: { contents: 'export * from "three"; export { OrbitControls } from "three/addons/controls/OrbitControls.js";', resolveDir: fileURLToPath(root) },
+  outfile: ".cache/interactive-visuals/three.js", bundle: true, minify: true,
+  format: "iife", globalName: "OpenClassThree", target: "es2020", legalComments: "inline",
+});
+
 const screenshot = resolve(dirname(require.resolve("modern-screenshot")), "..");
 const captureNotice = await readFile(resolve(screenshot, "LICENSE"), "utf8");
 await build({
