@@ -55,7 +55,11 @@ ctx has root (scene element), time, progress (0..1), parameters, seed, random(in
 images (bundled data URLs), THREE, OrbitControls. render is synchronous, independent of call
 order and reproducible for any time/parameters. ctx.random(index) is deterministic: do not use
 Math.random, wall clocks or self-running animation. A process must visibly change as time changes.
-The platform supplies all declared controls, timeline, playback and reset, so do not duplicate them.
+The platform supplies all declared controls, timeline, playback and reset. For direct manipulation
+inside a diagram, an event on the depicted object may call ctx.setParameter(id,value) for a declared
+range, or ctx.seek(value) in a process. Map pointer coordinates into model units, preserve constraints,
+and bind events once. Both the native slider and the diagram act on the same authoritative input.
+Use these methods only in an input event, never while rendering. Keep the native keyboard alternative.
 For a stage-mode timeline with N stage names, use N equal intervals over [0,duration],
 matching the platform dropdown: stage i starts at i*duration/N and duration completes the last stage.
 Parameter changes pause playback without changing time; the Reset button restores defaults and time zero.
@@ -87,14 +91,14 @@ def plan_visual(adapter, *, instruction: str, excerpt: str, images: list[str], e
 
 def generate_visual(adapter, *, spec: InteractiveVisualSpec, excerpt: str, images: list[str],
                     existing=None, source_delivery=None, is_cancelled=None, on_activity=None,
-                    verifier=verify_artifact, turn_id="interactive-validation", instruction="") -> InteractiveVisualArtifact:
+                    verifier=verify_artifact, turn_id="interactive-validation", instruction="", interaction_evidence=None) -> InteractiveVisualArtifact:
     from openclass_core.services.ai_call_budget import AICallBudget, bind_ai_call_budget, current_ai_call_budget
     if is_cancelled and is_cancelled(): raise ValueError("Interactive generation was cancelled")
     if spec.content_model is None:
         raise ValueError("New visualization generation requires a frozen content model")
     if spec.formula_plot is not None:
         from .formula_rendering import render_formula_plot
-        return render_formula_plot(spec, verifier=verifier, is_cancelled=is_cancelled)
+        return render_formula_plot(spec, verifier=verifier, is_cancelled=is_cancelled, interaction_evidence=interaction_evidence)
     runtime, styles, vendor = runtime_source(), runtime_styles(), vendor_source(spec.dimension)
     from .three_program import ThreeSceneProgram, compile_source, PROMPT as THREE_PROMPT
     schema, prompt = (ThreeSceneProgram, THREE_PROMPT) if spec.dimension == "3d" else (VisualSource, SOURCE_PROMPT)
@@ -149,6 +153,8 @@ def generate_visual(adapter, *, spec: InteractiveVisualSpec, excerpt: str, image
                 excerpt=excerpt, images=images, source=source, evidence=evidence,
                 source_delivery=source_delivery, existing=existing, on_activity=on_activity, is_cancelled=is_cancelled)
             if on_activity: on_activity(event.model_copy(update={"status":"completed"}))
+            if interaction_evidence is not None:
+                interaction_evidence.update(evidence)
             return verified
         except Exception as error:
             if event is not None and on_activity:

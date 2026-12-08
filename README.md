@@ -93,3 +93,5 @@ Browser regressions distinguish local/offline flows and account-connection UI
 from live official-account authorization and provider billing acceptance.
 
 Bounded Board edits preserve surrounding rich-text nodes and their identities. In an imported RIDOC measurement course, a manual table correction recalculates declared differences and its linked chart in the same revision. An explicitly authorized AI edit can update the same bound results. Earlier chart versions remain available in history. A removed source leaves a labeled snapshot, and an explanation whose recorded inputs changed is marked for review. The offline conformance course in `apps/api/tests/fixtures/bound-measurements.ridoc` uses synthetic values.
+
+For an explanation of a changing relationship, validate each independent input in the saved lesson. Hold the other conditions fixed, operate the input, and record the visible dependent result before and after. Compare a fresh OpenClass lesson with the same natural-language question in ChatGPT. Include playback or direct manipulation, native keyboard controls, reset and offline reopening when the teaching example uses them.

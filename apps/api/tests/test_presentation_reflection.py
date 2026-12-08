@@ -375,3 +375,50 @@ def test_prewrite_decisions_are_in_the_writers_brief_and_the_whole_board_review(
         outline=goals,
     )
     assert all(payload["outline"] == observations for _, payload in adapter.calls)
+
+
+def test_adjustable_relationships_get_a_working_model_across_topics():
+    from openclass_core.services.interactive_visuals.presentation_reflection import PresentationChoice
+    from openclass_core.services.interactive_visuals.presentation_interaction import interaction_choice
+
+    # A capacity relationship and a spatial construction use the same decision path.
+    for change, response in [("staff on duty", "queue length"), ("separation", "shape")]:
+        edits = [{"change": change, "observe": response, "held_fixed": ["other conditions"]}]
+        outline = [{"adjustments": edits}]
+        candidate = PresentationChoice(**choice(1, "scene", response), outline_goal=1)
+        resolved = interaction_choice(candidate, outline, {}, {"scene": "", "experiment": ""})
+        assert resolved.choice == "experiment"
+        assert resolved.adjustments[0].observe == response
+        unsupported = candidate.model_copy(update={"adjustments": []})
+        assert interaction_choice(unsupported, outline, {}, {"experiment": ""}).choice == "scene"
+
+    static = PresentationChoice(**choice(1, "echarts", "Compare recorded years"))
+    assert interaction_choice(static, [], {}, {"experiment": ""}).choice == "echarts"
+
+
+def test_existing_static_view_or_playback_cannot_cover_two_independent_inputs():
+    from openclass_core.services.interactive_visuals.presentation_reflection import PresentationChoice
+    from openclass_core.services.interactive_visuals.presentation_interaction import interaction_choice
+
+    edits = [{"change": "progress", "observe": "path"}, {"change": "capacity", "observe": "waiting time"}]
+    plan = PresentationChoice(**choice(1, "existing", "Explore the process"),
+                              adjustments=edits, existing_anchor=2, existing_controls=["timeline","capacity"])
+    choices = {"experiment": "", "scene": ""}
+    formerly_static = {2: {"representation": {"title": "Final state"}}}
+    assert interaction_choice(plan, [], formerly_static, choices).choice == "experiment"
+    timing_only = {2: {"representation": {"timeline": {"duration": 10}}}}
+    assert interaction_choice(plan, [], timing_only, choices).choice == "experiment"
+    timing_only[2]["representation"]["controls"] = [{"id": "capacity", "observable": "wait"}]
+    assert interaction_choice(plan, [], timing_only, choices).choice == "existing"
+
+
+def test_preference_still_applies_when_a_reflected_goal_is_promoted_to_interactive():
+    doc = build_document(title="Operating hours", content_text="With demand fixed, capacity affects waiting time.")
+    candidate = {**choice(1, "scene", "Read waiting time"),
+                 "adjustments": [{"change": "capacity", "observe": "waiting time"}]}
+    seen = []
+    def permitted(section, labels, choice):
+        seen.append(choice)
+        return choice != "experiment"
+    assert run(doc, Planner([candidate]), allowed=permitted) is doc
+    assert seen == ["experiment"]

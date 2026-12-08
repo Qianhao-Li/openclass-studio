@@ -8,12 +8,12 @@ from .models import InteractiveVisualArtifact, VisualSource
 from .runtime import ROOT, STATIC, runtime_source, runtime_styles
 
 
-def render_formula_plot(spec, *, verifier, is_cancelled=None):
+def render_formula_plot(spec, *, verifier, is_cancelled=None, interaction_evidence=None):
     check_cancelled(is_cancelled)
     vendor = ROOT / ".cache/interactive-visuals/jsxgraph.js"
     if not vendor.is_file():
         raise RuntimeError("JSXGraph is unavailable; run npm run build:interactive-runtime")
-    return verify_formula(spec, vendor.read_text(), verifier, is_cancelled)
+    return verify_formula(spec, vendor.read_text(), verifier, is_cancelled, interaction_evidence)
 
 
 def plot_source(explanation, coverage):
@@ -26,7 +26,7 @@ def plot_source(explanation, coverage):
     )
 
 
-def verify_formula(spec, vendor_script, verifier, is_cancelled):
+def verify_formula(spec, vendor_script, verifier, is_cancelled, interaction_evidence=None):
     coverage = [ContentBinding(content_id=item.id, selector=f'[data-plot-value="{item.id}"]',
                 observation_keys=[item.id]) for item in spec.content_model.elements]
     source = plot_source(spec.description, coverage)
@@ -41,4 +41,6 @@ def verify_formula(spec, vendor_script, verifier, is_cancelled):
         probes_checked=len(evidence.get("probes", [])),
         control_gestures_checked=len(evidence.get("control_interactions", [])),
         camera_gestures_checked=bool(evidence.get("camera_interactions")))
+    if interaction_evidence is not None:
+        interaction_evidence.update(evidence)
     return result
