@@ -14,7 +14,6 @@ type CourseStudioPageShellProps = {
   error: string | null;
   tabs: ReactNode;
   accountMenu: ReactNode;
-  learningAction?: ReactNode;
   selectionPopover?: ReactNode;
   children: ReactNode;
   onReturnHome: () => void;
@@ -69,7 +68,6 @@ export function CourseStudioPageShell({
   error,
   tabs,
   accountMenu,
-  learningAction,
   selectionPopover,
   children,
   onReturnHome,
@@ -126,7 +124,6 @@ export function CourseStudioPageShell({
 
           <div className="flex shrink-0 items-center gap-4">
             <div className="mr-12 flex items-center gap-1 border-l border-gray-200 pl-4">
-              {learningAction}
               <button
                 type="button"
                 onClick={() => onRightSidebarOpenChange(!rightSidebarOpen)}
