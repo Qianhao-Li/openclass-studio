@@ -15,7 +15,7 @@ CAPABILITIES = {
     "mermaid": "A process or dependency graph with actual directed and labelled relationships.",
     "markmap": "A hierarchy of topics and their subordinate concepts or examples.",
     "openui": "A compact composition with shared local state, existing controls, SVG and multiple coordinated views.",
-    "experiment": "A working animated process, construction, simulation or interactive model with observable state changes and a timeline.",
+    "experiment": "An adjustable model comparing independent inputs and dependent results; a process can additionally play or seek through intermediate states.",
 }
 
 FORMAT_GUIDE = {
@@ -114,6 +114,9 @@ with necessary labels and a caption explaining what to observe. Avoid repeating 
                 spec = validate(value, on_activity, is_cancelled)
                 artifact = build(owner, spec)
                 preview = inspect(owner, artifact, is_cancelled)
+                if engine == "openui" and plan.adjustments and not preview.get("interactions"):
+                    raise ValueError("The displayed model has no tested input that changes its dependent content")
+
                 if any(view.get("overflow") for view in preview.get("viewports", [])):
                     raise ValueError("A visible case overflows the available width")
             issue = ""

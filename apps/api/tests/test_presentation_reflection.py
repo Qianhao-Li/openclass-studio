@@ -375,3 +375,86 @@ def test_prewrite_decisions_are_in_the_writers_brief_and_the_whole_board_review(
         outline=goals,
     )
     assert all(payload["outline"] == observations for _, payload in adapter.calls)
+
+
+def test_adjustable_relationships_get_a_working_model_across_topics():
+    from openclass_core.services.interactive_visuals.presentation_reflection import PresentationChoice
+    from openclass_core.services.interactive_visuals.presentation_interaction import interaction_choice
+
+    # A capacity relationship and a spatial construction use the same decision path.
+    for change, response in [("staff on duty", "queue length"), ("separation", "shape")]:
+        edits = [{"change": change, "observe": response, "held_fixed": ["other conditions"]}]
+        outline = [{"adjustments": edits}]
+        candidate = PresentationChoice(**choice(1, "scene", response), outline_goal=1)
+        resolved = interaction_choice(candidate, outline, {}, {"scene": "", "experiment": ""})
+        assert resolved.choice == "experiment"
+        assert resolved.adjustments[0].observe == response
+        unsupported = candidate.model_copy(update={"adjustments": []})
+        assert interaction_choice(unsupported, outline, {}, {"experiment": ""}).choice == "scene"
+
+    static = PresentationChoice(**choice(1, "echarts", "Compare recorded years"))
+    assert interaction_choice(static, [], {}, {"experiment": ""}).choice == "echarts"
+
+
+def test_existing_static_view_or_playback_cannot_cover_two_independent_inputs():
+    from openclass_core.services.interactive_visuals.presentation_reflection import PresentationChoice
+    from openclass_core.services.interactive_visuals.presentation_interaction import interaction_choice
+
+    edits = [{"change": "progress", "observe": "path"}, {"change": "capacity", "observe": "waiting time"}]
+    plan = PresentationChoice(**choice(1, "existing", "Explore the process"),
+                              adjustments=edits, existing_anchor=2, existing_controls=["timeline","capacity"])
+    choices = {"experiment": "", "scene": ""}
+    formerly_static = {2: {"representation": {"title": "Final state"}}}
+    assert interaction_choice(plan, [], formerly_static, choices).choice == "experiment"
+    timing_only = {2: {"representation": {"timeline": {"duration": 10}}}}
+    assert interaction_choice(plan, [], timing_only, choices).choice == "experiment"
+    timing_only[2]["representation"]["controls"] = [{"id": "capacity", "observable": "wait"}]
+    assert interaction_choice(plan, [], timing_only, choices).choice == "existing"
+
+
+def test_preference_still_applies_when_a_reflected_goal_is_promoted_to_interactive():
+    doc = build_document(title="Operating hours", content_text="With demand fixed, capacity affects waiting time.")
+    candidate = {**choice(1, "scene", "Read waiting time"),
+                 "adjustments": [{"change": "capacity", "observe": "waiting time"}]}
+    seen = []
+    def permitted(section, labels, choice):
+        seen.append(choice)
+        return choice != "experiment"
+    assert run(doc, Planner([candidate]), allowed=permitted) is doc
+    assert seen == ["experiment"]
+
+
+def test_complex_planning_and_review_respect_selected_effort_and_outer_deadline(monkeypatch):
+    import time
+    from openclass_core.services.ai_call_budget import AICallBudget, bind_ai_call_budget, current_ai_call_budget
+    from openclass_core.services.interactive_visuals.model_call import interactive_model_call
+
+    monkeypatch.delenv("OPENCLASS_INTERACTIVE_MODEL_TIMEOUT_SECONDS", raising=False)
+    adapter = SimpleNamespace(reasoning_effort="max")
+    with interactive_model_call(adapter) as selected:
+        assert 1190 < selected.remaining_seconds() <= 1200
+    parent = AICallBudget(time.monotonic() + 42, 2000, 5000)
+    with bind_ai_call_budget(parent), interactive_model_call(adapter) as bounded:
+        assert current_ai_call_budget() is bounded
+        assert bounded.deadline_monotonic == parent.deadline_monotonic
+        assert bounded.max_output_tokens == 2000 and bounded.max_output_chars == 5000
+    monkeypatch.setenv("OPENCLASS_INTERACTIVE_MODEL_TIMEOUT_SECONDS", "90")
+    with interactive_model_call(adapter) as configured:
+        assert 85 < configured.remaining_seconds() <= 90
+
+
+def test_failed_simulation_tries_a_checked_interactive_alternative_with_the_same_input():
+    doc = build_document(title="Capacity", content_text="Output equals capacity multiplied by active hours.")
+    choice_data = {**choice(1, "experiment", "Control output"),
+                   "adjustments":[{"change":"capacity","observe":"output","held_fixed":["active hours"]}]}
+    attempts = []
+    def materialize(plan, evidence):
+        attempts.append((plan.choice,plan.adjustments[0].observe))
+        if plan.choice == "experiment":
+            raise ValueError("Incomplete plan")
+        return {"type":"interactiveVisualBlock","attrs":{"componentId":"accepted","artifactHash":"a"*64,
+                "title":"Change capacity"}},{"interactions":[{"from": 2,"to": 6}]}
+    result = reflect_presentations(doc, context=context(doc), capabilities={"experiment":"", "openui":""},
+        allowed=lambda *args: True,render=materialize,adapter=Planner([choice_data]),owner="author",lesson_id="lesson")
+    assert attempts == [("experiment","output"),("openui","output")]
+    assert result.content_json["content"][-1]["attrs"]["componentId"] == "accepted"

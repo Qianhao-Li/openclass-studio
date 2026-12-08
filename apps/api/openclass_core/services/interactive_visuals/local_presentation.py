@@ -177,7 +177,9 @@ def add_presentations(
 
     def inspect(_owner, artifact, cancelled):
         check_cancelled(cancelled)
-        html = component_page(artifact, resources.__getitem__)
+        def resource(digest):
+            return resources[digest] if digest in resources else stage.archive.assets[digest]
+        html = component_page(artifact, resource)
         env = {
             k: v
             for k, v in os.environ.items()
@@ -210,7 +212,13 @@ def add_presentations(
             artifact = parse_artifact(raw, digest)
             from .presentation_reflection import describe_representation
 
-            return describe_representation(artifact)
+            rendered = None
+            if getattr(artifact.spec, "engine", None) == "openui":
+                try:
+                    rendered = inspect(owner, artifact, is_cancelled)
+                except (KeyError, RuntimeError, ValueError, TimeoutError, subprocess.TimeoutExpired):
+                    check_cancelled(is_cancelled)
+            return describe_representation(artifact, rendered=rendered)
         return {"title": node.get("attrs", {}).get("title", "")}
 
     capabilities = {k: v for k, v in CAPABILITIES.items() if k != "openui"}
@@ -240,10 +248,13 @@ def add_presentations(
 
     def render(plan, evidence):
         if plan.choice == "experiment":
+            from .presentation_interaction import interaction_instruction, summarize_gestures
+            measurements = {}
+            instruction = interaction_instruction(plan)
             excerpt = json.dumps(evidence, ensure_ascii=False)
             spec = plan_visual(
                 adapter,
-                instruction=plan.instruction,
+                instruction=instruction,
                 excerpt=excerpt,
                 images=[],
                 on_activity=on_activity,
@@ -252,9 +263,10 @@ def add_presentations(
             artifact = generate_visual(
                 adapter,
                 spec=spec,
+                interaction_evidence=measurements,
                 excerpt=excerpt,
                 images=[],
-                instruction=plan.instruction,
+                instruction=instruction,
                 on_activity=on_activity,
                 is_cancelled=is_cancelled,
             )
@@ -262,6 +274,8 @@ def add_presentations(
                 "title": spec.title,
                 "description": spec.description,
                 "kind": spec.kind,
+                "controls": [{"id": c.id, "label": c.label, "observable": c.observable} for c in spec.controls],
+                "interactions": summarize_gestures(measurements),
                 "browser_verified": True,
             }
         else:

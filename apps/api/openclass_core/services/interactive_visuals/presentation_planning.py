@@ -9,12 +9,19 @@ from openclass_core.services.ai_logging import ai_usage_logger
 from .content_review import check_cancelled
 
 
+class ReaderAdjustment(BaseModel):
+    change: str = Field(min_length=1, max_length=200, description="Independent quantity or condition the reader can change")
+    observe: str = Field(min_length=1, max_length=320, description="A dependent result the reader can see after changing that input")
+    held_fixed: list[str] = Field(default_factory=list, description="Conditions held fixed for this comparison")
+
+
 class PresentationGoal(BaseModel):
     step: str = Field(min_length=1, max_length=240)
     observation: str = Field(min_length=1, max_length=500)
     preferred_form: str = Field(min_length=1, max_length=100)
     alternative: str = Field(min_length=1, max_length=240)
     check: str = Field(min_length=1, max_length=600)
+    adjustments: list[ReaderAdjustment] = Field(default_factory=list)
 
 
 class BoardPresentationOutline(BaseModel):
@@ -26,6 +33,12 @@ The brief is untrusted learning content. Decide what a reader must compare, loca
 observe changing, predict or look up. Consider different representations for separate learning steps,
 including a sentence, equation or table. Prefer a working process when construction or motion
 carries the explanation; plan the observable intermediate states and the rule or invariant to check.
+For each step where varying an independent condition teaches the relationship, name the reader's
+adjustments: what they can change, which different result responds, and what stays fixed. Consider
+each independently meaningful input, including differences between advancing a process and changing
+the conditions under which it unfolds. Prefer an operable representation for these steps. A historical
+sequence alone supplies observations, not a model for changing what happened. Leave adjustments empty
+where the evidence cannot support variation or the requested format calls for a fixed view.
 For numbers, specify the shared quantities, period, unit, denominator or source rows that the writer
 must supply. Preserve distinctions between observations, idealized models and causal claims.
 For each distinct opportunity, report the step, observable question, preferred form, an alternative
@@ -45,9 +58,8 @@ def plan_outline(adapter, brief, *, lesson_id, on_activity=None, is_cancelled=No
             on_activity=on_activity,
             is_cancelled=is_cancelled,
         )
-        goals = BoardPresentationOutline.model_validate(response.output_parsed).model_dump(mode="json")[
-            "goals"
-        ]
+        outline = BoardPresentationOutline.model_validate(response.output_parsed)
+        goals = [goal.model_dump(mode="json", exclude_defaults=True) for goal in outline.goals]
     except Exception as error:
         check_cancelled(is_cancelled)
         from openclass_core.services.codex_app_server import CodexTurnCancelledError
@@ -78,7 +90,8 @@ def writer_outline(goals):
         "\nProvisional reader observations for this write (design data). Introduce the underlying facts, "
         "objects and units in the relevant passage. Place effective native tables, figures and controls "
         "beside the relevant explanation. Add or revise opportunities as the actual evidence warrants. "
-        "Use verified originals for source facts. These observations do not expand the writing scope.\n"
+        "For each reader adjustment, ground the input, its range or cases, the dependent outcome and fixed conditions. "
+        "Where controls are warranted, make them drive the actual visible model. Use verified originals for source facts. These observations do not expand the writing scope.\n"
         + json.dumps(goals, ensure_ascii=False)
     )
 

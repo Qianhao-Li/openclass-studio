@@ -1,3 +1,4 @@
+import { readParameterChanges } from "./board-input-readings.mjs";
 import { chromium } from "playwright";
 import { text } from "node:stream/consumers";
 
@@ -101,6 +102,7 @@ async function render(html, readings = false) {
       }
       const viewports = inspectPresentation ? [await inspectViewport(740), await inspectViewport(360)] : [];
       const initial = await snapshot();
+      const interactions = inspectPresentation ? await readParameterChanges(body,page) : [];
       const options = body.getByRole("radio");
       let switched;
       if ((await options.count()) > 1) {
@@ -118,7 +120,7 @@ async function render(html, readings = false) {
             .catch(() => {});
         }
       }
-      return inspectPresentation ? { initial, switched, viewports, images } : { initial, switched };
+      return inspectPresentation ? { initial, switched, viewports, images, interactions } : { initial, switched };
     } else {
       await body.evaluate(async (el) => {
         await document.fonts.ready;

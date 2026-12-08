@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
-import time
 from openclass_core.services.interactive_visuals.models import InteractiveVisualSpec, InteractiveVisualArtifact, VisualSource
 from openclass_core.services.interactive_visuals.runtime import runtime_source, runtime_styles, vendor_source, validate_source
 from openclass_core.services.interactive_visuals.validation import verify_artifact
@@ -55,7 +53,11 @@ ctx has root (scene element), time, progress (0..1), parameters, seed, random(in
 images (bundled data URLs), THREE, OrbitControls. render is synchronous, independent of call
 order and reproducible for any time/parameters. ctx.random(index) is deterministic: do not use
 Math.random, wall clocks or self-running animation. A process must visibly change as time changes.
-The platform supplies all declared controls, timeline, playback and reset, so do not duplicate them.
+The platform supplies all declared controls, timeline, playback and reset. For direct manipulation
+inside a diagram, an event on the depicted object may call ctx.setParameter(id,value) for a declared
+range, or ctx.seek(value) in a process. Map pointer coordinates into model units, preserve constraints,
+and bind events once. Both the native slider and the diagram act on the same authoritative input.
+Use these methods only in an input event, never while rendering. Keep the native keyboard alternative.
 For a stage-mode timeline with N stage names, use N equal intervals over [0,duration],
 matching the platform dropdown: stage i starts at i*duration/N and duration completes the last stage.
 Parameter changes pause playback without changing time; the Reset button restores defaults and time zero.
@@ -87,20 +89,17 @@ def plan_visual(adapter, *, instruction: str, excerpt: str, images: list[str], e
 
 def generate_visual(adapter, *, spec: InteractiveVisualSpec, excerpt: str, images: list[str],
                     existing=None, source_delivery=None, is_cancelled=None, on_activity=None,
-                    verifier=verify_artifact, turn_id="interactive-validation", instruction="") -> InteractiveVisualArtifact:
-    from openclass_core.services.ai_call_budget import AICallBudget, bind_ai_call_budget, current_ai_call_budget
+                    verifier=verify_artifact, turn_id="interactive-validation", instruction="", interaction_evidence=None) -> InteractiveVisualArtifact:
+    from .model_call import interactive_model_call
     if is_cancelled and is_cancelled(): raise ValueError("Interactive generation was cancelled")
     if spec.content_model is None:
         raise ValueError("New visualization generation requires a frozen content model")
     if spec.formula_plot is not None:
         from .formula_rendering import render_formula_plot
-        return render_formula_plot(spec, verifier=verifier, is_cancelled=is_cancelled)
+        return render_formula_plot(spec, verifier=verifier, is_cancelled=is_cancelled, interaction_evidence=interaction_evidence)
     runtime, styles, vendor = runtime_source(), runtime_styles(), vendor_source(spec.dimension)
     from .three_program import ThreeSceneProgram, compile_source, PROMPT as THREE_PROMPT
     schema, prompt = (ThreeSceneProgram, THREE_PROMPT) if spec.dimension == "3d" else (VisualSource, SOURCE_PROMPT)
-    default_seconds = 1200 if getattr(adapter, "reasoning_effort", None) in {"max", "ultra"} else 600
-    seconds = int(os.environ.get("OPENCLASS_INTERACTIVE_MODEL_TIMEOUT_SECONDS", default_seconds))
-    if not 30 <= seconds <= 1800: raise ValueError("Interactive model timeout must be between 30 and 1800 seconds")
     payload = {"frozen_spec": spec.model_dump(mode="json"), "instruction": instruction, "authorized_excerpt": excerpt,
                "required_observation_keys": {control.id: control.observable for control in spec.controls},
                "existing_source": existing.source.model_dump(mode="json") if existing else None,
@@ -111,14 +110,7 @@ def generate_visual(adapter, *, spec: InteractiveVisualSpec, excerpt: str, image
         if is_cancelled and is_cancelled(): raise ValueError("Interactive generation was cancelled")
         # A longer reasoning setting may need more time to author a full scene.
         # An enclosing task can shorten it; the one repair does not extend that parent.
-        parent = current_ai_call_budget()
-        budget = AICallBudget(
-            deadline_monotonic=min(time.monotonic() + seconds, parent.deadline_monotonic if parent else float("inf")),
-            max_output_tokens=min(65536, parent.max_output_tokens if parent else 65536),
-            max_output_chars=min(320000, parent.max_output_chars if parent else 320000),
-        )
-        with bind_ai_call_budget(budget):
-            budget.checkpoint()
+        with interactive_model_call(adapter) as budget:
             result = adapter.parse_structured(
                 system_prompt=prompt + CONTENT_RENDER_PROMPT, user_prompt=json.dumps(payload, ensure_ascii=False),
                 schema=schema, image_inputs=images or None, preserve_image_bytes=bool(images),
@@ -149,6 +141,8 @@ def generate_visual(adapter, *, spec: InteractiveVisualSpec, excerpt: str, image
                 excerpt=excerpt, images=images, source=source, evidence=evidence,
                 source_delivery=source_delivery, existing=existing, on_activity=on_activity, is_cancelled=is_cancelled)
             if on_activity: on_activity(event.model_copy(update={"status":"completed"}))
+            if interaction_evidence is not None:
+                interaction_evidence.update(evidence)
             return verified
         except Exception as error:
             if event is not None and on_activity:
