@@ -29,7 +29,9 @@ def interaction_choice(plan, outline, rows, capabilities):
         and set(plan.existing_controls) <= control_ids
     ):
         return plan.model_copy(update={"adjustments": adjustments})
-    if choice not in {"experiment", "openui"}:
+    if plan.relationship == "computed" and "calculator" in capabilities:
+        choice = "calculator"
+    elif choice not in {"experiment", "openui", "calculator"}:
         choice = next((name for name in ("experiment", "openui") if name in capabilities), choice)
     return plan.model_copy(update={"adjustments": adjustments, "choice": choice})
 

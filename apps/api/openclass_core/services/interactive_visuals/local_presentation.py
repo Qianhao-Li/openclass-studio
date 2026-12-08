@@ -168,10 +168,15 @@ def add_presentations(
         data = path.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         resources[digest] = data
-        return ComponentArtifact(spec=spec, dependencies={"script": digest})
+        dependencies = {"script": digest}
+        if spec.engine == "activity":
+            style = path.with_suffix(".css").read_bytes()
+            dependencies["style"] = hashlib.sha256(style).hexdigest()
+            resources[dependencies["style"]] = style
+        return ComponentArtifact(spec=spec, dependencies=dependencies)
 
     def validate(value, _activity, _cancel):
-        if value["engine"] not in {"echarts", "mermaid", "markmap"}:
+        if value["engine"] not in {"echarts", "mermaid", "markmap", "activity"}:
             raise ValueError("The local renderer was not selected")
         return ComponentSpec.model_validate(value)
 
@@ -183,7 +188,7 @@ def add_presentations(
         env = {
             k: v
             for k, v in os.environ.items()
-            if k in {"PATH", "HOME", "TMPDIR", "SYSTEMROOT", "PLAYWRIGHT_BROWSERS_PATH"}
+            if k in {"PATH", "HOME", "TMPDIR", "SYSTEMROOT", "PLAYWRIGHT_BROWSERS_PATH", "OPENCLASS_TEST_CHROME_CHANNEL"}
         }
         rendered = subprocess.run(
             [
@@ -213,7 +218,7 @@ def add_presentations(
             from .presentation_reflection import describe_representation
 
             rendered = None
-            if getattr(artifact.spec, "engine", None) == "openui":
+            if getattr(artifact.spec, "engine", None) in {"openui", "activity", "parameter"}:
                 try:
                     rendered = inspect(owner, artifact, is_cancelled)
                 except (KeyError, RuntimeError, ValueError, TimeoutError, subprocess.TimeoutExpired):
@@ -229,7 +234,7 @@ def add_presentations(
         if choice in {"text", "existing"}:
             return True
         local = policy.for_section(section)
-        media = {"chart", "interactive"} if choice == "experiment" else {"chart"}
+        media = {"chart", "interactive"} if choice in {"experiment", "calculator"} else {"chart"}
         return local.allows_section(section) and local.permits_fragment(labels, media)
 
     def permit_result(plan, draft, payload):

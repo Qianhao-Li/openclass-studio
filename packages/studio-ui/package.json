@@ -252,6 +252,7 @@
     "katex": "^0.16.45",
     "lucide-react": "^1.8.0",
     "markdown-it": "^14.3.0",
-    "modern-screenshot": "4.7.0"
+    "modern-screenshot": "4.7.0",
+    "zod": "4.6.7"
   }
 }

@@ -31,7 +31,7 @@ const notice = await readFile(resolve(jsxgraph, "LICENSE.MIT"), "utf8");
 const runtime = await readFile(resolve(jsxgraph, "distrib/jsxgraphcore.js"), "utf8");
 await writeFile(new URL(".cache/interactive-visuals/jsxgraph.js", root), "/*! JSXGraph\n" + notice + "\n*/\n" + runtime);
 
-for (const engine of ["markmap", "mermaid", "echarts"]) {
+for (const engine of ["markmap", "mermaid", "echarts", "activity"]) {
   await build({
     stdin: {
       contents: `import {start} from "./source-figure-runtime"; import Figure from "./${engine}"; start(Figure);`,
