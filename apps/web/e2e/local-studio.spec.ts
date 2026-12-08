@@ -557,11 +557,14 @@ test("local learning record continues in a new review course offline", async ({p
   await page.goto("/studio");
   await openLocalCourses(page);
   await createLocalCourse(page);
-  const goalTitle = "Interpret measurements independently " + new URL(page.url()).searchParams.get("lesson");
   const saved = page.waitForResponse(r => /\/document\/save(?:\?|$)/.test(r.url()) && r.request().method() === "POST");
   await page.locator(".ProseMirror").first().fill("Independent measurements reduce random scatter. A fixed offset remains.");
-  expect((await saved).ok()).toBeTruthy();
-  await page.getByRole("button",{name:"Learning & review",exact:true}).click();
+  const saveResponse = await saved;
+  expect(saveResponse.ok()).toBeTruthy();
+  await expect(page.getByRole("button",{name:"Learning & review",exact:true,includeHidden:true})).toHaveCount(0);
+  const lessonId = new URL(saveResponse.url()).pathname.split("/").at(-3)!;
+  const goalTitle = "Interpret measurements independently " + lessonId;
+  await page.goto("/studio?" + new URLSearchParams({lesson:lessonId,study:lessonId}));
   const panel=page.getByRole("dialog",{name:"Learning & review"});
   const addGoal = panel.locator("details").filter({has:page.locator("summary", {hasText:"Add a learning goal"})});
   await expect(addGoal.locator("summary").first()).toBeVisible();
