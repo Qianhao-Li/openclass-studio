@@ -59,7 +59,11 @@ def _replay_completed_ridoc_turn(store, archive, request, *, user_id, package_id
     lesson = next((item for item in package.lessons if item.id == node.lesson_id))
     return ChatResponse(chatbot_message=node.assistant_message, source_citations=citations, turn_decision=node.decision_metadata.get('turn_decision'), board_decision=BoardDecision(action='no_change', reason='This completed turn was replayed from the verified course.'), course_package=workspace_state.package_view(package, is_standalone=package.package_kind == 'standalone', resource_lesson_id=node.lesson_id, isolate_lesson_resources=package.package_kind == 'standalone'), ridoc_revision=package.ridoc_revision, **preserved_learning_response_state(lesson))
 
+from openclass_core.services.interactive_visuals.local_presentation import bind_local_presentations
+
+
 @retain_committed_answer
+@bind_local_presentations
 def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str, on_delta: Callable[[str], None] | None=None, on_requirement_update: Callable[[dict[str, object]], None] | None=None, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None, on_document_commit: Callable[[str, str], None] | None=None, is_cancelled: Callable[[], bool] | None=None, commit_metadata: dict[str, object] | None=None, prepared_gate: TurnGateResult | None=None, _ridoc_scoped: bool=False) -> ChatResponse:
     if not _ridoc_scoped and workspace_state.is_ridoc_lesson_for_user(user_id, lesson_id):
         expected_revision = (request.expected_ridoc_revision or '').strip()

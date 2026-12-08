@@ -68,6 +68,8 @@ def _run_new_lesson_destination(*, user_id: str, source_lesson_id: str, user_mes
     if validation_error:
         return _conflict(source_lesson_id, destination='new_lesson', extent=extent, reason=validation_error)
     safe_task = _safe_task_fields(board_task)
+    from openclass_core.services.interactive_visuals.local_presentation import prepare_task_outline, reflect_local_write
+    presentation = prepare_task_outline(adapter, board_task, None, on_activity=on_activity, is_cancelled=is_cancelled)
     from openclass_core.services.source_content_contract import source_context_image_kwargs
     from openclass_core.services.google_sources.board_context import source_context_provider
     source_context = source_context_provider(owner_user_id=user_id, lesson_id=source_lesson_id, package_id=package.id, question=board_task.question_or_topic, adapter=adapter, on_activity=on_activity, is_cancelled=is_cancelled, source_scope=board_task.source_query_scope, require_complete=True, allow_deferred=True)(None)
@@ -75,11 +77,11 @@ def _run_new_lesson_destination(*, user_id: str, source_lesson_id: str, user_mes
         original_result = None
         if getattr(source_context, 'original_delivery', None) is not None:
             from openclass_core.services.existing_board.original_task_generation import generate_task_from_originals
-            original_result = generate_task_from_originals(adapter=adapter, source_context=source_context, safe_task=safe_task, system_prompt=NEW_LESSON_EDITOR_INSTRUCTIONS, on_activity=on_activity, is_cancelled=is_cancelled)
+            original_result = generate_task_from_originals(adapter=adapter, source_context=source_context, safe_task=safe_task, system_prompt=NEW_LESSON_EDITOR_INSTRUCTIONS + presentation, on_activity=on_activity, is_cancelled=is_cancelled)
             structured = original_result
             artifact = NewLessonArtifact(title=original_result.title, markdown=original_result.markdown)
         else:
-            structured = adapter.parse_structured(system_prompt=NEW_LESSON_EDITOR_INSTRUCTIONS, user_prompt=json.dumps({'board_task': safe_task, 'extent': extent, 'destination': 'new_lesson', 'verified_source_context': source_context}, ensure_ascii=False, separators=(',', ':')), schema=NewLessonArtifact, allow_live_web_search=False, on_activity=on_activity, is_cancelled=is_cancelled, **source_context_image_kwargs(source_context))
+            structured = adapter.parse_structured(system_prompt=NEW_LESSON_EDITOR_INSTRUCTIONS + presentation, user_prompt=json.dumps({'board_task': safe_task, 'extent': extent, 'destination': 'new_lesson', 'verified_source_context': source_context}, ensure_ascii=False, separators=(',', ':')), schema=NewLessonArtifact, allow_live_web_search=False, on_activity=on_activity, is_cancelled=is_cancelled, **source_context_image_kwargs(source_context))
             artifact = NewLessonArtifact.model_validate(structured.output_parsed)
     except Exception:
         return _rejected(source_lesson_id, destination='new_lesson', extent=extent, reason='model_output_invalid')
@@ -94,6 +96,7 @@ def _run_new_lesson_destination(*, user_id: str, source_lesson_id: str, user_mes
         generated_document = build_document(title=title, content_text=markdown, document_id=new_lesson.board_document.id, page_settings=new_lesson.board_document.page_settings.model_copy(deep=True))
         if original_result is not None:
             generated_document = original_result.preparation.apply_visuals(generated_document, lesson_id=new_lesson.id)
+        generated_document = reflect_local_write(generated_document, owner=user_id, lesson_id=new_lesson.id, adapter=adapter, on_activity=on_activity, is_cancelled=is_cancelled)
     except Exception:
         return _rejected(source_lesson_id, destination='new_lesson', extent=extent, reason='document_rebuild_failed', activity=list(getattr(structured, 'activity', [])))
     if not document_to_markdown(generated_document).strip():
@@ -135,6 +138,8 @@ def _run_whole_board_destination(*, user_id: str, source_lesson_id: str, user_me
         return _conflict(source_lesson_id, destination='current_lesson', extent=extent, reason=validation_error)
     current_markdown = document_to_markdown(source_lesson.board_document)
     safe_task = _safe_task_fields(board_task)
+    from openclass_core.services.interactive_visuals.local_presentation import prepare_task_outline, reflect_local_write
+    presentation = prepare_task_outline(adapter, board_task, None, on_activity=on_activity, is_cancelled=is_cancelled)
     from openclass_core.services.source_content_contract import source_context_image_kwargs
     from openclass_core.services.google_sources.board_context import source_context_provider
     source_context = source_context_provider(owner_user_id=user_id, lesson_id=source_lesson_id, package_id=_package.id, question=board_task.question_or_topic, adapter=adapter, on_activity=on_activity, is_cancelled=is_cancelled, source_scope=board_task.source_query_scope, require_complete=True, allow_deferred=True)(None)
@@ -142,11 +147,11 @@ def _run_whole_board_destination(*, user_id: str, source_lesson_id: str, user_me
         original_result = None
         if getattr(source_context, 'original_delivery', None) is not None:
             from openclass_core.services.existing_board.original_task_generation import generate_task_from_originals
-            original_result = generate_task_from_originals(adapter=adapter, source_context=source_context, safe_task=safe_task, system_prompt=WHOLE_BOARD_EDITOR_INSTRUCTIONS, current_board_markdown=current_markdown, on_activity=on_activity, is_cancelled=is_cancelled)
+            original_result = generate_task_from_originals(adapter=adapter, source_context=source_context, safe_task=safe_task, system_prompt=WHOLE_BOARD_EDITOR_INSTRUCTIONS + presentation, current_board_markdown=current_markdown, on_activity=on_activity, is_cancelled=is_cancelled)
             structured = original_result
             replacement = WholeBoardReplacement(markdown=original_result.markdown)
         else:
-            structured = adapter.parse_structured(system_prompt=WHOLE_BOARD_EDITOR_INSTRUCTIONS, user_prompt=json.dumps({'board_task': safe_task, 'extent': 'whole_board', 'destination': 'current_lesson', 'current_board_markdown': current_markdown, 'verified_source_context': source_context}, ensure_ascii=False, separators=(',', ':')), schema=WholeBoardReplacement, allow_live_web_search=False, on_activity=on_activity, is_cancelled=is_cancelled, **source_context_image_kwargs(source_context))
+            structured = adapter.parse_structured(system_prompt=WHOLE_BOARD_EDITOR_INSTRUCTIONS + presentation, user_prompt=json.dumps({'board_task': safe_task, 'extent': 'whole_board', 'destination': 'current_lesson', 'current_board_markdown': current_markdown, 'verified_source_context': source_context}, ensure_ascii=False, separators=(',', ':')), schema=WholeBoardReplacement, allow_live_web_search=False, on_activity=on_activity, is_cancelled=is_cancelled, **source_context_image_kwargs(source_context))
             replacement = WholeBoardReplacement.model_validate(structured.output_parsed)
     except Exception:
         return _rejected(source_lesson_id, destination='current_lesson', extent=extent, reason='model_output_invalid')
@@ -157,6 +162,7 @@ def _run_whole_board_destination(*, user_id: str, source_lesson_id: str, user_me
         next_document = build_document(title=source_lesson.board_document.title, content_text=markdown, document_id=source_lesson.board_document.id, page_settings=source_lesson.board_document.page_settings.model_copy(deep=True))
         if original_result is not None:
             next_document = original_result.preparation.apply_visuals(next_document, lesson_id=source_lesson.id)
+        next_document = reflect_local_write(next_document, owner=user_id, lesson_id=source_lesson.id, adapter=adapter, on_activity=on_activity, is_cancelled=is_cancelled)
     except Exception:
         return _rejected(source_lesson_id, destination='current_lesson', extent=extent, reason='document_rebuild_failed', activity=list(getattr(structured, 'activity', [])))
     if not document_to_markdown(next_document).strip():

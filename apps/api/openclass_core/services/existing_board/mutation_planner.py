@@ -143,6 +143,10 @@ def plan_existing_board_mutation(*, adapter: AIExecutionAdapter, board_task: Boa
     safe_focus, safe_insertion = _validate_location(board_task, resolved_focus=resolved_focus, content_absent_insertion=content_absent_insertion, parent_heading_path=safe_parent_path)
     authorized_write_positions = _authorized_write_positions(safe_focus=safe_focus, safe_insertion=safe_insertion, requested_position=resolved_insertion_position(board_task))
     payload = {'board_task_requirement_sheet': safe_task.model_dump(mode='json'), 'resolved_target': safe_focus.model_dump(mode='json') if safe_focus is not None else None, 'confirmed_content_absent_insertion': safe_insertion.model_dump(mode='json') if safe_insertion is not None else None, 'current_commit_id': current_commit_id, 'current_document_hash': current_document_hash, 'controlled_parent_heading_path': safe_parent_path, 'authorized_write_positions': authorized_write_positions}
+    from openclass_core.services.interactive_visuals.local_presentation import prepare_task_outline
+    presentation = prepare_task_outline(adapter, board_task, safe_focus, on_activity=on_activity, is_cancelled=is_cancelled)
+    if presentation:
+        payload['board_presentation'] = presentation
     source_context = None
     if source_context_provider is not None:
         try:
@@ -163,7 +167,7 @@ def plan_existing_board_mutation(*, adapter: AIExecutionAdapter, board_task: Boa
                 bound = _finalize_plan(board_task=board_task, model_draft=provisional, safe_focus=safe_focus, safe_insertion=safe_insertion, authorized_write_positions=authorized_write_positions, parent_heading_path=safe_parent_path, current_commit_id=current_commit_id, current_document_hash=current_document_hash)
                 if not bound.execution_allowed:
                     return MutationPlannerResult(plan=bound, activity=list(getattr(binding_response, 'activity', [])))
-                generated = generate_task_from_originals(adapter=adapter, source_context=source_context, safe_task=safe_task.model_dump(mode='json'), system_prompt=MUTATION_PLANNER_INSTRUCTIONS + '\nGenerate only the authorized insertion as final Markdown; do not alter the target excerpt.', approved_target=payload['resolved_target'], citation_style='identity', on_activity=on_activity, is_cancelled=is_cancelled)
+                generated = generate_task_from_originals(adapter=adapter, source_context=source_context, safe_task=safe_task.model_dump(mode='json'), system_prompt=MUTATION_PLANNER_INSTRUCTIONS + presentation + '\nGenerate only the authorized insertion as final Markdown; do not alter the target excerpt.', approved_target=payload['resolved_target'], citation_style='identity', on_activity=on_activity, is_cancelled=is_cancelled)
                 original_preparation = generated.preparation
                 model_draft = provisional.model_copy(update={'operations': [provisional.operations[0].model_copy(update={'content_markdown': generated.markdown})]})
                 response = generated
@@ -189,7 +193,7 @@ def plan_existing_board_mutation(*, adapter: AIExecutionAdapter, board_task: Boa
         except ValueError as exc:
             raise MutationPlannerError(str(exc)) from exc
     else:
-        response = adapter.parse_structured(system_prompt=MUTATION_PLANNER_INSTRUCTIONS, user_prompt=json.dumps(payload, ensure_ascii=False, separators=(',', ':')), schema=MutationPlannerModelDraft, allow_live_web_search=False, on_activity=on_activity, **source_context_image_kwargs(source_context))
+        response = adapter.parse_structured(system_prompt=MUTATION_PLANNER_INSTRUCTIONS + presentation, user_prompt=json.dumps(payload, ensure_ascii=False, separators=(',', ':')), schema=MutationPlannerModelDraft, allow_live_web_search=False, on_activity=on_activity, **source_context_image_kwargs(source_context))
         model_draft = MutationPlannerModelDraft.model_validate(response.output_parsed)
     if 'verified_source_context' in payload:
         from openclass_core.services.google_sources.turn_evidence import current_citation_binding, current_pdf_evidence_ids

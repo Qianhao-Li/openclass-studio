@@ -333,6 +333,36 @@ class LearningRequirementSheet(BaseModel):
     granularity: InitialLearningGranularity | None = None
     source_grounding: LearningSourceGrounding = Field(default_factory=LearningSourceGrounding)
 
+BoardPresentationMedium = Literal["all", "rich", "chart", "image", "interactive", "table"]
+
+
+class BoardFragmentPreference(BaseModel):
+    subject: str = Field(min_length=1, max_length=96)
+    medium: BoardPresentationMedium
+    allow: bool
+
+
+class BoardPresentationClause(BaseModel):
+    subject: str = Field(min_length=1, max_length=96)
+    instruction: str = Field(min_length=1, max_length=240)
+
+
+class BoardFormExclusion(BaseModel):
+    medium: Literal["chart", "image", "interactive", "table"]
+    section: int | None = Field(default=None, ge=1)
+
+
+class BoardPresentationDirectives(BaseModel):
+    excluded_forms: list[BoardFormExclusion] = Field(default_factory=list, exclude_if=lambda v: not v)
+    named_request: bool = Field(default=False, exclude_if=lambda v: not v)
+    plain_prose_all: bool = Field(default=False, exclude_if=lambda v: not v)
+    fragments: list[BoardFragmentPreference] = Field(default_factory=list, exclude_if=lambda v: not v)
+    request_all: bool = False
+    text_only_all: bool = False
+    requested_sections: list[int] = Field(default_factory=list)
+    text_only_sections: list[int] = Field(default_factory=list)
+
+
 class BoardTaskRequirementSheet(BaseModel):
     refresh_bound_data: bool = Field(default=False, exclude_if=lambda flag: not flag)
     teach_after_mutation: bool = False
