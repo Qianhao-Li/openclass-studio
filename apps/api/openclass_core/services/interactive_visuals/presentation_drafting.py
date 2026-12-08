@@ -15,11 +15,17 @@ CAPABILITIES = {
     "mermaid": "A process or dependency graph with actual directed and labelled relationships.",
     "markmap": "A hierarchy of topics and their subordinate concepts or examples.",
     "openui": "A compact composition with shared local state, existing controls, SVG and multiple coordinated views.",
+    "calculator": "Bounded, independently adjustable numeric inputs with shared computed results and units.",
     "experiment": "An adjustable model comparing independent inputs and dependent results; a process can additionally play or seek through intermediate states.",
 }
 
 FORMAT_GUIDE = {
     "scene": SCENE_GUIDE,
+    "calculator": """Return {kind:"calculator",inputs:[{id,label,min,max,step,initial,unit}],
+outputs:[{label,expression,unit,digits}],locale:"zh"|"en"|"fr"}. Choose meaningful units and
+valid bounds. Use distinct letter-only input IDs and bounded arithmetic over their names.
+Each independent input must change a displayed dependent result. Preserve all fixed conditions.
+Use the supported model in evidence and label illustrative values. No scripts or external data.""",
     "echarts": """For measures in a supplied native table prefer a cell selection as payload_json:
 {table_anchor, kind: bar|line|pie, label_column, value_column, labels:[ordered exact cell texts], unit}.
 Both column names must exactly match the headers. The host reads values from those cells. Select comparable
@@ -70,15 +76,19 @@ with necessary labels and a caption explaining what to observe. Avoid repeating 
 """
         + guide
     )
-    result = adapter.parse_structured(
-        schema=PresentationDraft,
-        system_prompt=prompt,
-        user_prompt=json.dumps({"choice": plan.model_dump(), "evidence": evidence}, ensure_ascii=False),
-        allow_live_web_search=False,
-        on_activity=on_activity,
-        is_cancelled=is_cancelled,
-    )
-    draft = PresentationDraft.model_validate(result.output_parsed)
+    if engine == "echarts" and plan.table_view is not None:
+        draft = PresentationDraft(title=plan.observation[:180], description=plan.instruction[:1600],
+                                  payload_json=plan.table_view.model_dump_json())
+    else:
+        result = adapter.parse_structured(
+            schema=PresentationDraft,
+            system_prompt=prompt,
+            user_prompt=json.dumps({"choice": plan.model_dump(), "evidence": evidence}, ensure_ascii=False),
+            allow_live_web_search=False,
+            on_activity=on_activity,
+            is_cancelled=is_cancelled,
+        )
+        draft = PresentationDraft.model_validate(result.output_parsed)
     payload = draft.payload_json
     for attempt in range(2):
         check_cancelled(is_cancelled)
@@ -89,6 +99,8 @@ with necessary labels and a caption explaining what to observe. Avoid repeating 
                 raise ValueError(
                     "The representation exceeds this section or field's presentation permission"
                 )
+            if engine == "calculator" and (not isinstance(native_payload, dict) or native_payload.get("kind") != "calculator"):
+                raise ValueError("Use the calculator activity with named inputs and dependent outputs")
             if engine == "scene":
                 scene = ConceptScene.model_validate_json(payload)
                 spec = scene.component()
@@ -106,7 +118,7 @@ with necessary labels and a caption explaining what to observe. Avoid repeating 
                     "title": draft.title,
                     "description": draft.description,
                     "purpose": plan.observation,
-                    "engine": engine,
+                    "engine": "activity" if engine == "calculator" else engine,
                     "payload": resolve_table_chart(native_payload, evidence)
                     if engine == "echarts"
                     else native_payload,
@@ -114,6 +126,12 @@ with necessary labels and a caption explaining what to observe. Avoid repeating 
                 spec = validate(value, on_activity, is_cancelled)
                 artifact = build(owner, spec)
                 preview = inspect(owner, artifact, is_cancelled)
+                if engine == "calculator":
+                    expected = [item["label"] for item in native_payload["inputs"]]
+                    observed = {item["name"] for item in preview.get("interactions", []) if item["before"] != item["after"]}
+                    if (len(expected) < len(plan.adjustments or []) or len(set(expected)) != len(expected)
+                            or not expected or not set(expected) <= observed):
+                        raise ValueError("Every independent slider must change a visible dependent reading")
                 if engine == "openui" and plan.adjustments and not preview.get("interactions"):
                     raise ValueError("The displayed model has no tested input that changes its dependent content")
 

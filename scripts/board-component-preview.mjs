@@ -7,6 +7,7 @@ import path from "node:path";
 import { availableParallelism } from "node:os";
 
 const browser = await chromium.launch({
+  ...(process.env.OPENCLASS_TEST_CHROME_CHANNEL === "chrome" ? { channel: "chrome" } : {}),
   args: [
     "--disable-background-networking",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -16,7 +17,8 @@ async function render(html, readings = false) {
   const context = await browser.newContext({
     offline: true,
     viewport: { width: 820, height: 660 },
-    serviceWorkers: "block",
+    // The blank offline context has no registrations; every navigation is intercepted below.
+    // Injecting Playwright's service-worker stub into an opaque course frame raises SecurityError in Chrome.
   });
   try {
     const page = await context.newPage();

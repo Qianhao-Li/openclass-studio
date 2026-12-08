@@ -23,7 +23,7 @@ export function start(Figure: ComponentType<VisualProps>) {
     if (container.querySelector("[role=alert]")) {
       send("error", { message: container.textContent });
       observer.disconnect();
-    } else if (container.querySelector("svg :is(path,rect,line,text,polygon)")) {
+    } else if (container.querySelector("svg :is(path,rect,line,text,polygon), .oc-calculator input[type=range]")) {
       frame.__OC_READY__ = true;
       send("ready");
       observer.disconnect();

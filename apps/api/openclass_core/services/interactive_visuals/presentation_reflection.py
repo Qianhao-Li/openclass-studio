@@ -15,11 +15,15 @@ from openclass_core.services.rich_document import rebuild_document_from_content_
 
 
 from .presentation_planning import ReaderAdjustment
+from .presentation_readthrough import assemble, readthrough
+from .presentation_data import ChartFromTable
 
 
 class PresentationChoice(BaseModel):
     anchor: int = Field(ge=1)
     outline_goal: int | None = Field(default=None, ge=1, description="One-based index of the corresponding outline goal, or null")
+    table_view: ChartFromTable | None = Field(default=None, description="Exact comparable cells for a trend, magnitude or share. Leave empty when the learner only needs lookup.")
+    relationship: Literal["computed", "spatial", "process", "other"] | None = Field(default=None, description="What the reader must observe when varying an input. Computed means named readouts suffice.")
     adjustments: list[ReaderAdjustment] | None = Field(default=None, description="Null inherits the planned changes; an empty list means this passage does not support a manipulable model")
     existing_controls: list[str] = Field(default_factory=list, description="One matching existing control ID per adjustment, in order")
     existing_anchor: int | None = Field(default=None, ge=1, description="An existing representation that supports this observation")
@@ -41,10 +45,20 @@ class PresentationRevision(BaseModel):
     reason: str = Field(min_length=1, max_length=600)
     replacement: PresentationChoice | None = None
     redundant_with: int | None = Field(default=None, ge=1)
+    move_to: int | None = Field(default=None, ge=1, description="A mutable anchor in the same section that uses this new figure")
+    position: Literal["before", "after"] = "after"
+
+
+class ObservationReading(BaseModel):
+    goal: int = Field(ge=1)
+    anchor: int = Field(ge=1)
+    result: Literal["readable", "explained", "missing", "unsupported", "contradicted"]
+    evidence: str = Field(min_length=1, max_length=320, description="What is visible in this passage or actual component reading")
 
 
 class BoardPresentationCoverage(BaseModel):
     complete: bool
+    observations: list[ObservationReading] = Field(default_factory=list)
     gaps: list[PresentationChoice] = Field(default_factory=list)
     revisions: list[PresentationRevision] = Field(default_factory=list)
 
@@ -89,7 +103,14 @@ For each material opportunity, name the reader's observable question, compare re
 and choose text, existing, or a renderer from capabilities. Give a concise decision, not private reasoning.
 A text/existing decision needs no new artifact. Keep useful native tables for precise lookup.
 Do not force any number of graphics or invent an activity for a simple statement.
-Select experiment when continuous motion, construction or working simulation is needed. A process
+For comparable quantities in a table fill table_view with its anchor, exact headers and selected row
+labels in display order. Exclude rows measured over a different period or denominator. Comparison
+questions can use a table together with a graph; report the particular question each answers.
+For each core observation check which feature must be perceptible. For trends or rankings from
+comparable measurements prefer a labelled bar or line chart next to its table. For composition
+verify a common whole. A table is well suited to exact lookup. Preserve partial periods separately.
+For manipulable numeric relationships whose outputs are explicit from the evidence choose calculator.
+Select experiment when continuous motion, construction or a spatial simulation is needed. A process
 must visibly show its intermediate states. Use scene for a static spatial configuration or case switch.
 Give generation instructions with the actual objects, relationships, values and required observables.
 Use only the supplied content as factual evidence. References identify sources, not permission to fetch.
@@ -123,7 +144,7 @@ def describe_representation(artifact, *, rendered=None):
             for c in spec.controls
         ]
         result["observations"] = [g.description for g in spec.goals]
-    elif spec.engine == "openui" and rendered:
+    elif spec.engine in {"openui", "activity", "parameter"} and rendered:
         gestures = rendered.get("interactions", [])
         result["interactions"] = gestures
         result["controls"] = [
@@ -272,6 +293,7 @@ def reflect_presentations(
     owner,
     lesson_id,
     outline=(),
+    reuse_decision=None,
     on_decision=None,
     on_activity=None,
     is_cancelled=None,
@@ -283,6 +305,7 @@ def reflect_presentations(
     from openclass_core.services.ridoc_v3 import RidocV3ConflictError
 
     records, proposals = [], {}
+    failures, readings = {}, {}
     draft_figures = {
         r["revisable_component_id"]: r["anchor"]
         for r in context.blocks
@@ -329,6 +352,13 @@ def reflect_presentations(
         from .presentation_interaction import interaction_choice
 
         plan = interaction_choice(plan, outline, by_anchor, capabilities)
+        if plan.table_view and plan.table_view.table_anchor in plan.evidence and "echarts" in capabilities:
+            goal = outline[plan.outline_goal - 1] if plan.outline_goal and plan.outline_goal <= len(outline) else {}
+            task = (goal.get("moment") or {}).get("reading_task")
+            previous = by_anchor.get(plan.existing_anchor, {})
+            if (task in {"trend", "composition", "comparison"} and not plan.adjustments
+                    and plan.choice in {"text", "existing"} and not previous.get("representation")):
+                plan = plan.model_copy(update={"choice": "echarts"})
         evidence = [by_anchor[i] for i in dict.fromkeys(plan.evidence)]
         labels = [plan.observation, plan.instruction, *(r["text"] for r in evidence)]
         sections = {context.section_by_anchor[i] for i in [plan.anchor, *plan.evidence]}
@@ -339,6 +369,9 @@ def reflect_presentations(
             "anchor": plan.anchor, "observation": plan.observation, "choice": plan.choice,
             "outline_goal": plan.outline_goal, "adjustments": [a.model_dump() for a in plan.adjustments or []],
         }
+        if plan.choice == "existing" and by_anchor.get(plan.existing_anchor, {}).get("representation", {}).get("content_unavailable"):
+            failures[(plan.anchor, plan.observation)] = {**decision, "status": "resource_unavailable"}
+            return
         if plan.choice in {"text", "existing"}:
             if decision not in records:
                 records.append(decision)
@@ -361,7 +394,9 @@ def reflect_presentations(
                     decision["choice"] = plan.choice
                     record("interactive_alternative", anchor=plan.anchor)
         if not result:
+            failures[(plan.anchor, plan.observation)] = {**decision, "status": "render_unavailable"}
             return
+        failures.pop((plan.anchor, plan.observation), None)
         node, proof = result
         identifier = (
             node.get("attrs", {}).get("componentId") or "native-" + str(plan.anchor) + "-" + plan.choice
@@ -378,15 +413,17 @@ def reflect_presentations(
         record("retained", renderer=plan.choice, anchor=plan.anchor)
 
     def request(schema, instruction, payload):
-        answer = adapter.parse_structured(
-            schema=schema,
-            system_prompt=instruction,
-            user_prompt=json.dumps(payload, ensure_ascii=False),
-            allow_live_web_search=False,
-            on_activity=on_activity,
-            is_cancelled=is_cancelled,
-        )
-        return schema.model_validate(answer.output_parsed)
+        def generate():
+            answer = adapter.parse_structured(
+                schema=schema,
+                system_prompt=instruction,
+                user_prompt=json.dumps(payload, ensure_ascii=False),
+                allow_live_web_search=False,
+                on_activity=on_activity,
+                is_cancelled=is_cancelled,
+            )
+            return schema.model_validate(answer.output_parsed)
+        return reuse_decision(schema, payload, generate) if reuse_decision else generate()
 
     def payload(batch):
         return {
@@ -411,13 +448,20 @@ def reflect_presentations(
             for candidate in draft.choices:
                 place(candidate, by_anchor)
 
-    # Review after all batches have been considered. Share the document-wide inventory, and
-    # send full factual blocks and detailed rendered readings only for the current scope.
+    # Inspect the assembled document, including positions of new figures and surrounding text.
+    check_cancelled(is_cancelled)
+    assembled = readthrough(document, context, proposals, omitted)
+    changed_in_review = False
     for batch in batches:
         brief = payload(batch)
         if not brief["mutable_anchors"]:
             continue
         by_anchor = {r["anchor"]: r for r in batch}
+        if changed_in_review:
+            assembled = readthrough(document, context, proposals, omitted)
+            changed_in_review = False
+        brief["assembled_board"] = assembled.for_batch(by_anchor)
+        brief["failed_attempts"] = [item for item in failures.values() if item["anchor"] in by_anchor]
         retained = records + [item for _, _, item in proposals.values()]
         brief["retained"] = [
             item
@@ -425,13 +469,20 @@ def reflect_presentations(
             else {k: item[k] for k in ("anchor", "observation", "choice", "outline_goal")}
             for item in retained
         ]
+        covered = {r.get("outline_goal") for r in retained}
+        brief["unaccounted_goals"] = [i for i in range(1, len(outline) + 1) if i not in covered]
         coverage = attempt(
             lambda: request(BoardPresentationCoverage, PLAN_PROMPT + COVERAGE_PROMPT, brief),
             "coverage_unavailable",
         )
+        if coverage:
+            for reading in coverage.observations:
+                if reading.goal <= len(outline) and reading.anchor in by_anchor:
+                    readings[reading.goal] = reading.result
         if coverage is None or not (coverage.gaps or coverage.revisions):
             continue
         record("coverage_gaps", count=len(coverage.gaps), revisions=len(coverage.revisions))
+        changed_in_review = True
         for revision in coverage.revisions:
             current = proposals.get(revision.component_id)
             anchor = current[0].anchor if current else draft_figures.get(revision.component_id)
@@ -439,6 +490,16 @@ def reflect_presentations(
                 continue
             if revision.replacement:
                 place(revision.replacement, by_anchor, replacing=revision.component_id)
+            elif revision.move_to is not None and current:
+                target = revision.move_to
+                plan, node, proof = current
+                if (target in by_anchor and target in context.mutable
+                        and context.section_by_anchor[target] == context.section_by_anchor[anchor]
+                        and allowed(context.section_by_anchor[target],
+                                    [plan.observation, plan.instruction, by_anchor[target]["text"]], plan.choice)):
+                    moved = plan.model_copy(update={"anchor": target, "position": revision.position})
+                    proposals[revision.component_id] = moved, node, {**proof, "anchor": target}
+                    record("moved", anchor=target)
             elif (
                 revision.redundant_with in by_anchor
                 and revision.redundant_with not in omitted
@@ -456,8 +517,8 @@ def reflect_presentations(
     from .presentation_data import chart_binding
 
     nodes = document.content_json.get("content", [])
-    linked_tables, added = {}, {}
-    for plan, node, item in proposals.values():
+    linked_tables = {}
+    for component_id, (plan, node, item) in proposals.items():
         selection = item["representation"].get("table_selection")
         if selection and selection["table_anchor"] in context.mutable:
             index = selection["table_anchor"]
@@ -466,25 +527,33 @@ def reflect_presentations(
             if link:
                 linked_tables[index], binding = link
                 node = {**node, "attrs": {**node["attrs"], "tableBinding": binding}}
-        added.setdefault((plan.anchor, plan.position), []).append(node)
-    record("completed", added=len(proposals))
+                proposals[component_id] = plan, node, item
+    if changed_in_review:
+        assembled = readthrough(document, context, proposals, omitted)
+    delivery = {item.get("outline_goal"): "render_failed" for item in failures.values()}
+    delivery.update({r["outline_goal"]: "written" for r in records if r.get("outline_goal")})
+    delivery.update({item.get("outline_goal"): "component_verified" for _, _, item in proposals.values()})
+    record("completed", added=len(proposals), failed=len(failures), layout=assembled.layout["status"],
+           observation_delivery=[{"goal": i, "delivery": delivery.get(i, "unconfirmed"), "review": readings.get(i, "unassessed")}
+                                 for i in range(1, len(outline) + 1)])
     if on_activity:
         on_activity(activity.model_copy(update={"status": "completed"}))
-    if not added and not omitted:
+    if not proposals and not omitted:
         return document
-    content = []
-    for index, node in enumerate(document.content_json.get("content", []), 1):
-        content.extend(added.get((index, "before"), []))
-        if index not in omitted:
-            content.append(linked_tables.get(index, node))
-        content.extend(added.get((index, "after"), []))
+    content, _, _ = assemble(document, context, proposals, omitted, linked_tables)
     return rebuild_document_from_content_json(document, {**document.content_json, "content": content})
 
 
 COVERAGE_PROMPT = """
 Independently inspect which questions a reader can answer from the rendered representations, the
-passages and the proposed teaching outline. A displayed title alone does not demonstrate coverage.
-Distinguish directly observable, explained alongside, missing, and contradicted. Examine intermediate
+passages and the proposed teaching outline. Read assembled_board in its actual order and look at the
+desktop and narrow layout issues. The layout check measures the document surface; use the individual
+rendered readings for the inside of a component. Start with core learning questions. Check initial
+state, action, observable result, and the first passage that uses it. Return a move_to with position
+for a new figure misplaced relative to its explanation. A missing core comparison can warrant a
+local figure even if several figures serve other observations. Use actual data, including evidence
+that supports text alone. For a failed attempt, consider a simpler deliverable from the same evidence. A displayed title alone does not demonstrate coverage.
+Return observations by outline goal and evidence anchor. Distinguish directly observable, explained alongside, missing, unsupported and contradicted. Examine intermediate
 states and invariant quantities when a process matters, and use the actual browser readings.
 For each grounded adjustment from the outline or draft, verify that changing the independent input
 can actually change the stated dependent outcome under the fixed conditions. Look for the relevant

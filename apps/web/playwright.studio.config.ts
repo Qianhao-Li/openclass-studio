@@ -8,7 +8,7 @@ export default defineConfig({
   testDir: "./e2e", testMatch: "local-studio.spec.ts", fullyParallel: false, timeout: 90_000,
   expect: { timeout: 20_000 },
   use: { baseURL: origin, viewport: { width: 1440, height: 1000 }, trace: "retain-on-failure" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], channel: process.env.OPENCLASS_TEST_CHROME_CHANNEL === "chrome" ? "chrome" : undefined } }],
   webServer: {
     command: "node scripts/studio.mjs --dev --no-open", cwd: root,
     url: origin + "/studio", reuseExistingServer: !process.env.CI, timeout: 120_000,

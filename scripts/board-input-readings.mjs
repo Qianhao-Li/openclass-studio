@@ -9,7 +9,7 @@ export async function readParameterChanges(body, page) {
       const copy = root.cloneNode(true);
       copy
         .querySelectorAll(
-          "label,input,select,button,output,script,style,[role=slider]",
+          "label,input,select,button,script,style,[role=slider]",
         )
         .forEach((n) => n.remove());
       const text = copy.textContent.trim().slice(0, 2200);

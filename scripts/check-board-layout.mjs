@@ -17,6 +17,7 @@ const css = readFileSync(katexCss, "utf8").replace(/url\((?:["']?)(fonts\/[^)'"]
 }) + "\n" + readFileSync(stylesheetFile, "utf8").replace(/^\s*@import[^;]+;/gm, "");
 
 const browser = await chromium.launch({
+  ...(process.env.OPENCLASS_TEST_CHROME_CHANNEL === "chrome" ? { channel: "chrome" } : {}),
   args: [
     "--disable-background-networking",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -52,7 +53,20 @@ try {
       });
       const measurements = await page.evaluate(measure, rendered);
       const math = formulas.map((formula, i) => ({ ...formula, error: rendered[i].error ?? "" }));
-      process.stdout.write(JSON.stringify({ math, blocks, ...measurements }) + "\n");
+      const result = { math, blocks, ...measurements };
+      if (input.settings.responsive_review) {
+        result.viewports = [{ width, issues: measurements.issues }];
+        const narrow = 360;
+        await page.setViewportSize({ width: narrow, height: 800 });
+        try {
+          await page.evaluate(prepare, { ...input, width: narrow, margin: { ...margin, paddingX: 16 } });
+          const mobile = await page.evaluate(measure, rendered);
+          result.viewports.push({ width: narrow, issues: mobile.issues });
+        } finally {
+          await page.setViewportSize({ width: 1540, height: 960 });
+        }
+      }
+      process.stdout.write(JSON.stringify(result) + "\n");
       await page.locator(".word-editor__content").evaluate(element => element.replaceChildren());
     } catch {
       process.stdout.write(JSON.stringify({ unavailable: true }) + "\n");
@@ -133,7 +147,7 @@ function measure(rendered) {
   });
   return document.fonts.ready.then(() => {
     const issues = new Map();
-    const targets = root.querySelectorAll(".katex-html :is(.base,.katex-base), img[src^='data:'], table, [data-type='resource-visual-block']");
+    const targets = root.querySelectorAll(".katex-html :is(.base,.katex-base), img[src^='data:'], table, [data-type='resource-visual-block'], [data-type='interactive-visual-block']");
     for (const element of targets) {
       const owner = element.closest("[data-checked-block]");
       const key = owner?.dataset.checkedBlock;

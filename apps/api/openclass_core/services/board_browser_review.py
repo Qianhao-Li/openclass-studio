@@ -61,7 +61,7 @@ def _start_worker() -> subprocess.Popen[bytes]:
     environment = {
         key: value for key, value in os.environ.items()
         if key.upper() in {"PATH", "HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP",
-                   "SYSTEMROOT", "LANG", "LC_ALL", "PLAYWRIGHT_BROWSERS_PATH",
+                   "SYSTEMROOT", "LANG", "LC_ALL", "PLAYWRIGHT_BROWSERS_PATH", "OPENCLASS_TEST_CHROME_CHANNEL",
                    "XDG_CACHE_HOME", "LD_LIBRARY_PATH"}
     }
     environment["TMPDIR"] = tempfile.gettempdir()
@@ -110,7 +110,7 @@ def _inspect_projection(markup: str, settings: str) -> dict:
             raise BoardBrowserUnavailable("The board browser could not finish checking the draft.") from exc
 
 
-def inspect_board(document: BoardDocument) -> dict:
+def inspect_board(document: BoardDocument, *, responsive: bool = False) -> dict:
     blocks = document.content_json.get("content") or []
     html = "".join(
         f'<div data-checked-block="{index}">'
@@ -120,4 +120,7 @@ def inspect_board(document: BoardDocument) -> dict:
     )
     # Use the structured document directly. The HTML export intentionally
     # repairs older files during rendering and would hide an incomplete conversion.
-    return _inspect_projection(html, document.page_settings.model_dump_json())
+    settings = document.page_settings.model_dump(mode="json")
+    if responsive:
+        settings["responsive_review"] = True
+    return _inspect_projection(html, json.dumps(settings))
