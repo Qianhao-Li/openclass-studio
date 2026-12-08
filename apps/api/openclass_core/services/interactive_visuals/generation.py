@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
-import time
 from openclass_core.services.interactive_visuals.models import InteractiveVisualSpec, InteractiveVisualArtifact, VisualSource
 from openclass_core.services.interactive_visuals.runtime import runtime_source, runtime_styles, vendor_source, validate_source
 from openclass_core.services.interactive_visuals.validation import verify_artifact
@@ -92,7 +90,7 @@ def plan_visual(adapter, *, instruction: str, excerpt: str, images: list[str], e
 def generate_visual(adapter, *, spec: InteractiveVisualSpec, excerpt: str, images: list[str],
                     existing=None, source_delivery=None, is_cancelled=None, on_activity=None,
                     verifier=verify_artifact, turn_id="interactive-validation", instruction="", interaction_evidence=None) -> InteractiveVisualArtifact:
-    from openclass_core.services.ai_call_budget import AICallBudget, bind_ai_call_budget, current_ai_call_budget
+    from .model_call import interactive_model_call
     if is_cancelled and is_cancelled(): raise ValueError("Interactive generation was cancelled")
     if spec.content_model is None:
         raise ValueError("New visualization generation requires a frozen content model")
@@ -102,9 +100,6 @@ def generate_visual(adapter, *, spec: InteractiveVisualSpec, excerpt: str, image
     runtime, styles, vendor = runtime_source(), runtime_styles(), vendor_source(spec.dimension)
     from .three_program import ThreeSceneProgram, compile_source, PROMPT as THREE_PROMPT
     schema, prompt = (ThreeSceneProgram, THREE_PROMPT) if spec.dimension == "3d" else (VisualSource, SOURCE_PROMPT)
-    default_seconds = 1200 if getattr(adapter, "reasoning_effort", None) in {"max", "ultra"} else 600
-    seconds = int(os.environ.get("OPENCLASS_INTERACTIVE_MODEL_TIMEOUT_SECONDS", default_seconds))
-    if not 30 <= seconds <= 1800: raise ValueError("Interactive model timeout must be between 30 and 1800 seconds")
     payload = {"frozen_spec": spec.model_dump(mode="json"), "instruction": instruction, "authorized_excerpt": excerpt,
                "required_observation_keys": {control.id: control.observable for control in spec.controls},
                "existing_source": existing.source.model_dump(mode="json") if existing else None,
@@ -115,14 +110,7 @@ def generate_visual(adapter, *, spec: InteractiveVisualSpec, excerpt: str, image
         if is_cancelled and is_cancelled(): raise ValueError("Interactive generation was cancelled")
         # A longer reasoning setting may need more time to author a full scene.
         # An enclosing task can shorten it; the one repair does not extend that parent.
-        parent = current_ai_call_budget()
-        budget = AICallBudget(
-            deadline_monotonic=min(time.monotonic() + seconds, parent.deadline_monotonic if parent else float("inf")),
-            max_output_tokens=min(65536, parent.max_output_tokens if parent else 65536),
-            max_output_chars=min(320000, parent.max_output_chars if parent else 320000),
-        )
-        with bind_ai_call_budget(budget):
-            budget.checkpoint()
+        with interactive_model_call(adapter) as budget:
             result = adapter.parse_structured(
                 system_prompt=prompt + CONTENT_RENDER_PROMPT, user_prompt=json.dumps(payload, ensure_ascii=False),
                 schema=schema, image_inputs=images or None, preserve_image_bytes=bool(images),

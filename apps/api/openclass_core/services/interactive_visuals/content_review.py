@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from .model_call import interactive_model_call
 import time
 from typing import Literal
 from pydantic import Field, ValidationError
@@ -130,10 +131,11 @@ def review_content(adapter, *, phase, spec, instruction, excerpt, images, attemp
                 "report": "The host renders the reported label/value pairs next to the canvas where space permits.",
             }
     started = time.monotonic()
-    result = adapter.parse_structured(system_prompt=REVIEW_PROMPT,
-        user_prompt=json.dumps(payload, ensure_ascii=False), schema=ContentReview,
-        image_inputs=images or None, preserve_image_bytes=bool(images), source_delivery=source_delivery,
-        allow_live_web_search=False, on_activity=on_activity, is_cancelled=is_cancelled)
+    with interactive_model_call(adapter):
+        result = adapter.parse_structured(system_prompt=REVIEW_PROMPT,
+            user_prompt=json.dumps(payload, ensure_ascii=False), schema=ContentReview,
+            image_inputs=images or None, preserve_image_bytes=bool(images), source_delivery=source_delivery,
+            allow_live_web_search=False, on_activity=on_activity, is_cancelled=is_cancelled)
     check_cancelled(is_cancelled)
     review = ContentReview.model_validate(result.output_parsed)
     critical = [item.model_dump() for item in review.findings if item.severity == "critical"]

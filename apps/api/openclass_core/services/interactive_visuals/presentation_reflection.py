@@ -351,6 +351,15 @@ def reflect_presentations(
         ):
             return
         result = attempt(lambda: render(plan, evidence), "generation_unavailable")
+        if not result and plan.choice == "experiment" and plan.adjustments and "openui" in capabilities:
+            # A coordinated declarative view can still teach the same supported relationship.
+            alternative = plan.model_copy(update={"choice": "openui"})
+            if all(allowed(section, labels, alternative.choice) for section in sections):
+                result = attempt(lambda: render(alternative, evidence), "interactive_alternative_unavailable")
+                if result:
+                    plan = alternative
+                    decision["choice"] = plan.choice
+                    record("interactive_alternative", anchor=plan.anchor)
         if not result:
             return
         node, proof = result

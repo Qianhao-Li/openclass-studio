@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from .model_call import interactive_model_call
 from .content_review import check_cancelled, review_content, validation_detail
 from .models import PlannedInteractiveVisualSpec
 from .planning import normalize_planned_spec
@@ -10,6 +11,9 @@ from .planning import normalize_planned_spec
 CONTENT_PROMPT = """
 FIRST establish the complete content_model, THEN design the visualization around it.
 This is a concise inspectable subject model, not private reasoning or an essay about implementation.
+Keep the scene focused on the reader's identified adjustments. A parameterized family of states
+can use position as a control and expose a continuous trace without inventing phases or timing.
+Use the smallest set of entities and independent probes that covers the actual learning operation.
 Use a compact model for a small structure, relation or short deterministic process: a few elements and
 1–3 useful probes are usually enough. Static content has no invented stages, edges or timeline.
 Use detailed for multi-stage, branching, iterative or coupled processes, and whenever the proposed
@@ -80,10 +84,11 @@ def plan_content_visual(adapter, *, interface_prompt, instruction, excerpt, imag
             role="interactive_content_planner", label="推演内容、完整阶段与分支" if not attempt else "补全内容与过程模型", status="running")
         if on_activity: on_activity(event)
         try:
-            result = adapter.parse_structured(system_prompt=interface_prompt + CONTENT_PROMPT,
-                user_prompt=json.dumps(payload, ensure_ascii=False), schema=PlannedInteractiveVisualSpec,
-                image_inputs=images or None, preserve_image_bytes=bool(images), source_delivery=source_delivery,
-                is_cancelled=is_cancelled, on_activity=on_activity, allow_live_web_search=False)
+            with interactive_model_call(adapter):
+                result = adapter.parse_structured(system_prompt=interface_prompt + CONTENT_PROMPT,
+                    user_prompt=json.dumps(payload, ensure_ascii=False), schema=PlannedInteractiveVisualSpec,
+                    image_inputs=images or None, preserve_image_bytes=bool(images), source_delivery=source_delivery,
+                    is_cancelled=is_cancelled, on_activity=on_activity, allow_live_web_search=False)
             check_cancelled(is_cancelled)
             parsed = result.output_parsed
             spec = normalize_planned_spec(PlannedInteractiveVisualSpec.model_validate(

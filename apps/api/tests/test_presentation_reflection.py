@@ -422,3 +422,39 @@ def test_preference_still_applies_when_a_reflected_goal_is_promoted_to_interacti
         return choice != "experiment"
     assert run(doc, Planner([candidate]), allowed=permitted) is doc
     assert seen == ["experiment"]
+
+
+def test_complex_planning_and_review_respect_selected_effort_and_outer_deadline(monkeypatch):
+    import time
+    from openclass_core.services.ai_call_budget import AICallBudget, bind_ai_call_budget, current_ai_call_budget
+    from openclass_core.services.interactive_visuals.model_call import interactive_model_call
+
+    monkeypatch.delenv("OPENCLASS_INTERACTIVE_MODEL_TIMEOUT_SECONDS", raising=False)
+    adapter = SimpleNamespace(reasoning_effort="max")
+    with interactive_model_call(adapter) as selected:
+        assert 1190 < selected.remaining_seconds() <= 1200
+    parent = AICallBudget(time.monotonic() + 42, 2000, 5000)
+    with bind_ai_call_budget(parent), interactive_model_call(adapter) as bounded:
+        assert current_ai_call_budget() is bounded
+        assert bounded.deadline_monotonic == parent.deadline_monotonic
+        assert bounded.max_output_tokens == 2000 and bounded.max_output_chars == 5000
+    monkeypatch.setenv("OPENCLASS_INTERACTIVE_MODEL_TIMEOUT_SECONDS", "90")
+    with interactive_model_call(adapter) as configured:
+        assert 85 < configured.remaining_seconds() <= 90
+
+
+def test_failed_simulation_tries_a_checked_interactive_alternative_with_the_same_input():
+    doc = build_document(title="Capacity", content_text="Output equals capacity multiplied by active hours.")
+    choice_data = {**choice(1, "experiment", "Control output"),
+                   "adjustments":[{"change":"capacity","observe":"output","held_fixed":["active hours"]}]}
+    attempts = []
+    def materialize(plan, evidence):
+        attempts.append((plan.choice,plan.adjustments[0].observe))
+        if plan.choice == "experiment":
+            raise ValueError("Incomplete plan")
+        return {"type":"interactiveVisualBlock","attrs":{"componentId":"accepted","artifactHash":"a"*64,
+                "title":"Change capacity"}},{"interactions":[{"from": 2,"to": 6}]}
+    result = reflect_presentations(doc, context=context(doc), capabilities={"experiment":"", "openui":""},
+        allowed=lambda *args: True,render=materialize,adapter=Planner([choice_data]),owner="author",lesson_id="lesson")
+    assert attempts == [("experiment","output"),("openui","output")]
+    assert result.content_json["content"][-1]["attrs"]["componentId"] == "accepted"
