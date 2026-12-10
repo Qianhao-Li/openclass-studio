@@ -48,6 +48,43 @@ class BoardValidationError(RidocV3Error):
                 "draft": self.draft.model_dump(mode="json"), "issues": [asdict(issue) for issue in self.issues]}
 
 
+def _recover_generated_blocks(before, draft, issues):
+    from openclass_core.services.board_generation_feedback import current_board_repairs
+    from openclass_core.services.interface_locale import current_interface_locale
+    from openclass_core.services.rich_document import is_document_empty, rebuild_document_from_content_json
+
+    recovery = current_board_repairs()
+    if recovery is None or not _source.get():
+        return None
+    local_codes = {"formula_render", "visible_latex", "clipped", "overlap"}
+    changed = _unchanged_blocks(before, draft)
+    targets = {issue.block for issue in issues
+               if issue.code in local_codes and issue.block is not None and issue.block not in changed}
+    if not targets or any(issue.block not in targets and issue.code != "missing_projection" for issue in issues):
+        return None
+    roots = _roots(draft)
+    if len(targets) == len(roots):
+        return None
+    prior = {_block_id(block): block for block in _roots(before) if _block_id(block)}
+    note = {"zh-CN": "此处内容待核对。", "fr": "Passage à vérifier."}.get(
+        current_interface_locale(), "This passage is awaiting review.")
+    nodes = list(roots)
+    for index in targets:
+        identity = _block_id(roots[index])
+        nodes[index] = prior.get(identity) or {"type": "paragraph",
+            **({"attrs": {"blockId": identity}} if identity else {}),
+            "content": [{"type": "text", "text": note}]}
+    candidate = rebuild_document_from_content_json(draft, {**draft.content_json, "content": nodes})
+    if is_document_empty(candidate) or not document_changed(before, candidate):
+        return None
+    try:
+        result = review_board_change(before, candidate, authored=True, recover_local=False)
+    except BoardValidationError:
+        return None
+    recovery.append(BoardValidationError(draft, issues).detail())
+    return result
+
+
 class BoardFormatEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
     index: int = Field(ge=0)
@@ -230,7 +267,8 @@ def _render_issues(document: BoardDocument, before: BoardDocument, report: dict,
     return issues
 
 
-def review_board_change(before: BoardDocument, document: BoardDocument, *, authored: bool = False) -> BoardDocument:
+def review_board_change(before: BoardDocument, document: BoardDocument, *, authored: bool = False,
+                        recover_local: bool = False) -> BoardDocument:
     if not document_changed(before, document):
         return document
     original = document
@@ -259,6 +297,10 @@ def review_board_change(before: BoardDocument, document: BoardDocument, *, autho
         issues.append(BoardReviewIssue("missing_formula", "A formula in the source draft did not become a formula node.",
                                        formula[:320], source_line=line))
     if issues:
+        if recover_local:
+            recovered = _recover_generated_blocks(before, document, issues)
+            if recovered is not None:
+                return recovered
         # Keep the draft that still contains the source when conversion lost it.
         if any(issue.code == "missing_formula" for issue in issues):
             document = document.model_copy(update={"content_text": original.content_text})

@@ -60,10 +60,12 @@ def _replay_completed_ridoc_turn(store, archive, request, *, user_id, package_id
     return ChatResponse(chatbot_message=node.assistant_message, source_citations=citations, turn_decision=node.decision_metadata.get('turn_decision'), board_decision=BoardDecision(action='no_change', reason='This completed turn was replayed from the verified course.'), course_package=workspace_state.package_view(package, is_standalone=package.package_kind == 'standalone', resource_lesson_id=node.lesson_id, isolate_lesson_resources=package.package_kind == 'standalone'), ridoc_revision=package.ridoc_revision, **preserved_learning_response_state(lesson))
 
 from openclass_core.services.interactive_visuals.local_presentation import bind_local_presentations
+from openclass_core.services.board_generation_feedback import capture_board_repairs, current_board_repairs, generation_notice, retain_board_review
 
 
 @retain_committed_answer
 @bind_local_presentations
+@capture_board_repairs
 def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str, on_delta: Callable[[str], None] | None=None, on_requirement_update: Callable[[dict[str, object]], None] | None=None, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None, on_document_commit: Callable[[str, str], None] | None=None, is_cancelled: Callable[[], bool] | None=None, commit_metadata: dict[str, object] | None=None, prepared_gate: TurnGateResult | None=None, _ridoc_scoped: bool=False) -> ChatResponse:
     if not _ridoc_scoped and workspace_state.is_ridoc_lesson_for_user(user_id, lesson_id):
         expected_revision = (request.expected_ridoc_revision or '').strip()
@@ -136,6 +138,16 @@ def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str
                         raise RuntimeError('This turn forbids changing the board title; the result was not saved.')
                 if is_cancelled is not None and is_cancelled():
                     raise CodexTurnCancelledError('Chat turn was cancelled before freezing evidence')
+                board_repairs = current_board_repairs() or []
+                if board_repairs:
+                    affected = {part.get("block_id") or part.get("block")
+                                for review in board_repairs for part in review["issues"]
+                                if part.get("block") is not None}
+                    notice = generation_notice(block_count=len(affected))
+                    if notice:
+                        response.chatbot_message = "\n\n".join([response.chatbot_message, notice])
+                    response.board_review_draft = next((review for review in reversed(board_repairs)
+                        if review["draft"]["id"] == final_lesson.board_document.id), None)
                 guard_document = final_lesson.board_document if document_changed(before_document, final_lesson.board_document.model_copy(update={'title': before_document.title})) else None
                 source_evidence, source_assets, frozen_citations = freeze_citations(owner_user_id=user_id, package_id=package_id, lesson_id=result_lesson_id, citations=response.source_citations, document=guard_document)
                 source_assets.update(staged_assets.document_payloads(final_lesson.board_document))
@@ -161,7 +173,11 @@ def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str
                         on_document_commit(saved_lesson.board_document.content_text, current_head_commit(saved_lesson).id)
                     except Exception:
                         pass
-            store.clear_runtime_turn(owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id, turn_id=transaction_id)
+            if response.board_review_draft is not None:
+                retain_board_review(store, owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id,
+                    turn_id=transaction_id, request=request, response=response)
+            else:
+                store.clear_runtime_turn(owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id, turn_id=transaction_id)
             context.assert_current()
             return response
         except BaseException as exc:

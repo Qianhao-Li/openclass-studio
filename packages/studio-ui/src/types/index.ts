@@ -750,6 +750,7 @@ export type SourceQueryScopeMode =
   | "all_ready_sources";
 
 export interface SourceQueryRef {
+  pdf_context?: SelectionRef["pdf_context"];
   source_ingestion_id: string;
   source_content_hash: string;
   source_chapter_id?: string | null;
@@ -1454,6 +1455,7 @@ export interface CodexLoginStatusResponse {
 }
 
 export interface SelectionRef {
+  pdf_context?: "nearby" | "strict";
   kind: "chat" | "board" | "source";
   excerpt: string;
   location_kind?: BoardTaskLocationKind | null;
@@ -1739,6 +1741,7 @@ export interface GuidedRequirementDiscovery {
 }
 
 export interface ChatResponse {
+  board_review_draft?: import("../lib/board-validation").BoardValidationFailure | null;
   chatbot_message: string;
   turn_decision?: TurnDecision | null;
   decision_trace?: DecisionTrace | null;

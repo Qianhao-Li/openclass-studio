@@ -83,5 +83,9 @@ def same_revalidated_source_scope(frozen, fresh) -> bool:
 
     def identities(grounding):
         import json
-        return {json.dumps({'source_id': item.source_ingestion_id, 'hash': item.metadata.get('source_content_hash'), 'version': item.metadata.get('source_version'), 'catalog': item.metadata.get('catalog_version'), 'range': item.metadata.get('source_read_request') or item.metadata.get('source_range')}, sort_keys=True, ensure_ascii=False) for item in grounding.frozen_evidence}
+        return {json.dumps({'source_id': item.source_ingestion_id, 'hash': item.metadata.get('source_content_hash'),
+            'version': item.metadata.get('source_version'), 'catalog': item.metadata.get('catalog_version'),
+            'allow_pdf_context': (item.metadata.get("source_read_receipt") or {}).get("allow_pdf_context") is True,
+            'range': item.metadata.get('source_read_request') or item.metadata.get('source_range')}, sort_keys=True, ensure_ascii=False)
+            for item in grounding.frozen_evidence}
     return bool(frozen.frozen_evidence) and identities(frozen) == identities(fresh)

@@ -1501,10 +1501,12 @@ class SelectionRef(BaseModel):
     catalog_version: int | None = Field(default=None, ge=0)
     source_content_hash: str | None = None
     source_scope_kind: SourceScopeKind = 'chapter'
+    pdf_context: Literal["nearby", "strict"] | None = Field(default=None, exclude_if=lambda value: value is None)
     source_repository_node_id: str | None = None
     source_repository_tree_kind: RepositoryTreeKind | None = None
 
 class SourceQueryRef(BaseModel):
+    pdf_context: Literal["nearby", "strict"] | None = Field(default=None, exclude_if=lambda value: value is None)
     source_range: SourceRange | None = None
     source_ingestion_id: str = Field(min_length=1, max_length=128)
     source_content_hash: str = Field(min_length=1, max_length=128)
@@ -2490,6 +2492,7 @@ class AdminOverview(BaseModel):
     users: list[UserView] = Field(default_factory=list)
 
 class ChatResponse(BaseModel):
+    board_review_draft: dict[str, Any] | None = None
     chatbot_message: str
     turn_decision: TurnDecision | None = None
     decision_trace: DecisionTrace | None = None

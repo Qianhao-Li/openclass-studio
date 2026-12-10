@@ -197,6 +197,13 @@ class OriginalSourceDelivery:
             self.validate_current()
             yield original_batch(result, owner_user_id=self.owner_user_id, package_id=self.package_id, deliveries=(self,))
 
+    def read_adjacent_pdf_page(self, anchor, step):
+        from openclass_core.services.original_pdf_context import read_adjacent_pdf_page
+        original = next((item for item in self.evidence_items if item.id == anchor.id), None)
+        if original is None:
+            return None
+        return read_adjacent_pdf_page(self, original, step)
+
 def original_batch(result, *, owner_user_id, package_id, deliveries=()):
     batch = OriginalSourceBatch(**{name: deepcopy(getattr(result, name)) for name in SourceReadResult.__dataclass_fields__}, owner_user_id=owner_user_id, package_id=package_id, deliveries=tuple(deliveries))
     return batch.validate_current()

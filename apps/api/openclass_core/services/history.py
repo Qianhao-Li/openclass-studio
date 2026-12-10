@@ -158,7 +158,7 @@ def commit_operations(lesson: Lesson, operations: list[PatchOperation], label: s
         new_document = ensure_document_block_ids(new_document)
     if document_changed(head.snapshot, new_document):
         from openclass_core.services.board_change_review import review_board_change
-        new_document = review_board_change(head.snapshot, new_document)
+        new_document = review_board_change(head.snapshot, new_document, recover_local=True)
     snapshot_document = BoardDocument.model_validate(new_document.model_dump(mode='json'))
     context_metadata = _commit_metadata_context.get() or {}
     commit_metadata = {**context_metadata, **(metadata or {})}

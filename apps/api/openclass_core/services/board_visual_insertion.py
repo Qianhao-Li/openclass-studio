@@ -124,73 +124,147 @@ def validate_original_visual_positions(document: BoardDocument, *, plan: BoardIn
         raise BoardVisualInsertionError('The original-visual board has no valid content structure.')
     _validate_original_visual_placements(nodes, plan, derive_board_visual_placements(document, plan=plan), preserved_marker_nodes=Counter())
 
-def apply_board_insertion_plan(document: BoardDocument, *, plan: BoardInsertionPlan, placements: Sequence[Any], owner_user_id: str, lesson_id: str, visual_bytes_resolver: VisualBytesResolver, asset_store: BoardAssetStore | None=None, preserved_document: BoardDocument | None=None, strict_positions: bool=False) -> BoardVisualInsertionResult:
+def retain_original_visual_positions(markdown: str, *, plan: BoardInsertionPlan):
+    """Keep source markers with one verified position and a complete group."""
+    from openclass_core.services.rich_document import text_to_tiptap_doc
+
+    nodes = text_to_tiptap_doc(markdown).get("content", [])
+    positions = _standalone_marker_locations(nodes)
+    counts = Counter(_MARKER_TOKEN_RE.findall(markdown))
+    accepted = set()
+    incomplete_groups = set()
+    for item in plan.items:
+        locations = positions.get(item.marker, [])
+        if len(locations) == counts[item.marker] == 1 and _visual_anchor_node(nodes, locations[0]) is not None:
+            accepted.add(item.visual_id)
+        elif item.visual_group_id:
+            incomplete_groups.add(item.visual_group_id)
+    kept = {item.marker for item in plan.items
+            if item.visual_id in accepted and item.visual_group_id not in incomplete_groups}
+    cleaned = _MARKER_TOKEN_RE.sub(lambda match: match[0] if match[0] in kept else "", markdown)
+    return cleaned, [item.visual_id for item in plan.items if item.marker not in kept]
+
+
+def apply_board_insertion_plan(
+    document: BoardDocument,
+    *,
+    plan: BoardInsertionPlan,
+    placements: Sequence[Any],
+    owner_user_id: str,
+    lesson_id: str,
+    visual_bytes_resolver: VisualBytesResolver,
+    asset_store: BoardAssetStore | None = None,
+    preserved_document: BoardDocument | None = None,
+    strict_positions: bool = False,
+    allow_missing_assets: bool = False,
+) -> BoardVisualInsertionResult:
     store = asset_store or get_board_asset_store()
     content_json = _canonical_content_json(document)
-    root_nodes = content_json.get('content')
+    root_nodes = content_json.get("content")
     if not isinstance(root_nodes, list):
         return BoardVisualInsertionResult(document=document)
-    plan_by_marker = {marker: item for item in plan.items for marker in (item.marker, item.recreation_marker) if marker}
-    preserved_marker_nodes = _preserved_marker_node_counts(preserved_document, current_markers=set(plan_by_marker))
+
+    plan_by_marker = {
+        marker: item
+        for item in plan.items
+        for marker in (item.marker, item.recreation_marker)
+        if marker
+    }
+    preserved_marker_nodes = _preserved_marker_node_counts(
+        preserved_document,
+        current_markers=set(plan_by_marker),
+    )
     marker_locations = _standalone_marker_locations(root_nodes)
-    document_marker_tokens = {token for node in root_nodes for token in _MARKER_TOKEN_RE.findall(_node_plain_text(node))}
+    document_marker_tokens = {
+        token
+        for node in root_nodes
+        for token in _MARKER_TOKEN_RE.findall(_node_plain_text(node))
+    }
     if strict_positions:
-        _validate_original_visual_placements(root_nodes, plan, placements, preserved_marker_nodes=preserved_marker_nodes)
+        _validate_original_visual_placements(root_nodes, plan, placements,
+            preserved_marker_nodes=preserved_marker_nodes)
     result = BoardVisualInsertionResult(document=document)
     candidates: list[tuple[PlannedBoardVisual, Any, int | None]] = []
+
     for item in plan.items:
         marker_choices = [item.marker]
         if item.recreation_marker:
             marker_choices.append(item.recreation_marker)
-        located = [(location, marker) for marker in marker_choices for location in marker_locations.get(marker, [])]
+        located = [
+            (location, marker)
+            for marker in marker_choices
+            for location in marker_locations.get(marker, [])
+        ]
         if not located:
-            item_marker_tokens = {item.marker, item.recreation_marker} - {''}
+            item_marker_tokens = {item.marker, item.recreation_marker} - {""}
             unknown_marker_tokens = document_marker_tokens - set(plan_by_marker)
             if document_marker_tokens & item_marker_tokens or unknown_marker_tokens:
-                _record_skip(result, item.visual_id, item.marker, 'placement_missing', lesson_id=lesson_id)
+                _record_skip(
+                    result,
+                    item.visual_id,
+                    item.marker,
+                    "placement_missing",
+                    lesson_id=lesson_id,
+                )
                 continue
-            candidates.append((item, {'marker': item.marker}, None))
+            candidates.append((item, {"marker": item.marker}, None))
             continue
         marker_index, selected_marker = min(located, key=lambda value: value[0])
-        candidates.append((item, {'marker': selected_marker}, marker_index))
+        candidates.append((item, {"marker": selected_marker}, marker_index))
+
     replacements: dict[str, dict[str, Any] | None] = {}
     reviewed_placements: dict[str, str] = {}
     from openclass_core.services.source_figure_presentation import SourceFigurePlacement
     figures = SourceFigurePlacement(root_nodes, owner_user_id)
     recreation_fallback_ids: set[str] = set()
     for item, placement, marker_index in candidates:
-        selected_marker = _string_value(placement, 'marker')
+        selected_marker = _string_value(placement, "marker")
         selected_recreation = bool(item.recreation_marker and selected_marker == item.recreation_marker)
-        if selected_recreation and marker_index is not None and _editable_recreation_is_structured(root_nodes, marker_index):
+        if (
+            selected_recreation
+            and marker_index is not None
+            and _editable_recreation_is_structured(root_nodes, marker_index)
+        ):
             continue
         if selected_recreation:
             recreation_fallback_ids.add(item.visual_id)
         if _is_table_visual(item):
-            canonical_table = json.dumps(item.table_data, ensure_ascii=False, separators=(',', ':'), sort_keys=False)
-            if item.content_hash and hashlib.sha256(canonical_table.encode('utf-8')).hexdigest() != item.content_hash:
-                _record_skip(result, item.visual_id, item.marker, 'table_content_hash_mismatch', lesson_id=lesson_id)
+            canonical_table = json.dumps(
+                item.table_data,
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=False,
+            )
+            if item.content_hash and hashlib.sha256(canonical_table.encode("utf-8")).hexdigest() != item.content_hash:
+                _record_skip(result, item.visual_id, item.marker, "table_content_hash_mismatch", lesson_id=lesson_id)
                 continue
             table_node = _table_node(item)
             if table_node is None:
-                _record_skip(result, item.visual_id, item.marker, 'table_data_invalid', lesson_id=lesson_id)
+                _record_skip(result, item.visual_id, item.marker, "table_data_invalid", lesson_id=lesson_id)
                 continue
             replacements[item.visual_id] = table_node
             continue
-        resolved = visual_bytes_resolver(item.visual_id)
+
+        try:
+            resolved = visual_bytes_resolver(item.visual_id)
+        except OSError:
+            if not allow_missing_assets:
+                raise
+            resolved = None
         if resolved is None:
-            _record_skip(result, item.visual_id, item.marker, 'visual_bytes_unavailable', lesson_id=lesson_id)
+            _record_skip(result, item.visual_id, item.marker, "visual_bytes_unavailable", lesson_id=lesson_id)
             continue
         source_visual, content = resolved if isinstance(resolved, tuple) else (None, resolved)
-        if source_visual is not None and (not _resolved_visual_matches_plan(item, source_visual)):
-            _record_skip(result, item.visual_id, item.marker, 'resolved_visual_mismatch', lesson_id=lesson_id)
+        if source_visual is not None and not _resolved_visual_matches_plan(item, source_visual):
+            _record_skip(result, item.visual_id, item.marker, "resolved_visual_mismatch", lesson_id=lesson_id)
             continue
         if not isinstance(content, bytes) or not content:
-            _record_skip(result, item.visual_id, item.marker, 'visual_bytes_invalid', lesson_id=lesson_id)
+            _record_skip(result, item.visual_id, item.marker, "visual_bytes_invalid", lesson_id=lesson_id)
             continue
         content_hash = hashlib.sha256(content).hexdigest()
-        expected_hash = item.content_hash or _string_value(source_visual, 'asset_hash', 'content_hash', 'image_hash')
+        expected_hash = item.content_hash or _string_value(source_visual, "asset_hash", "content_hash", "image_hash")
         if expected_hash and expected_hash != content_hash:
-            _record_skip(result, item.visual_id, item.marker, 'visual_content_hash_mismatch', lesson_id=lesson_id)
+            _record_skip(result, item.visual_id, item.marker, "visual_content_hash_mismatch", lesson_id=lesson_id)
             continue
         if strict_positions and marker_index is not None:
             handling, node = figures.place(item, marker_index)
@@ -198,18 +272,48 @@ def apply_board_insertion_plan(document: BoardDocument, *, plan: BoardInsertionP
                 replacements[item.visual_id] = node
                 reviewed_placements[item.visual_id] = handling
                 continue
-        mime_type = _string_value(source_visual, 'mime_type') or item.mime_type or 'image/png'
+        mime_type = _string_value(source_visual, "mime_type") or item.mime_type or "image/png"
         try:
-            asset = store.put_bytes(owner_user_id=owner_user_id, lesson_id=lesson_id, document_id=document.id, content=content, mime_type=mime_type, file_name=_string_value(source_visual, 'file_name') or f'{item.visual_id}', source_visual_id=item.visual_id)
+            asset = store.put_bytes(
+                owner_user_id=owner_user_id,
+                lesson_id=lesson_id,
+                document_id=document.id,
+                content=content,
+                mime_type=mime_type,
+                file_name=_string_value(source_visual, "file_name") or f"{item.visual_id}",
+                source_visual_id=item.visual_id,
+            )
         except Exception as exc:
-            if strict_positions:
+            from openclass_core.services.board_asset_store import BoardAssetError
+            if strict_positions and (not allow_missing_assets or not isinstance(exc, (BoardAssetError, OSError))):
                 raise
-            _record_skip(result, item.visual_id, item.marker, 'board_asset_persist_failed', lesson_id=lesson_id, detail=type(exc).__name__)
+            _record_skip(
+                result,
+                item.visual_id,
+                item.marker,
+                "board_asset_persist_failed",
+                lesson_id=lesson_id,
+                detail=type(exc).__name__,
+            )
             continue
         replacements[item.visual_id] = _resource_visual_node(item, asset.id)
-    if strict_positions and set(replacements) != {item.visual_id for item in plan.items}:
-        raise BoardVisualInsertionError('A required original visual could not be verified or staged; no board was committed.')
-    candidates_by_index = {marker_index: (item, placement) for item, placement, marker_index in candidates if marker_index is not None}
+
+    if strict_positions and allow_missing_assets:
+        incomplete = {item.visual_group_id for item in plan.items
+                      if item.visual_group_id and item.visual_id not in replacements}
+        for item in plan.items:
+            if item.visual_group_id in incomplete and item.visual_id in replacements:
+                replacements.pop(item.visual_id)
+                reviewed_placements.pop(item.visual_id, None)
+                _record_skip(result, item.visual_id, item.marker, "visual_group_incomplete", lesson_id=lesson_id)
+    if strict_positions and not allow_missing_assets and set(replacements) != {item.visual_id for item in plan.items}:
+        raise BoardVisualInsertionError("A required original visual could not be verified or staged; no board was committed.")
+
+    candidates_by_index = {
+        marker_index: (item, placement)
+        for item, placement, marker_index in candidates
+        if marker_index is not None
+    }
     next_nodes: list[dict[str, Any]] = []
     for node_index, node in enumerate(root_nodes):
         if not isinstance(node, dict):
@@ -217,58 +321,108 @@ def apply_board_insertion_plan(document: BoardDocument, *, plan: BoardInsertionP
         candidate = candidates_by_index.get(node_index)
         if candidate is not None:
             item, placement = candidate
-            selected_marker = _string_value(placement, 'marker')
-            if item.recreation_marker and selected_marker == item.recreation_marker and (item.visual_id not in recreation_fallback_ids):
+            selected_marker = _string_value(placement, "marker")
+            if (
+                item.recreation_marker
+                and selected_marker == item.recreation_marker
+                and item.visual_id not in recreation_fallback_ids
+            ):
                 result.applied_visual_ids.append(item.visual_id)
                 result.recreated_visual_ids.append(item.visual_id)
-                ai_usage_logger.log_event('board_visual_placed', lesson_id=lesson_id, visual_id=item.visual_id, asset_id='', placement_kind='editable_recreation')
+                ai_usage_logger.log_event(
+                    "board_visual_placed",
+                    lesson_id=lesson_id,
+                    visual_id=item.visual_id,
+                    asset_id="",
+                    placement_kind="editable_recreation",
+                )
                 continue
             replacement = replacements.get(item.visual_id)
             if item.visual_id in reviewed_placements:
                 if replacement is not None:
                     next_nodes.append(replacement)
                 result.applied_visual_ids.append(item.visual_id)
-                if reviewed_placements[item.visual_id] == 'redraw':
+                if reviewed_placements[item.visual_id] == "redraw":
                     result.recreated_visual_ids.append(item.visual_id)
-                ai_usage_logger.log_event('board_visual_placed', lesson_id=lesson_id, visual_id=item.visual_id, placement_kind=reviewed_placements[item.visual_id])
+                ai_usage_logger.log_event("board_visual_placed", lesson_id=lesson_id, visual_id=item.visual_id,
+                                          placement_kind=reviewed_placements[item.visual_id])
                 continue
             if replacement is not None:
                 next_nodes.append(replacement)
                 result.applied_visual_ids.append(item.visual_id)
-                asset_id = _string_value(replacement.get('attrs', {}), 'assetId')
+                asset_id = _string_value(replacement.get("attrs", {}), "assetId")
                 if asset_id:
                     result.asset_ids.append(asset_id)
                     result.original_visual_ids.append(item.visual_id)
-                ai_usage_logger.log_event('board_visual_placed', lesson_id=lesson_id, visual_id=item.visual_id, asset_id=asset_id, placement_kind='editable_table' if _is_table_visual(item) else 'original_asset', fallback_reason='editable_recreation_failed_structure_validation' if item.visual_id in recreation_fallback_ids else (item.original_presentation_reason or ('Reviewed redraw could not be shown with the current presentation settings or viewer' if item.reviewed_redraw else '')))
+                ai_usage_logger.log_event(
+                    "board_visual_placed",
+                    lesson_id=lesson_id,
+                    visual_id=item.visual_id,
+                    asset_id=asset_id,
+                    placement_kind=(
+                        "editable_table" if _is_table_visual(item) else "original_asset"
+                    ),
+                    fallback_reason=(
+                        "editable_recreation_failed_structure_validation"
+                        if item.visual_id in recreation_fallback_ids
+                        else item.original_presentation_reason or ("Reviewed redraw could not be shown with the current presentation settings or viewer" if item.reviewed_redraw else "")
+                    ),
+                )
             continue
         marker = _standalone_marker(node)
-        preserve_unknown_markers = _consume_preserved_marker_node(node, preserved_marker_nodes, current_markers=set(plan_by_marker))
+        preserve_unknown_markers = _consume_preserved_marker_node(
+            node,
+            preserved_marker_nodes,
+            current_markers=set(plan_by_marker),
+        )
         if marker in plan_by_marker:
             continue
         if marker and _MARKER_RE.fullmatch(marker):
             if preserve_unknown_markers:
                 next_nodes.append(node)
             else:
-                _record_skip(result, '', marker, 'unknown_marker', lesson_id=lesson_id)
+                _record_skip(result, "", marker, "unknown_marker", lesson_id=lesson_id)
             continue
-        cleaned = _strip_visual_markers(node, current_markers=set(plan_by_marker), strip_unknown=not preserve_unknown_markers)
+        cleaned = _strip_visual_markers(
+            node,
+            current_markers=set(plan_by_marker),
+            strip_unknown=not preserve_unknown_markers,
+        )
         if cleaned is not None:
             next_nodes.append(cleaned)
-    appendix_items = [item for item, _placement, marker_index in candidates if marker_index is None and item.visual_id in replacements]
+
+    appendix_items = [
+        item
+        for item, _placement, marker_index in candidates
+        if marker_index is None and item.visual_id in replacements
+    ]
     if appendix_items:
-        next_nodes.append({'type': 'heading', 'attrs': {'level': 2}, 'content': [{'type': 'text', 'text': '本章教学图表'}]})
+        next_nodes.append(
+            {
+                "type": "heading",
+                "attrs": {"level": 2},
+                "content": [{"type": "text", "text": "本章教学图表"}],
+            }
+        )
         for item in appendix_items:
             replacement = replacements[item.visual_id]
             next_nodes.append(replacement)
             result.applied_visual_ids.append(item.visual_id)
             result.appendix_visual_ids.append(item.visual_id)
-            asset_id = _string_value(replacement.get('attrs', {}), 'assetId')
+            asset_id = _string_value(replacement.get("attrs", {}), "assetId")
             if asset_id:
                 result.asset_ids.append(asset_id)
                 result.original_visual_ids.append(item.visual_id)
-            ai_usage_logger.log_event('board_visual_placed', lesson_id=lesson_id, visual_id=item.visual_id, asset_id=asset_id, placement_kind='chapter_visual_appendix')
-    normalized_nodes = next_nodes or [{'type': 'paragraph'}]
-    next_json = {**content_json, 'type': 'doc', 'content': normalized_nodes}
+            ai_usage_logger.log_event(
+                "board_visual_placed",
+                lesson_id=lesson_id,
+                visual_id=item.visual_id,
+                asset_id=asset_id,
+                placement_kind="chapter_visual_appendix",
+            )
+
+    normalized_nodes = next_nodes or [{"type": "paragraph"}]
+    next_json = {**content_json, "type": "doc", "content": normalized_nodes}
     result.document = rebuild_document_from_content_json(document, next_json)
     return result
 

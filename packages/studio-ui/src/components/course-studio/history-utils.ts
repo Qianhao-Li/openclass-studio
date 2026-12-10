@@ -105,6 +105,7 @@ export function createChatMessage(
       | "followUpSuggestions"
       | "sourceSelections"
       | "sourceCitations"
+      | "boardReviewDraft"
     >
   >
 ): ChatMessage {

@@ -51,6 +51,7 @@ export type CourseChatMessageView = {
   interactionMode?: ChatInteractionMode;
   editedFromCommitId?: string | null;
   sourceCitations?: SourceCitation[];
+  boardReviewDraft?: import("../lib/board-validation").BoardValidationFailure | null;
 };
 
 export function chatMessageSelections(message: CourseChatMessageView): SelectionRef[] {
@@ -320,6 +321,15 @@ export function CourseChatMessage({
               </div>
             ) : null}
           </div>
+        ) : null}
+
+        {isAssistant && message.boardReviewDraft ? (
+          <details className="rounded-xl border border-gray-200 px-3 py-2 text-xs">
+            <summary className="cursor-pointer font-semibold">View the draft awaiting review</summary>
+            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words leading-5">
+              {message.boardReviewDraft.draft.content_text}
+            </pre>
+          </details>
         ) : null}
 
         {isAssistant && !isPending && !isError && sourceCitations.length ? (

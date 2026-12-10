@@ -3,6 +3,7 @@
 import json
 import hashlib
 import io
+from types import SimpleNamespace
 
 from PIL import Image
 import pytest
@@ -111,3 +112,60 @@ def test_explicit_products_of_short_symbols_preserve_real_math_and_plain_prose()
     from openclass_core.services.latex_validation import document_formulas
     board = build_document(title="Symbol products", content_text=r"Plain (abc). Terms \(Ab\), \(-xy\), \(pqr\). Literal `\(cd\)`.")
     assert [value for value, _ in document_formulas(board)] == ["Ab", "-xy", "pqr"]
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_local_pdf_reads_the_table_header_only_with_the_context_grant(tmp_path, monkeypatch, strict):
+    from reportlab.pdfgen.canvas import Canvas
+    from openclass_core.models import SourceIngestionRecord, SourceQueryRef, SourceQueryScope, SourceStructure
+    from openclass_core.services.lesson_factory import build_requirements
+    from openclass_core.services import workspace_state
+    from openclass_core.services.original_visual_preparation import (
+        OriginalVisualInspection, OriginalVisualReview, prepare_original_visuals,
+    )
+    from openclass_core.services.source_evidence_store import SourceEvidenceStore
+    from openclass_core.services.source_structure_store import SourceStructureStore
+    from openclass_core.services.source_retrieval_service import SourceRetrievalService
+
+    uploads = tmp_path / "uploads"
+    (uploads / "sources").mkdir(parents=True)
+    monkeypatch.setattr(workspace_state, "UPLOAD_DIR", uploads)
+    monkeypatch.setenv("OPENCLASS_GOOGLE_ORIGINAL_CACHE_DIR", str(tmp_path / "originals"))
+    path = uploads / "sources" / "table.pdf"
+    doc = Canvas(str(path), pagesize=(200, 200))
+    doc.drawString(20, 160, "Table 1: Header")
+    doc.showPage()
+    doc.drawString(20, 160, "Table 1: Continuation")
+    doc.save()
+    db = tmp_path / "sources.sqlite"
+    store = SourceEvidenceStore(db)
+    structures = SourceStructureStore(db)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    source = store.save_source(SourceIngestionRecord(owner_user_id="owner", package_id="course",
+        title="Table", file_name=path.name, mime_type="application/pdf", source_type="local_file", status="ready",
+        metadata={"local_source_path": str(path), "content_hash": digest, "catalog_pipeline": "ai_directory_v1"}))
+    structures.save_structure_bundle(structure=SourceStructure(owner_user_id="owner",
+        package_id="course", source_ingestion_id=source.id, catalog_version=1, source_content_hash=digest,
+        status="ready"), chapters=[], chunks=[])
+    scope = SourceQueryScope(mode="page_range", refs=[SourceQueryRef(source_ingestion_id=source.id,
+        source_content_hash=digest, page_start=2, page_end=2, pdf_context="strict" if strict else "nearby")])
+    retrieval = SourceRetrievalService(evidence_store=store, structure_store=structures).retrieve(
+        owner_user_id="owner", package_id="course", lesson_id="lesson", query="Read the table", scope=scope)
+    delivery = retrieval.original_delivery
+    original = delivery.evidence_items[0]
+
+    class Model:
+        def parse_structured(self, *, schema, **kwargs):
+            if schema is OriginalVisualInspection:
+                return SimpleNamespace(output_parsed={"inspected_evidence_ids": [original.id], "candidates": [
+                    {"evidence_id": original.id, "bbox": [0, 0, 1, 1],
+                     "continues_previous": True, "teaching_reason": "Read the table header"}]})
+            assert schema is OriginalVisualReview and not strict
+            assert len(kwargs["image_inputs"]) == 2
+            return SimpleNamespace(output_parsed={"decision": "approve", "readable": True, "complete": True,
+                                                  "useful": True, "reason": "The original pages are readable"})
+
+    result = prepare_original_visuals(delivery, frozen_requirement=build_requirements("Read the table"),
+        adapter=Model(), owner_user_id="owner", package_id="course")
+    assert [item.page_start for item in result.evidence] == ([] if strict else [1, 2])
+    assert bool(result.missing) == strict

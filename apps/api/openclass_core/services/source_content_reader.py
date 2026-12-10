@@ -127,7 +127,7 @@ def _prepare_format_input(service, source, path, artifact, directory):
     converted.write_bytes(service.storage.read(ref))
     return converted
 
-def read_source_content(service, *, owner_user_id, package_id, source_id, content_hash, source_range=None, locator=None, cursor=None, authorization='explicit', grant_id='', role='chatbot', budget=None, is_cancelled=None, max_image_bytes=40 * 1024 * 1024, image_limits=None):
+def read_source_content(service, *, owner_user_id, package_id, source_id, content_hash, source_range=None, locator=None, cursor=None, authorization='explicit', grant_id='', role='chatbot', budget=None, is_cancelled=None, max_image_bytes=40 * 1024 * 1024, image_limits=None, allow_pdf_context=False):
     if authorization not in {'automatic', 'explicit'}:
         raise GoogleSourceError('The source reading authorization is invalid.')
     budget = budget or SourceReadBudget()
@@ -209,7 +209,7 @@ def read_source_content(service, *, owner_user_id, package_id, source_id, conten
                 output['parts'][index] = rendered['parts'][0]
     elif pdf:
         from openclass_core.services.source_pdf_native import native_pdf_parts
-        output = native_pdf_parts(original_path, source, requested, offset, 6, budget.read_character_limit) if source.metadata.get('native_pdf_reading') else None
+        output = native_pdf_parts(original_path, source, requested, offset, 6, budget.read_character_limit) if source.metadata.get('native_pdf_reading') and not visual_scope else None
         if output is None:
             if visual_limit < 1:
                 raise GoogleSourceError('The original-page reading budget is exhausted.')
@@ -283,7 +283,8 @@ def read_source_content(service, *, owner_user_id, package_id, source_id, conten
             images.append(data_url)
     budget.consume(characters=characters, visual_units=len(images))
     read_range = output.get('range') or requested or {'kind': 'structured_path', 'container': source_id}
-    receipt = issue_read_receipt(items=items, owner_user_id=owner_user_id, package_id=package_id, source_id=source_id, source_version=source.metadata['source_version'], content_hash=content_hash, source_range=read_range, authorization=authorization, grant_id=grant_id, role=role, authorized_range=location.authorized_range if location is not None else requested)
+    receipt = issue_read_receipt(items=items, owner_user_id=owner_user_id, package_id=package_id, source_id=source_id, source_version=source.metadata['source_version'], content_hash=content_hash, source_range=read_range, authorization=authorization, grant_id=grant_id, role=role, authorized_range=location.authorized_range if location is not None else requested,
+        allow_pdf_context=pdf and location is None and allow_pdf_context)
     check()
     from openclass_core.services.source_prompt_projection import context_for_model
     model_context = context_for_model(items, image_manifest=manifests, coverage=[{'source_id': source_id, 'read_range': read_range, 'complete': bool(output['complete']), 'missing': output.get('missing', [])}])

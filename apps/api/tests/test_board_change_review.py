@@ -188,3 +188,27 @@ def test_reopened_ratio_keeps_citations_code_and_plain_text():
     assert unchanged == [literal, time, escaped]
     assert view.content_text == old.content_text
     assert old.model_dump() == before and restore_board_math(view) is view
+
+
+def test_generated_board_keeps_the_paragraphs_around_an_unrenderable_formula(tmp_path):
+    from openclass_core.services.board_generation_feedback import capture_board_repairs, current_board_repairs
+
+    course = Course(tmp_path)
+    draft = build_document(title="Board", content_text="A verified introduction.\n\n"
+        "Inline $" + "+".join(["100x"] * 180) + "$.\n\nA verified example.")
+
+    @capture_board_repairs
+    def review_then_save():
+        with board_format_review(authored=True):
+            ready = review_board_change(BoardDocument(title="Board"), draft, recover_local=True)
+        assert current_board_repairs()[0]["draft"]["content_text"] == draft.content_text
+        assert "A verified introduction." in ready.content_text
+        assert "A verified example." in ready.content_text
+        assert "awaiting review" in ready.content_text
+        course.write("commit_turn", transaction_id="partial-board", user_message="Generate",
+                     assistant_message="The board is ready and one passage awaits review.", document=ready)
+        return ready
+
+    saved = review_then_save()
+    reopened = course.store.load_package("owner", package_id=course.package.id).lessons[0].board_document
+    assert reopened.content_text == saved.content_text

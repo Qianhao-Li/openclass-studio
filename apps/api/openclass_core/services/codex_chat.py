@@ -10,7 +10,7 @@ import shutil
 import stat
 import tempfile
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 from openclass_core.models import AgentActivityEvent, AIModelSelection, BoardContentExtent, BoardDecision, BoardDocument, ChatRequest, ChatResponse, ConversationTurn, LearningClarificationStatus, LearningRequirementSheet, RetrievalEvidence, SelectionRef, SourceQueryRef, SourceQueryScope, SourceVisualAsset, SourceVisualEvidence, new_id
@@ -57,6 +57,8 @@ class CodexBoardGenerationResult:
     registered_visuals: list[dict[str, object]] = field(default_factory=list)
     excluded_visuals: list[dict[str, object]] = field(default_factory=list)
     visual_warnings: list[str] = field(default_factory=list)
+    missing_sections: list[str] = field(default_factory=list)
+    missing_visuals: list[dict] = field(default_factory=list)
     visual_bytes_resolver: Callable | None = None
     source_input_parts: list[dict[str, object]] = field(default_factory=list)
     strict_visual_positions: bool = False
@@ -524,15 +526,31 @@ def _generate_blank_board_with_adapter(*, adapter: AIExecutionAdapter, user_id: 
         from openclass_core.services.long_source_generation import generate_original_board
         from openclass_core.services.teaching_original_sources import register_teaching_original_sources
         delivery = from_frozen_requirement(requirement, user_id, is_cancelled=is_cancelled)
-        register_teaching_original_sources(delivery)
         if not include_raster_images and any((item.metadata.get('input_kind') == 'image' for item in delivery.evidence_items)):
             raise CodexAppServerError('The selected model cannot read original source images; no text substitute is permitted')
         visuals = prepare_original_visuals(delivery, frozen_requirement=requirement, adapter=adapter, owner_user_id=user_id, package_id=delivery.package_id, is_cancelled=is_cancelled, on_activity=on_activity)
         insertion = build_board_insertion_plan(visuals.evidence, allow_editable_recreation=False, reviewed_redraws=visuals.reviewed_redraws, source_titles={reference.source_ingestion_id: reference.source_title for reference in grounding.confirmed_references})
         generated = generate_original_board(adapter=adapter, delivery=delivery, requirement=requirement, teaching_plan=teaching_plan, content_extent=content_extent, visual_provider=visuals, visual_plan=insertion, max_document_bytes=_board_max_bytes(), is_cancelled=is_cancelled, on_activity=on_activity)
         from openclass_core.services.teaching_original_sources import register_teaching_original_dependencies
-        register_teaching_original_dependencies(delivery, visual_evidence=visuals.evidence, input_parts=generated.input_parts)
-        return (CodexBoardGenerationResult(turn=generated.turn, insertion_plan=insertion, visual_assets={}, visual_bytes_resolver=visuals.read_visual_bytes, registered_visuals=[{'visual_id': item.visual_id, 'source_ingestion_id': item.source_ingestion_id, 'content_hash': item.content_hash, 'position_hash': item.position_hash, 'source_unit_id': item.metadata.get('source_unit_id'), 'visual_review_status': item.metadata.get('visual_review_status')} for item in visuals.evidence], source_input_parts=generated.input_parts, strict_visual_positions=True), generated.content)
+        omitted = set(generated.omitted_visual_ids)
+        missing = [*visuals.missing, *(
+            {"reason": "visual_placement_unavailable", "page": item.page_no} for item in insertion.items
+            if item.visual_id in omitted
+        )]
+        retained = [item for item in visuals.evidence if item.visual_id not in omitted]
+        resolved = visuals.delivery_with_context(delivery)
+        register_teaching_original_sources(resolved)
+        register_teaching_original_dependencies(resolved, visual_evidence=retained, input_parts=generated.input_parts)
+        return CodexBoardGenerationResult(turn=generated.turn,
+            insertion_plan=replace(insertion, items=tuple(item for item in insertion.items if item.visual_id not in omitted)),
+            visual_assets={}, visual_bytes_resolver=visuals.read_visual_bytes,
+            registered_visuals=[{"visual_id": item.visual_id, "source_ingestion_id": item.source_ingestion_id,
+                "content_hash": item.content_hash, "position_hash": item.position_hash,
+                "source_unit_id": item.metadata.get("source_unit_id"),
+                "visual_review_status": item.metadata.get("visual_review_status")} for item in retained],
+            excluded_visuals=[*visuals.exclusions, *missing],
+            missing_visuals=missing, missing_sections=generated.missing_sections,
+            source_input_parts=generated.input_parts, strict_visual_positions=True), generated.content
     scoped_requirement, source_scope, source_document_path, excluded_visuals, source_visual_warnings = _load_registered_board_visual_scope(requirement=requirement, owner_user_id=user_id, package_id=package_id, supports_source_visual_tools=getattr(adapter, 'supports_source_visual_tools', False))
     prepared_requirement, image_inputs = _prepare_source_generation_inputs(adapter=adapter, requirement=scoped_requirement, owner_user_id=user_id, is_cancelled=is_cancelled, on_activity=on_activity, include_raster_images=include_raster_images)
     insertion_plan = build_board_insertion_plan(prepared_requirement.source_grounding.frozen_visual_evidence, source_titles={reference.source_ingestion_id: reference.source_title for reference in prepared_requirement.source_grounding.confirmed_references})

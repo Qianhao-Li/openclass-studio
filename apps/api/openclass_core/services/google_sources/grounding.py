@@ -8,7 +8,7 @@ from .service import get_google_source_service
 def ground_selected_source(*, owner_user_id, package_id, lesson, source, selection, query, is_cancelled=None, calculation_adapter=None, on_activity=None):
     from openclass_core.services.source_grounded_board import _plan_from_retrieval_bundle, SourceGroundedBoardError
     service = get_google_source_service()
-    ref = SourceQueryRef(source_ingestion_id=source.id, source_content_hash=selection.source_content_hash or source.metadata['content_hash'], source_chapter_id=selection.source_chapter_id, catalog_version=selection.catalog_version, source_range=selection.source_range, page_start=selection.source_page_start, page_end=selection.source_page_end)
+    ref = SourceQueryRef(source_ingestion_id=source.id, source_content_hash=selection.source_content_hash or source.metadata['content_hash'], source_chapter_id=selection.source_chapter_id, catalog_version=selection.catalog_version, source_range=selection.source_range, page_start=selection.source_page_start, page_end=selection.source_page_end, pdf_context=selection.pdf_context)
     try:
         from openclass_core.services.source_content_retrieval import iter_original_content_batches
         from openclass_core.services.original_source_delivery import collect_original_inventory

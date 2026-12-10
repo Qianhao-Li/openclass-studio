@@ -10,7 +10,9 @@ from pydantic import BaseModel, Field
 from openclass_core.models import AgentActivityEvent, BoardContentExtent, BoardDecision, ChatRequest, ChatResponse, GuidedRequirementDiscovery, LearningClarificationStatus, LearningRequirementAuxiliaryFactor, LearningRequirementChecklistItem, LearningRequirementKeyFact, LearningRequirementSheet, LearningTeachingType, Lesson, new_id
 from openclass_core.services.ai_execution_adapter import AIExecutionAdapter
 from openclass_core.services.ai_logging import ai_usage_logger
-from openclass_core.services.codex_app_server import CodexAppServerError, CodexAppServerTextClient
+from openclass_core.services.codex_app_server import CodexAppServerError, CodexAppServerTextClient, CodexTurnCancelledError
+from openclass_core.services.board_generation_feedback import generation_notice
+from openclass_core.services.interface_locale import current_interface_locale
 from openclass_core.services.history import commit_operations, current_head_commit
 from openclass_core.services.lesson_factory import build_requirements
 from openclass_core.services.pending_teaching_offer import build_pending_teaching_offer
@@ -326,7 +328,7 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
                 if source_visual.id != visual_id:
                     return None
                 return (source_visual, content)
-            visual_result = apply_board_insertion_plan(next_document, plan=insertion_plan, placements=placements, owner_user_id=user_id, lesson_id=current_lesson.id, visual_bytes_resolver=resolve_visual_bytes, strict_positions=bool(getattr(generation_result, 'strict_visual_positions', False)))
+            visual_result = apply_board_insertion_plan(next_document, plan=insertion_plan, placements=placements, owner_user_id=user_id, lesson_id=current_lesson.id, visual_bytes_resolver=resolve_visual_bytes, strict_positions=bool(getattr(generation_result, 'strict_visual_positions', False)), allow_missing_assets=True)
             next_document = visual_result.document
             visual_insertion_metadata = {'board_visual_requested_count': len(insertion_plan.items), 'board_visual_applied_ids': list(visual_result.applied_visual_ids), 'board_visual_recreated_ids': list(visual_result.recreated_visual_ids), 'board_visual_original_ids': list(visual_result.original_visual_ids), 'board_visual_appendix_ids': list(visual_result.appendix_visual_ids), 'board_visual_asset_ids': list(visual_result.asset_ids), 'board_visual_registered': getattr(generation_result, 'registered_visuals', []), 'board_visual_excluded': getattr(generation_result, 'excluded_visuals', []), 'board_visual_warnings': [*getattr(generation_result, 'visual_warnings', []), *[f"{item.get('visual_id', 'visual')}: {item.get('reason', 'insert failed')}" for item in visual_result.skipped]], 'skipped_visual_placements': list(visual_result.skipped)}
             if visual_result.skipped:
@@ -336,6 +338,10 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
                 visual_insertion_notice = ' '.join((item for item in (visual_insertion_notice, appendix_notice) if item))
         else:
             visual_insertion_metadata.update({'board_visual_registered': getattr(generation_result, 'registered_visuals', []), 'board_visual_excluded': getattr(generation_result, 'excluded_visuals', []), 'board_visual_warnings': getattr(generation_result, 'visual_warnings', [])})
+        missing_visuals = getattr(generation_result, "missing_visuals", [])
+        completion_notice = generation_notice(sections=getattr(generation_result, "missing_sections", []),
+            pages=[item.get("page") for item in missing_visuals], visual_count=len(missing_visuals))
+        visual_insertion_notice = " ".join(filter(None, (visual_insertion_notice, completion_notice)))
         from openclass_core.services.compact_board_reading import prepare_compact_answer
         next_document, compact_goal = prepare_compact_answer(next_document, outcome.requirement)
         from openclass_core.services.interactive_visuals.local_presentation import add_initial_presentations
@@ -392,9 +398,14 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
         generation_follow_up_suggestions = [] if generation_only else handoff_response.follow_up_suggestions
         if not final_chatbot_message:
             raise RuntimeError('Board-generation handoff returned empty text')
-    except Exception as handoff_error:
+    except CodexTurnCancelledError:
+        raise
+    except (ValueError, RuntimeError, TimeoutError, ConnectionError) as handoff_error:
+        if is_cancelled is not None and is_cancelled():
+            raise CodexTurnCancelledError("Board generation was cancelled before the final reply") from handoff_error
         ai_usage_logger.log_event('blank_board_generation_handoff_failed', provider=provider, model=model, lesson_id=lesson.id, requirement_run_id=run_id, requirement_version_id=frozen_version_id, error=str(handoff_error)[:500])
-        raise CodexAppServerError('The learner-facing board acknowledgement did not complete; the turn was not committed') from handoff_error
+        final_chatbot_message = {"zh-CN": "板书已生成，可以查看。",
+            "fr": "Le tableau est prêt à être consulté."}.get(current_interface_locale(), "The board is ready to view.")
     try:
         workspace = workspace_state.load_workspace_for_user(user_id)
         _package, handoff_lesson = workspace_state.find_lesson_package(workspace, lesson.id)

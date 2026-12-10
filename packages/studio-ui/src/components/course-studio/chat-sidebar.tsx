@@ -878,6 +878,20 @@ export function CourseStudioChatSidebar({
                         {selection.source_scope_kind === "chapter" ? "chapter" : selection.source_scope_kind === "page_range" ? "page segment" : "material"}
                       </span>
                       <p className="truncate text-xs text-blue-900">{sourceQuerySelectionLabel(selection)}</p>
+                      {selection.source_scope_kind === "page_range" ? (
+                        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-blue-900">
+                          <input type="checkbox" checked={selection.pdf_context !== "strict"}
+                            onChange={(event) => {
+                              const mode = event.target.checked ? "nearby" : "strict";
+                              onUpdateComposerState((current) => ({
+                                ...current,
+                                sourceQuerySelections: current.sourceQuerySelections.map((item, itemIndex) =>
+                                  itemIndex === index ? { ...item, pdf_context: mode } : item),
+                              }));
+                            }} />
+                          Allow adjacent pages
+                        </label>
+                      ) : null}
                     </div>
                     <button
                       type="button"

@@ -909,6 +909,7 @@ export function useLessonChatAgent({
                   guidedRequirementDiscovery: response.guided_requirement_discovery ?? null,
                   followUpSuggestions: response.follow_up_suggestions ?? [],
                   sourceCitations: response.source_citations ?? [],
+                  boardReviewDraft: response.board_review_draft,
                   commitId: responseCommit.id,
                   parentCommitIds: responseCommit.parent_ids,
                 }
@@ -917,6 +918,7 @@ export function useLessonChatAgent({
                   guidedRequirementDiscovery: response.guided_requirement_discovery ?? null,
                   followUpSuggestions: response.follow_up_suggestions ?? [],
                   sourceCitations: response.source_citations ?? [],
+                  boardReviewDraft: response.board_review_draft,
                 }
           )
         );
