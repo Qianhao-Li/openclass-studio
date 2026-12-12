@@ -887,7 +887,8 @@ def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_i
             return _process_source_qa_turn(lesson_id=lesson_id, request=request, user_id=user_id, adapter=adapter, model_selection=model_selection, initial_lesson=initial_lesson, branch_name=branch_name, base_commit_id=base_commit_id, board_state_before=board_state_before, retrieval=source_retrieval, on_delta=on_delta, on_agent_activity=on_agent_activity, attachment_delivery=attachment_delivery, attachment_image_inputs=prepared_attachments.image_inputs[:-len(source_retrieval.image_inputs)] if source_retrieval.image_inputs else prepared_attachments.image_inputs, is_cancelled=is_cancelled)
         if learning_answer_mode() is not None and (board_state_before == 'empty' or request.teaching_action is None):
             from openclass_core.services.readonly_learning import answer_without_board
-            return answer_without_board(lesson_id=lesson_id, request=request, user_id=user_id, adapter=adapter, verified_context=prepared_attachments.prompt_context, image_inputs=prepared_attachments.image_inputs, preserve_image_bytes=bool(source_access_plan.image_inputs), on_delta=on_delta, on_activity=on_agent_activity, is_cancelled=is_cancelled)
+            return answer_without_board(lesson_id=lesson_id, request=request, user_id=user_id, adapter=adapter, verified_context=prepared_attachments.prompt_context, image_inputs=prepared_attachments.image_inputs,
+                source_delivery=attachment_delivery if source_access_plan.mode == "none" else None, preserve_image_bytes=bool(source_access_plan.image_inputs), on_delta=on_delta, on_activity=on_agent_activity, is_cancelled=is_cancelled)
         if board_state_before == 'empty':
             uses_structured_adapter = model_selection.agent_backend == 'pi' or model_selection.provider == 'deepseek'
 
