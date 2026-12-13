@@ -52,6 +52,44 @@ def bind_teaching_attachments(context):
     finally:
         _attachments.reset(token)
 
+def current_image_context():
+    """Only images verified and bound by prepare_teaching_attachments qualify."""
+    context = _attachments.get()
+    if context is not None and context.image_inputs and context.original_delivery is not None:
+        return context
+    return None
+
+
+def current_image_question(request, decision, *, user_id, package_id):
+    """Keep an independent image question out of the board task planner."""
+    from openclass_core.services.turn_intent import (
+        has_explicit_board_interaction_request, has_explicit_board_location_cue,
+        has_explicit_document_mutation_request,
+    )
+    if (not request.attachments or not decision or decision.board_input_basis != "attachment"
+            or decision.intent != "learning_need" or decision.learning_flow != "teach" or decision.explicit_teaching_request
+            or decision.relation_to_active in {"continue", "supplement"}
+            or request.interaction_mode != "ask" or request.board_generation_action or request.teaching_action
+            or request.board_task_confirmation or request.selection or request.selections
+            or request.formula_ink or request.source_query_scope):
+        return None
+    context = current_image_context()
+    if context is None or len(context.image_inputs) != len({a.source_ingestion_id for a in request.attachments}):
+        return None
+    message = request.message
+    if (has_explicit_document_mutation_request(message)
+            or has_explicit_board_location_cue(message) or has_explicit_board_interaction_request(message)):
+        return None
+    from openclass_core.services import source_retrieval_policy as policy
+    store = policy.source_evidence_store
+    sources = (store.list_sources(owner_user_id=user_id, package_id=package_id)
+               if policy.auto_source_retrieval_enabled(user_id, store.path) else [])
+    if policy.mentions_separate_material(message, sources):
+        return None
+    context.original_delivery.validate_current()
+    return context
+
+
 def with_turn_attachments(context):
     attachment = _attachments.get()
     if attachment is None:

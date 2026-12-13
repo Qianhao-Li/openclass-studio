@@ -32,6 +32,10 @@ def bind_task_source_scope(*, task, active_task, relation_to_active, request, ow
             task.source_query_scope = active_task.source_query_scope.model_copy(deep=True)
             task.source_scope_origin = 'continued_task'
             return
+        if not inherited and not plan.refs and not plan.decision.explicit_source_request:
+            task.source_query_scope = None
+            task.source_scope_origin = 'none'
+            return plan if plan.mode == 'automatic' and plan.decision.action != 'none' else None
         if plan.refs or plan.decision.explicit_source_request:
             if plan.clarification:
                 raise GoogleSourceError(plan.clarification)

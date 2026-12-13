@@ -810,7 +810,7 @@ class PiTextClient:
         raise RuntimeError('Pi model request failed after a transient retry')
 
     @guarded_codex_call
-    def parse(self, *, system_prompt: str, user_prompt: str, schema: type[StructuredModel], image_inputs: list[str] | None=None, on_activity: Callable[[AgentActivityEvent], None] | None=None, is_cancelled: Callable[[], bool] | None=None, preserve_image_bytes: bool=False, long_running: bool=False) -> PiStructuredResponse:
+    def parse(self, *, system_prompt: str, user_prompt: str, schema: type[StructuredModel], on_text_delta=None, image_inputs: list[str] | None=None, on_activity: Callable[[AgentActivityEvent], None] | None=None, is_cancelled: Callable[[], bool] | None=None, preserve_image_bytes: bool=False, long_running: bool=False) -> PiStructuredResponse:
         turn_id = new_id('piturn')
         activity_by_id: dict[str, AgentActivityEvent] = {}
         activity_order: list[str] = []
@@ -826,7 +826,7 @@ class PiTextClient:
             return [activity_by_id[event_id] for event_id in activity_order]
         schema_text = json.dumps(schema.model_json_schema(), ensure_ascii=False, separators=(',', ':'))
         structured_system_prompt = f'{system_prompt}\n\nReturn one valid JSON object matching this JSON schema. Do not wrap it in Markdown and do not add prose outside the JSON.\nJSON schema: {schema_text}'
-        output_text = self._run(system_prompt=structured_system_prompt, user_prompt=user_prompt, turn_id=turn_id, request_kind='primary', on_activity=record_activity, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes, long_running=long_running)
+        output_text = self._run(system_prompt=structured_system_prompt, user_prompt=user_prompt, turn_id=turn_id, request_kind='primary', on_activity=record_activity, on_text_delta=on_text_delta, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes, long_running=long_running)
         validation_event = AgentActivityEvent(turn_id=turn_id, stage='verify', label='OpenClass is validating the model result', status='running', role='OpenClass', metadata={'kind': 'structured_validation', 'detail': f'Checking the result against the {schema.__name__} schema.', 'agent_backend': 'pi', 'provider': self.provider, 'model': self.model})
         record_activity(validation_event)
         try:
@@ -837,7 +837,9 @@ class PiTextClient:
                 raise StructuredOutputValidationError.from_validation(first_error, schema) from None
             record_activity(validation_event.model_copy(update={'label': 'Model result needs structural repair', 'status': 'blocked', 'metadata': {**validation_event.metadata, 'detail': 'The first result did not match the required structure; requesting a repaired result.'}}))
             initial_issues = validation_issues(first_error)
-            repaired_text = self._run(system_prompt=structured_system_prompt, user_prompt=f'{user_prompt}\n\nPrevious response:\n{output_text}\n\n{validation_repair_prompt(first_error)}', turn_id=turn_id, request_kind='repair', on_activity=record_activity, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes)
+            if reset := getattr(getattr(on_text_delta, "__self__", None), "reset", None):
+                reset()
+            repaired_text = self._run(system_prompt=structured_system_prompt, user_prompt=f'{user_prompt}\n\nPrevious response:\n{output_text}\n\n{validation_repair_prompt(first_error)}', turn_id=turn_id, request_kind='repair', on_activity=record_activity, on_text_delta=on_text_delta, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes)
             try:
                 parsed = schema.model_validate(json_object(repaired_text))
             except Exception as repair_error:

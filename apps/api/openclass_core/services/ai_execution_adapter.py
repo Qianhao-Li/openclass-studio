@@ -437,7 +437,8 @@ class PiAIExecutionAdapter(DeepSeekAIExecutionAdapter):
         lifecycle_event = AgentActivityEvent(turn_id=new_id('piworkflow'), stage='execute_role', label=running_label, status='running', role='OpenClass', metadata={'kind': activity_kind, 'agent_backend': 'pi', 'provider': self.provider, 'model': self.model})
         publish(lifecycle_event)
         try:
-            response = self._client.parse(system_prompt=system_prompt, user_prompt=user_prompt, schema=schema, image_inputs=image_inputs, on_activity=publish, **({"long_running": True} if authors_source_figures(schema) else {}), **self._image_transport_options(preserve_image_bytes, image_inputs), **{'is_cancelled': is_cancelled} if is_cancelled is not None else {})
+            from openclass_core.services.existing_board.passage_stream import operation_options
+            response = self._client.parse(system_prompt=system_prompt, user_prompt=user_prompt, schema=schema, image_inputs=image_inputs, on_activity=publish, **operation_options(schema), **({"long_running": True} if authors_source_figures(schema) else {}), **self._image_transport_options(preserve_image_bytes, image_inputs), **{'is_cancelled': is_cancelled} if is_cancelled is not None else {})
         except Exception:
             failed_event = lifecycle_event.model_copy(update={'label': failed_label, 'status': 'failed'})
             publish(failed_event)

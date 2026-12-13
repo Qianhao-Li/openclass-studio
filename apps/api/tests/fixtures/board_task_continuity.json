@@ -1,0 +1,31 @@
+{
+  "replies": [
+    ["没错，开始工作", "confirm"], ["没错，但先别开始工作", null], ["“没错，开始工作”是什么意思？", null],
+    ["好的，开始吧！", "confirm"], ["可以开始吗？", null], ["下次再开始吧", null],
+    ["Go ahead.", "confirm"], ["Can we go ahead?", null], ["Do not go ahead", null],
+    ["没错，开始工作，完成后讲解。", "confirm"], ["可以，完成后不要讲解", null], ["确认执行并讲解吗？", null],
+    ["确认执行并讲解", "confirm"], ["取消执行并讲解", null], ["确认执行并讲解另一节", null],
+    ["可以", "confirm"], ["可以吗？", null], ["可以，改成另一章", null],
+    ["就按这个方案", "confirm"], ["不要按这个方案", null], ["就按这个方案？", null],
+    ["Vas-y !", "confirm"], ["Vas-y ?", null], ["Pas maintenant", null]
+  ],
+  "prose": [
+    ["将指定正文扩写为约五百字的四个自然段。保留原图。", true],
+    ["将指定正文扩写为四个自然段，并添加一张示意图。", false],
+    ["概括已有的四个自然段，保留原图。", false],
+    ["Rewrite the introduction in three paragraphs.", true],
+    ["Compare three paragraphs in the report.", false],
+    ["Keep the introduction and add an image.", false],
+    ["Développe le texte en trois paragraphes.", true],
+    ["Montre les trois paragraphes.", false],
+    ["Explique le graphique en détail.", false]
+  ],
+  "locations": [
+    ["“现场记录”小节中照片下方以“水位计读数连续上升”开头的那段正文", "water"],
+    ["“现场记录”小节中以“从未出现的正文开头”开头的段落", null],
+    ["“另一节”小节中以“水位计读数连续上升”开头的正文", null],
+    ["the paragraph beginning with “水位计读数连续上升”", "water"],
+    ["the paragraph beginning with “the missing prefix”", null],
+    ["the paragraph beginning with “水位计读数连续上升” or “流速计记录了不同数值”", null]
+  ]
+}

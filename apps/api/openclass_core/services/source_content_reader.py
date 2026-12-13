@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from openclass_core.models import RetrievalEvidence
 from openclass_core.services.source_content_contract import SourceLocator, SourceReadBudget, SourceReadResult, content_digest, issue_read_receipt, verified_locator
-from openclass_core.services.google_sources.config import GoogleSourceError
+from openclass_core.services.google_sources.config import GoogleSourceError, UnavailablePDFRegion
 from openclass_core.services.source_retrieval_preferences import auto_source_retrieval_enabled
 
 def _range(value):
@@ -202,7 +202,7 @@ def read_source_content(service, *, owner_user_id, package_id, source_id, conten
                 bounds = (requested or {}).get('metadata', {})
                 page_units = [unit for unit in data['units'] if unit['locator']['start'] == value['start']]
                 if not (bounds.get('boundary_precision') == 'verified_native_region' and bounds.get('native_boundary_points')) and (bounds.get('basic_unit_start', 1) > page_units[0]['id'] or bounds.get('basic_unit_end', len(data['units'])) < page_units[-1]['id'] or (bounds.get('basic_unit_start') == page_units[0]['id'] and bounds.get('basic_start_char', 0)) or (bounds.get('basic_unit_end') == page_units[-1]['id'] and bounds.get('basic_end_char') not in (None, len(page_units[-1]['text'])))):
-                    raise GoogleSourceError('This PDF text layer is incomplete and its original image cannot be safely confined to the authorized chapter boundary.')
+                    raise UnavailablePDFRegion('This PDF text layer is incomplete and its original image cannot be safely confined to the authorized chapter boundary.')
                 rendered = _pdf_parts(original_path, source, artifact, value, 0, 1, max_image_bytes)
                 if not rendered['parts']:
                     raise GoogleSourceError('The original scanned PDF page could not be read.')

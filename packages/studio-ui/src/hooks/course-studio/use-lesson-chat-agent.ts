@@ -11,6 +11,7 @@ import {
   publicAgentActivityLabel,
 } from "../../lib/agent-activity";
 import { createTextChatSessionId, freezeTextChatTurnIdentity } from "../../lib/chat-turn-identity";
+import { passagePreview } from "../../lib/passage-preview";
 import { streamingMarkdownToHtml } from "../../lib/streaming-rich-document";
 import {
   activeLessonIdForAsyncPackage,
@@ -70,6 +71,7 @@ type UseLessonChatAgentOptions = {
   ) => { activeLesson: Lesson | null } | void;
   updateLessonMessages: (lessonId: string, updater: (messages: ChatMessage[]) => ChatMessage[]) => void;
   updateLessonComposerState: (lessonId: string, updater: (current: LessonComposerState) => LessonComposerState) => void;
+  endPassagePreview: (lesson: Lesson) => void;
   setStreamingDocumentPreview: (lessonId: string, document: BoardDocument) => boolean;
   preserveReviewDraft: (lesson: Lesson, failure: BoardValidationFailure, revision?: string | null, branchPreview?: boolean) => void;
   onTransientBoardFocusChange: (lessonId: string, focus: BoardFocusRef | null) => void;
@@ -162,6 +164,7 @@ export function useLessonChatAgent({
   updateCoursePackage,
   updateLessonMessages,
   updateLessonComposerState,
+  endPassagePreview,
   setStreamingDocumentPreview,
   preserveReviewDraft,
   onTransientBoardFocusChange,
@@ -581,6 +584,8 @@ export function useLessonChatAgent({
       prompt: payloadWithConversation.message.trim(),
     };
     let canStreamDocumentPreview = false;
+    const projectPassage = passagePreview(lessonId, identifiedPayload.turn_id);
+    let showingPassage = false;
     const isRequestLessonActive = () => activeLessonIdRef.current === lessonId;
 
     function flushStreamingDocumentPreview() {
@@ -776,7 +781,18 @@ export function useLessonChatAgent({
             }
             scheduleStreamingDocumentPreview();
           },
+          onBoardEditPreview(patch) {
+            if (!isRequestLessonActive() || activeTurn.abortRequested ||
+                activeChatTurnsRef.current.get(lessonId) !== activeTurn) return;
+            const next = projectPassage(baseStreamingDocument, patch);
+            if (!next) return;
+            clearStreamingDocumentPreviewFrame();
+            canStreamDocumentPreview = false;
+            showingPassage = setStreamingDocumentPreview(lessonId, next) || showingPassage;
+            updatePendingAssistant(lessonId, pendingAssistantMessage.id, { statusLabel: "Generating board content" });
+          },
           onDocumentSnapshot(snapshot) {
+            if (showingPassage) return;
             if (!snapshot.content_text) {
               return;
             }
@@ -856,6 +872,13 @@ export function useLessonChatAgent({
           response.course_package.active_lesson_id ?? requestLesson.id
         ),
       });
+      if (showingPassage && isRequestLessonActive()) {
+        const authoritative = response.course_package.lessons.find(item => item.id === lessonId);
+        if (authoritative) {
+          endPassagePreview(authoritative);
+          showingPassage = false;
+        }
+      }
       if (failedStreamingDocumentPreview) {
         setStreamingDocumentPreview(requestLesson.id, failedStreamingDocumentPreview);
       }
@@ -1136,6 +1159,9 @@ export function useLessonChatAgent({
       }
     } finally {
       clearStreamingDocumentPreviewFrame();
+      if (showingPassage && isRequestLessonActive() && activeChatTurnsRef.current.get(lessonId) === activeTurn) {
+        endPassagePreview(requestLesson);
+      }
       if (activeChatTurnsRef.current.get(lessonId) === activeTurn) {
         activeChatTurnsRef.current.delete(lessonId);
         setChatBusyByLesson((current) => {

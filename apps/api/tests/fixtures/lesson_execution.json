@@ -1,0 +1,20 @@
+{
+  "continue": [
+    ["没错，开始工作，完成后讲解。", true], ["没错，开始工作，但先不要修改板书", false], ["没错，开始工作，完成后讲解吗？", false],
+    ["按刚才的方案做", true], ["你会按刚才的方案做吗？", false], ["先别按刚才的方案做", false],
+    ["就这么做", true], ["以后就这么做", false], ["如果就这么做会怎样？", false],
+    ["照这个做", true], ["先别照这个做", false], ["照这个做另一部分", false],
+    ["Go ahead, then explain it.", true], ["Don't go ahead, then explain it.", false], ["Can we go ahead, then explain it?", false],
+    ["Oui, puis explique.", true], ["Pas maintenant, puis explique.", false], ["Oui, puis explique autrement ?", false]
+  ],
+  "anchors": [
+    ["把图片下方那段扩写一下", true], ["不要修改图片下方那段", false], ["图片下方那段是什么意思？", false],
+    ["Expand the paragraph below the image.", true], ["Discuss the paragraph below the image.", false], ["Do not expand the paragraph below the image.", false],
+    ["Développe le paragraphe sous la photo.", true], ["Explique le paragraphe sous la photo.", false], ["Ne développe pas le paragraphe sous la photo.", false]
+  ],
+  "edits": [
+    ["把这段扩写为四个自然段。", 4], ["正文里提到四个自然段。", 0], ["比较四个自然段。", 0],
+    ["Rewrite the paragraph in three paragraphs.", 3], ["Compare three paragraphs.", 0], ["Read three paragraphs.", 0],
+    ["Développe ce passage en deux paragraphes.", 2], ["Compare deux paragraphes.", 0], ["Explique deux paragraphes.", 0]
+  ]
+}
