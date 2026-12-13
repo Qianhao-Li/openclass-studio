@@ -189,8 +189,15 @@ test("a portable RIDOC renders its embedded image and equation without the autho
     await expect(editor.locator(".katex")).toHaveCount(2);
     const roman = editor.locator('[data-type="block-math"]').filter({ has: page.locator(".katex") });
     await expect(roman).toHaveAttribute("data-latex", /Fe\(OH\)_3\\downarrow/);
+    // Keep the saved conversation taller than the chat pane when reopening.
+    await page.setViewportSize({ width: 1280, height: 520 });
+    const chat = page.locator("[data-chat-scroll-area]");
+    await chat.evaluate(area => { area.scrollTop = area.scrollHeight; });
+    expect(await chat.evaluate(area => area.scrollTop)).toBeGreaterThan(0);
     await page.reload();
     await expect(roman).toHaveAttribute("data-latex", /Fe\(OH\)_3\\downarrow/);
+    await expect(chat.getByText("Complete fixture question", { exact: true })).toBeInViewport();
+    expect(await chat.evaluate(area => area.scrollTop)).toBe(0);
     await expect.poll(() => page.locator('.ProseMirror img[alt="Portable image"]').first().evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(1);
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import clsx from "clsx";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 
 import { useStudioHost } from "../contexts/studio-host-context";
 import { HistoryStudioLeaveDialog } from "./course-studio/history-studio-leave-dialog";
@@ -89,7 +89,6 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   const studioTexts = txt.studio;
   const mainContainerRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const chatScrollEndRef = useRef<HTMLDivElement | null>(null);
 
   const workspace = useCourseWorkspace(repositoryId, initialCoursePackage);
   const {
@@ -427,11 +426,6 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     lessonId: activeLesson?.id ?? null,
     messages: activeMessages,
   });
-
-  const latestDisplayedMessage = displayedMessages[displayedMessages.length - 1];
-  useEffect(() => {
-    chatScrollEndRef.current?.scrollIntoView({ block: "end" });
-  }, [activeLesson?.id, displayedMessages.length, latestDisplayedMessage?.content, isChatBusy]);
 
   const realtimeTeachingFocus =
     realtimeTeachingFocusState && realtimeTeachingFocusState.lessonId === activeLesson?.id
@@ -819,7 +813,6 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           activeRequirementSheet={activeRequirements}
           currentNeedPending={currentNeedPending}
           latestBoardDecision={latestBoardDecision}
-          chatScrollEndRef={chatScrollEndRef}
           chatInputRef={chatInputRef}
           remoteAudioRef={remoteAudioRef}
           modelCatalog={modelCatalog}

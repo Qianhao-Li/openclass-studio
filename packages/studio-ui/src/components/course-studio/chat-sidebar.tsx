@@ -14,6 +14,7 @@ import {
 import { useRef, useState, type Dispatch, type HTMLAttributes, type ReactNode, type RefObject, type SetStateAction } from "react";
 
 import { CourseChatMessage } from "../chatbot";
+import { useChatScroll } from "../../hooks/course-studio/use-chat-scroll";
 import type { MessageSpeech } from "./chat-message-actions";
 import { ChatAttachmentChips, ChatAttachmentMenu } from "./chat-attachment-menu";
 import { CodexModelSettingsPicker } from "./codex-model-settings-picker";
@@ -447,7 +448,6 @@ type CourseStudioChatSidebarProps = {
   activeRequirementSheet: LearningRequirementSheet | null;
   currentNeedPending: boolean;
   latestBoardDecision: BoardDecision | null;
-  chatScrollEndRef: RefObject<HTMLDivElement | null>;
   chatInputRef: RefObject<HTMLTextAreaElement | null>;
   remoteAudioRef: RefObject<HTMLAudioElement | null>;
   modelCatalog: AIModelCatalog;
@@ -514,7 +514,6 @@ export function CourseStudioChatSidebar({
   activeRequirementSheet,
   currentNeedPending,
   latestBoardDecision,
-  chatScrollEndRef,
   chatInputRef,
   remoteAudioRef,
   modelCatalog,
@@ -559,6 +558,7 @@ export function CourseStudioChatSidebar({
   onError,
 }: CourseStudioChatSidebarProps) {
   const api = useStudioApi();
+  const { area: chatAreaRef, end: chatEndRef } = useChatScroll(packageId, activeLesson.id, displayedMessages, isChatBusy);
   const modelControlsRef = useRef<HTMLDivElement | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessageContent, setEditingMessageContent] = useState("");
@@ -619,7 +619,7 @@ export function CourseStudioChatSidebar({
           )}
         />
       </div>
-      <div data-chat-scroll-area className="flex-1 overflow-y-auto p-6 custom-scrollbar">
+      <div ref={chatAreaRef} data-chat-scroll-area className="flex-1 overflow-y-auto p-6 custom-scrollbar">
         <div className="space-y-6">
           <CurrentNeedCard
             activeBoardTask={!isPreviewMode ? activeBoardTask : null}
@@ -737,7 +737,7 @@ export function CourseStudioChatSidebar({
               </div>
             ))}
             <CodexLiveLoadingMessage state={codexLiveTaskState} statusText={voiceStatusText} />
-            <div ref={chatScrollEndRef} aria-hidden="true" />
+            <div ref={chatEndRef} aria-hidden="true" />
           </div>
 
           {!isPreviewMode && !interactionLocked && clarificationQuestions.length ? (
