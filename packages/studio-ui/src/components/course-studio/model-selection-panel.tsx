@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   MODEL_ACCESS_METHODS,
   PROVIDER_LABELS,
+  FALLBACK_MODEL_CATALOG,
   modelAccessMethod,
   modelAccessMethodLabel,
   modelButtonLabel,
@@ -76,6 +77,7 @@ export function ModelSelectionPanel({
     const nextOption =
       routeOptions.find((option) => option.model === selectedModel.model) ??
       routeOptions.find((option) => option.default) ??
+      routeOptions.find((option) => option.model === FALLBACK_MODEL_CATALOG.defaults.text.model) ??
       routeOptions[0];
     if (nextOption) {
       onSelect(selectionForModelOption(nextOption, selectedModel));

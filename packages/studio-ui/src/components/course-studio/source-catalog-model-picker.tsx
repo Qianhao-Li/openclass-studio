@@ -26,7 +26,7 @@ export function SourceCatalogModelPicker({
   const selectedOption = findModelOption(options, selection);
   const enabledOption = selectedOption?.enabled
     ? selectedOption
-    : options.find((option) => option.enabled) ?? null;
+    : options.find((option) => option.enabled && option.default) ?? options.find((option) => option.enabled) ?? null;
   const displayOption = enabledOption ?? selectedOption ?? options[0] ?? null;
   const normalizedSelection = displayOption
     ? selectionForModelOption(displayOption, selection)

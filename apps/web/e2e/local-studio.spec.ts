@@ -22,6 +22,15 @@ async function createLocalCourse(page: Page) {
   await expect(page.locator(".ProseMirror").first()).toBeEmpty();
 }
 
+test("a fresh Studio course shows Astra without granting model access", async ({ page }) => {
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  await expect(page.getByTestId("codex-model-settings-button")).toContainText("GPT 6.3 Astra");
+  await page.reload();
+  await expect(page.getByTestId("codex-model-settings-button")).toContainText("GPT 6.3 Astra");
+});
+
 test("a redrawn source chart can be read and reopened in the offline course", async ({ page, context }) => {
   await context.route("**/*", route => {
     const host = new URL(route.request().url()).hostname;

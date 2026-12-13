@@ -26,6 +26,7 @@ with TestClient(app, base_url="http://127.0.0.1:8510", client=("127.0.0.1",55000
     current=browser.get("/api/course-package");assert current.status_code==200,current.text
     assert current.json()["id"]==course["id"]
     catalog=browser.get("/api/ai-models"); assert catalog.status_code==200,catalog.text
+    assert catalog.json()["defaults"]["text"]["model"] == "gpt-6.3-astra"
     assert all(row["access_method"]!="platform_credits" for row in catalog.json()["text"])
     prefs=browser.get("/api/workbench/v1/preferences"); assert prefs.status_code==200,prefs.text
     assert browser.post("/api/auth/guest").status_code==404

@@ -33,7 +33,8 @@ def codex_text_proxy_config():
 def codex_text_proxy_user_allowed(owner):
     return host_service('source_proxy_allowed', owner)
 from openclass_core.services.config import load_root_dotenv
-from openclass_core.services.pi_agent_runtime import PI_OPENAI_CODEX_PROVIDER, _assistant_text, ensure_pi_openai_codex_auth, pi_agent_directory, pi_binary_path, pi_runtime_root
+from openclass_core.services.pi_provider_catalog import ensure_pi_text_model
+from openclass_core.services.pi_agent_runtime import PI_OPENAI_CODEX_PROVIDER, _pi_user_agent_directory, _assistant_text, ensure_pi_openai_codex_auth, pi_agent_directory, pi_binary_path, pi_runtime_root
 from openclass_core.services.structured_output import json_object, validation_issues
 StructuredModel = TypeVar('StructuredModel', bound=BaseModel)
 PiSourceProcessRunner = Callable[..., subprocess.CompletedProcess[str]]
@@ -852,7 +853,11 @@ class NativePiSourceTextClient:
                     raise RuntimeError('Codex platform text proxy is not configured')
                 runtime_provider = PI_SOURCE_PLATFORM_PROVIDER
         else:
-            persistent_agent_dir = pi_agent_directory(owner_user_id=self.owner_user_id, runtime_root=self.runtime_root, connection_id=connection_id)
+            persistent_agent_dir = (
+                _pi_user_agent_directory(owner_user_id=self.owner_user_id, runtime_root=self.runtime_root)
+                if resolved_access_method == 'personal_api'
+                else pi_agent_directory(owner_user_id=self.owner_user_id, runtime_root=self.runtime_root, connection_id=connection_id)
+            )
         if resolved_access_method == 'chatgpt_subscription' and _pi_provider(provider) == PI_OPENAI_CODEX_PROVIDER and (not ensure_pi_openai_codex_auth(owner_user_id=self.owner_user_id, runtime_root=self.runtime_root, connection_id=connection_id)):
             raise RuntimeError('The OpenClass user has not connected a ChatGPT account')
         if allow_pdf_page_image is None:
@@ -888,6 +893,9 @@ class NativePiSourceTextClient:
                 toolbox = source_document_toolchain.prepare_source_document_toolbox(cwd=cwd, source_path=staged_path, scratch_path=scratch_path, inspection_scope='directory_only')
                 environment = os.environ.copy()
                 environment.pop(PI_SOURCE_PLATFORM_PROXY_KEY_ENV, None)
+                if persistent_agent_dir:
+                    ensure_pi_text_model(binary=self.binary, agent_dir=persistent_agent_dir, owner_user_id=self.owner_user_id,
+                                         provider=provider, model=model, connection_id=connection_id)
                 agent_dir = persistent_agent_dir or cwd / '.pi-platform-agent'
                 agent_dir.mkdir(parents=True, exist_ok=True, mode=448)
                 if platform_proxy is not None:
@@ -1055,7 +1063,11 @@ class PiSourceTextClient:
                     raise RuntimeError('Codex platform text proxy is not configured')
                 runtime_provider = PI_SOURCE_PLATFORM_PROVIDER
         else:
-            persistent_agent_dir = pi_agent_directory(owner_user_id=self.owner_user_id, runtime_root=self.runtime_root, connection_id=connection_id)
+            persistent_agent_dir = (
+                _pi_user_agent_directory(owner_user_id=self.owner_user_id, runtime_root=self.runtime_root)
+                if resolved_access_method == 'personal_api'
+                else pi_agent_directory(owner_user_id=self.owner_user_id, runtime_root=self.runtime_root, connection_id=connection_id)
+            )
         if resolved_access_method == 'chatgpt_subscription' and _pi_provider(provider) == 'openai-codex':
             if not ensure_pi_openai_codex_auth(owner_user_id=self.owner_user_id, runtime_root=self.runtime_root, connection_id=connection_id):
                 raise RuntimeError('The OpenClass user has not connected a ChatGPT account')
@@ -1105,6 +1117,9 @@ class PiSourceTextClient:
                 (scratch_path / 'catalog-nodes.json').chmod(384)
             environment = os.environ.copy()
             environment.pop(PI_SOURCE_PLATFORM_PROXY_KEY_ENV, None)
+            if persistent_agent_dir:
+                ensure_pi_text_model(binary=self.binary, agent_dir=persistent_agent_dir, owner_user_id=self.owner_user_id,
+                                     provider=provider, model=model, connection_id=connection_id)
             agent_dir = persistent_agent_dir or cwd / '.pi-platform-agent'
             agent_dir.mkdir(parents=True, exist_ok=True, mode=448)
             if platform_proxy is not None:
