@@ -4,6 +4,26 @@ from openclass_core.services.pi_provider_catalog import pi_api_provider_catalog
 from openclass_core.services.pi_agent_runtime import pi_personal_api_configured, pi_runtime_available
 from openclass_core.services.codex_model_catalog import CODEX_TEXT_MODELS, DEFAULT_CODEX_TEXT_MODEL
 
+def _apply_text_default(catalog: AIModelCatalog) -> AIModelCatalog:
+    enabled = [item for item in catalog.text if item.enabled]
+    # Preserve the account boundary. Connecting the platform must not take
+    # precedence over the selected local account.
+    subscription = [item for item in enabled if item.access_method == 'chatgpt_subscription']
+    personal = [item for item in enabled if item.access_method == 'personal_api']
+    choices = subscription or personal or enabled
+    if not choices:
+        return catalog
+    selected = next((item for item in choices if item.model == DEFAULT_CODEX_TEXT_MODEL), None)
+    selected = selected or next((item for item in choices if item.default), choices[0])
+    for item in catalog.text:
+        item.default = item is selected
+    catalog.defaults['text'] = AIModelSelection(
+        provider=selected.provider, model=selected.model, access_method=selected.access_method,
+        connection_id=selected.connection_id, reasoning_effort=selected.default_reasoning_effort,
+    )
+    return catalog
+
+
 def personal_model_catalog(owner: str, connection_id: str | None=None) -> AIModelCatalog:
     runtime = pi_runtime_available()
     options = []
@@ -19,11 +39,37 @@ def personal_model_catalog(owner: str, connection_id: str | None=None) -> AIMode
         from openclass_core.services.pi_agent_runtime import pi_credentials_available
         resolve_codex_lease(owner, connection_id)
         subscription_ready = runtime and pi_credentials_available(owner_user_id=owner, connection_id=connection_id)
-    for model, label in CODEX_TEXT_MODELS:
-        options.append(AIModelOption(provider='openai_codex', model=model, access_method='chatgpt_subscription', connection_id=connection_id, label=label, capability='text', supports_image_inputs=True, configured=subscription_ready, enabled=subscription_ready))
-    selected = next((item for item in options if item.enabled), None)
-    text = AIModelSelection(provider=selected.provider, model=selected.model, access_method=selected.access_method, connection_id=selected.connection_id) if selected else AIModelSelection(provider='openai_codex', model=DEFAULT_CODEX_TEXT_MODEL, access_method='chatgpt_subscription')
-    return AIModelCatalog(text=options, realtime=[], defaults={'text': text, 'realtime': AIModelSelection(provider='openai', model='gpt-realtime', access_method='personal_api')}, agent_backends={key: [AIAgentBackendOption(id='pi', label='Pi', enabled=runtime)] for key in ('teaching', 'source')})
+    if subscription_ready:
+        from openclass_core.services.codex_app_server import list_codex_models
+        for item in list_codex_models(owner, connection_id=connection_id):
+            model = item.get('model')
+            if not isinstance(model, str) or not model.strip() or item.get('hidden') is True:
+                continue
+            inputs = item.get('inputModalities') or ['text', 'image']
+            if 'text' not in inputs:
+                continue
+            options.append(AIModelOption(
+                provider='openai_codex', model=model, access_method='chatgpt_subscription',
+                connection_id=connection_id, label=item.get('displayName') or model, capability='text',
+                supports_image_inputs='image' in inputs, configured=True, enabled=True,
+                default=item.get('isDefault') is True, default_reasoning_effort=item.get('defaultReasoningEffort'),
+                supported_reasoning_efforts=[
+                    AIReasoningEffortOption(reasoning_effort=effort['reasoningEffort'])
+                    for effort in item.get('supportedReasoningEfforts') or []
+                    if isinstance(effort, dict) and effort.get('reasoningEffort')
+                ],
+            ))
+    else:
+        options.extend(AIModelOption(
+            provider='openai_codex', model=model, label=label, capability='text',
+            access_method='chatgpt_subscription', connection_id=connection_id,
+            supports_image_inputs=True, enabled=False, configured=False,
+        ) for model, label in CODEX_TEXT_MODELS)
+    text = AIModelSelection(provider='openai_codex', model=DEFAULT_CODEX_TEXT_MODEL, access_method='chatgpt_subscription')
+    catalog = AIModelCatalog(text=options, realtime=[], defaults={'text': text, 'realtime': AIModelSelection(provider='openai', model='gpt-realtime', access_method='personal_api')}, agent_backends={key: [AIAgentBackendOption(id='pi', label='Pi', enabled=runtime)] for key in ('teaching', 'source')})
+
+    return _apply_text_default(catalog)
+
 
 def resolve_personal_model_selection(selection, *, user_id, catalog_builder=None):
     catalog = catalog_builder(user_id) if catalog_builder else personal_model_catalog(user_id, selection.connection_id if selection else None)
@@ -52,7 +98,8 @@ def local_model_services():
     def catalog(owner, connection_id=None):
         from openclass_core.services.studio_platform_client import local_platform_client
         value = personal_model_catalog(owner, connection_id)
-        return value.model_copy(update={'text': [*value.text, *local_platform_client(owner).models()]})
+        value.text.extend(local_platform_client(owner).models())
+        return _apply_text_default(value)
 
     def resolve(selection, *, user_id, **_kwargs):
         return resolve_personal_model_selection(selection, user_id=user_id, catalog_builder=lambda owner: catalog(owner, selection.connection_id if selection else None))

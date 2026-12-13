@@ -724,6 +724,10 @@ class PiTextClient:
             temporary_path = Path(temporary)
             agent_dir = persistent_agent_dir or temporary_path / '.pi-platform-agent'
             agent_dir.mkdir(parents=True, exist_ok=True, mode=448)
+            if self.access_method in {'personal_api', 'chatgpt_subscription'}:
+                from openclass_core.services.pi_provider_catalog import ensure_pi_text_model
+                ensure_pi_text_model(binary=self.binary, agent_dir=agent_dir, owner_user_id=self.owner_user_id,
+                                     provider=self.provider, model=self.model, connection_id=self.connection_id)
             environment['PI_CODING_AGENT_DIR'] = str(agent_dir)
             from openclass_core.services.original_source_delivery import current_original_source_batch
             if current_original_source_batch() is not None:

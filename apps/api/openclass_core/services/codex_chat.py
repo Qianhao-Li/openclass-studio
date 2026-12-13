@@ -26,6 +26,7 @@ from openclass_core.services.chat.prompts.existing_board import CODEX_DEVELOPER_
 from openclass_core.services.chat.prompts.source_qa import SOURCE_QA_INSTRUCTIONS, SOURCE_VISUAL_ANALYSIS_INSTRUCTIONS, SourceQATurn as _SourceQATurn
 from openclass_core.services.chat.response_factory import build_existing_board_response, build_source_qa_response
 from openclass_core.services.chat.turn_context import BoardState, board_state as _board_state, conversation_context as _conversation_context, turn_prompt as _turn_prompt
+from openclass_core.services.codex_model_catalog import DEFAULT_CODEX_TEXT_MODEL
 from openclass_core.services.codex_app_server import CodexAppServerError, CodexTurnCancelledError, CodexTurnResult, delete_codex_thread, run_codex_thread_turn
 from openclass_core.services.history import commit_operations, current_head_commit
 from openclass_core.services.follow_up_suggestions import generate_follow_up_suggestions
@@ -40,7 +41,6 @@ from openclass_core.services.source_retrieval_service import SourceRetrievalErro
 from openclass_core.services.teaching_agent_mode import native_pi_teaching_enabled
 from openclass_core.services.turn_intent import BoardWriteDecision, board_write_decision_trace, board_write_policy_prompt, decide_board_write_action, has_explicit_document_mutation_request, pending_board_write_offer as load_pending_board_write_offer, pending_board_write_offer_after as build_pending_board_write_offer_after
 BOARD_FILE_NAME = 'board.md'
-DEFAULT_CODEX_MODEL = 'gpt-5.5'
 DEFAULT_BOARD_MAX_BYTES = 2 * 1024 * 1024
 CODEX_BOARD_GENERATION_TIMEOUT_SECONDS = 300
 MAX_FORMULA_IMAGE_DATA_URL_CHARS = 12 * 1024 * 1024
@@ -298,7 +298,7 @@ def _codex_model(request: ChatRequest, *, user_id: str) -> str:
         return build_model_catalog(user_id).defaults['text'].model
     except Exception:
         pass
-    return (os.getenv('OPENAI_CODEX_MODEL') or DEFAULT_CODEX_MODEL).strip() or DEFAULT_CODEX_MODEL
+    return (os.getenv('OPENAI_CODEX_MODEL') or DEFAULT_CODEX_TEXT_MODEL).strip() or DEFAULT_CODEX_TEXT_MODEL
 
 def _text_model_selection(request: ChatRequest, *, user_id: str) -> AIModelSelection:
     return resolve_text_model_selection(request.text_model, user_id=user_id, catalog_builder=build_model_catalog)
