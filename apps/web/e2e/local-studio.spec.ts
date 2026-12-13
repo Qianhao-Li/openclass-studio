@@ -654,3 +654,37 @@ test("a saved concept diagram changes its system boundary and reopens in its ini
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test("authored lectures are headings and student follow-ups stay paired after reopen", async ({ page }) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "openclass-lecture-"));
+  const root = path.resolve(__dirname, "../../..");
+  try {
+    execFileSync(path.join(root, ".venv/bin/python"),
+      [path.join(__dirname, "authored_lesson.py"), folder],
+      { cwd: root, env: { ...process.env, PYTHONPATH: path.join(root, "apps/api") } });
+    const file = path.join(folder, "lesson.ridoc");
+    await page.goto("/studio");
+    await openLocalCourses(page);
+    await page.getByLabel("Import RIDOC file").setInputFiles(file);
+    for (const reopen of [false, true]) {
+      if (reopen) await page.reload();
+      const lecture = page.locator('[data-authored-prompt="lecture"]');
+      await expect(lecture).toHaveText("01 · Reading a rate");
+      await expect(lecture).toHaveAttribute("role", "heading");
+      await expect(page.locator('[data-authored-prompt="followup"]')).toContainText("Student follow-up");
+      await expect(page.locator('[data-authored-prompt="summary"]')).toHaveText("Lesson recap");
+      await expect(page.locator("[data-authored-prompt]")).toHaveCount(3);
+      const text = await page.locator("body").innerText();
+      const order = ["01 · Reading a rate", "A rate compares two quantities.", "Can the time interval be zero?",
+        "Division by zero is undefined.", "Lesson recap", "Always check the units and the interval.", "02 · Original user text"];
+      let position = -1;
+      for (const phrase of order) {
+        const start = text.indexOf(phrase, position + 1);
+        expect(start, phrase).toBeGreaterThan(position);
+        position = start;
+      }
+    }
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+});
