@@ -2,6 +2,9 @@
 from __future__ import annotations
 import json
 import logging
+import os
+import stat
+from openclass_core.services.codex_model_catalog import DEFAULT_CODEX_TEXT_MODEL, DEFAULT_CODEX_TEXT_LABEL
 import re
 import shutil
 import subprocess
@@ -28,7 +31,7 @@ def _read_catalog(module_dir: str, modified_at: int) -> tuple[dict, ...]:
         logger.warning('Unable to read the installed Pi provider catalog')
         return ()
 
-def pi_api_provider_catalog() -> tuple[dict, ...]:
+def _installed_catalog() -> tuple[dict, ...]:
     from openclass_core.services.pi_agent_runtime import pi_binary_path
     binary = pi_binary_path()
     if not binary:
@@ -71,3 +74,50 @@ def validate_pi_provider_configuration(provider: str, values: dict[str, str]) ->
             raise ValueError(f"{field['label']} is invalid.")
         result[field['name']] = value
     return result
+
+
+_ASTRA_EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
+
+
+def pi_api_provider_catalog() -> tuple[dict, ...]:
+    catalog = []
+    for provider in _installed_catalog():
+        models = provider['models']
+        if provider['provider'] == 'openai' and not any(item['model'] == DEFAULT_CODEX_TEXT_MODEL for item in models):
+            astra = dict(model=DEFAULT_CODEX_TEXT_MODEL, label=DEFAULT_CODEX_TEXT_LABEL,
+                         supports_image_inputs=True, reasoning_efforts=list(_ASTRA_EFFORTS))
+            provider = {**provider, 'models': [*models, astra]}
+        catalog.append(provider)
+    return tuple(catalog)
+
+
+def ensure_pi_text_model(*, binary: str, agent_dir: Path, owner_user_id: str, provider: str,
+                         model: str, connection_id: str | None = None) -> None:
+    if provider == 'openai_codex':
+        from openclass_core.services.pi_codex_model_catalog import ensure_pi_codex_model
+        ensure_pi_codex_model(binary=binary, agent_dir=agent_dir, owner_user_id=owner_user_id,
+                              model=model, connection_id=connection_id)
+        return
+    if provider != 'openai' or model != DEFAULT_CODEX_TEXT_MODEL:
+        return
+    if any(m['model'] == model for p in _installed_catalog() if p['provider'] == 'openai' for m in p['models']):
+        return
+    from openclass_core.services.pi_agent_runtime import _pi_auth_lock, _write_private_text
+    # The pinned Pi version predates Astra. Retain Pi's own OpenAI endpoint and authentication.
+    with _pi_auth_lock(agent_dir):
+        path = agent_dir / 'models.json'
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            config = {}
+        else:
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+                raise RuntimeError('The selected model configuration is unsafe')
+            config = json.loads(path.read_text(encoding='utf-8'))
+        models = config.setdefault('providers', {}).setdefault('openai', {}).setdefault('models', [])
+        if any(item.get('id') == model for item in models):
+            return
+        models.append(dict(id=model, name=DEFAULT_CODEX_TEXT_LABEL, api='openai-responses',
+                           input=['text', 'image'], reasoning=True, contextWindow=1_050_000, maxTokens=128_000,
+                           thinkingLevelMap={'off': None, 'minimal': None, **{level: level for level in _ASTRA_EFFORTS}}))
+        _write_private_text(path, json.dumps(config, indent=2) + '\n')

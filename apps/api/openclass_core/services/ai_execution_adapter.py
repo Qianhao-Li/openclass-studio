@@ -15,7 +15,7 @@ from openclass_core.services.ai_logging import ai_log_context, ai_usage_logger, 
 from openclass_core.services.chat.prompts.blank_board import BOARD_SOURCE_CODE_CONTRACT
 from openclass_core.services.chat.prompts.citations import BOARD_CITATION_CONTRACT
 from openclass_core.services.codex_app_server import CodexAppServerTextClient, CodexTurnCancelledError
-from openclass_core.services.codex_model_catalog import CODEX_TEXT_MODEL_IDS as CODEX_TEXT_PROXY_MODEL_IDS
+from openclass_core.services.codex_model_catalog import DEFAULT_CODEX_TEXT_MODEL, CODEX_TEXT_MODEL_IDS as CODEX_TEXT_PROXY_MODEL_IDS
 from openclass_core.services.studio_ports import host_service
 from openclass_core.services.deepseek_api import DeepSeekTextClient
 from openclass_core.services.document_text_for_model import DocumentTextExtractionError, extract_document_text_for_model
@@ -510,6 +510,8 @@ def __getattr__(name):
 
 def build_ai_execution_adapter(selection: AIModelSelection, *, owner_user_id: str, board_runner: BoardRunner | None=None, image_analysis_runner: ImageAnalysisRunner | None=None, supports_source_visual_tools: bool=False) -> AIExecutionAdapter:
     del board_runner, image_analysis_runner
+    if selection.provider == 'openai' and selection.access_method == 'platform_credits' and selection.model == DEFAULT_CODEX_TEXT_MODEL:
+        return host_service('platform_model_adapter', selection, owner_user_id=owner_user_id, supports_source_visual_tools=supports_source_visual_tools)
     if selection.provider not in {'openai_codex', 'deepseek', 'google'} and (not (selection.access_method == 'personal_api' and pi_api_provider(selection.provider) is not None)):
         raise RuntimeError(f'Unsupported text model provider: {selection.provider}')
     if selection.provider == 'openai_codex' and selection.access_method == 'platform_credits' and (selection.model not in CODEX_TEXT_PROXY_MODEL_IDS):

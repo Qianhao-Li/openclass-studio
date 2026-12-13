@@ -34,6 +34,7 @@ export type GoogleRealtimeAudioMessage = {
 };
 
 const CODEX_TEXT_MODELS = [
+  ["gpt-6.3-astra", "GPT 6.3 Astra"],
   ["gpt-6.1-sol", "GPT 6.1 Sol"],
   ["gpt-6-astra", "GPT 6 Astra"],
   ["gpt-6-sol", "GPT 6 Sol"],
@@ -43,7 +44,7 @@ const CODEX_TEXT_MODELS = [
   ["gpt-5.6-luna", "GPT 5.6 Luna"],
 ] as const;
 const CODEX_TEXT_MODEL_IDS = new Set<string>(CODEX_TEXT_MODELS.map(([model]) => model));
-const DEFAULT_CODEX_TEXT_MODEL = "gpt-5.6-luna";
+const DEFAULT_CODEX_TEXT_MODEL = CODEX_TEXT_MODELS[0][0];
 
 export const FALLBACK_MODEL_CATALOG: AIModelCatalog = {
   text: CODEX_TEXT_MODELS.map(([model, label]) => ({
@@ -180,7 +181,7 @@ export function normalizeCourseStudioModelCatalog(catalog: AIModelCatalog): AIMo
   return {
     ...catalog,
     text: catalog.text.filter((option) =>
-      option.provider !== "openai_codex" || CODEX_TEXT_MODEL_IDS.has(option.model)
+      option.provider !== "openai_codex" || option.access_method === "chatgpt_subscription" || CODEX_TEXT_MODEL_IDS.has(option.model)
     ).map((option) =>
       DISABLED_TEXT_MODEL_PROVIDERS.has(option.provider)
         ? { ...option, enabled: false, configured: false, default: false }

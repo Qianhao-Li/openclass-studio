@@ -23,7 +23,6 @@ from openclass_core.services.codex_activity import CodexActivityRecorder
 from openclass_core.services.codex_login_recovery import platform_login_to_resume
 from openclass_core.services.ai_logging import log_image_dispatch, log_image_dispatch_completed
 from openclass_core.services.codex_connections import guarded_codex_call, codex_connection_revoked
-CODEX_DEFAULT_MODELS: tuple[tuple[str, str], ...] = (('gpt-5.5', 'OpenAI Codex GPT-5.5'), ('gpt-5.4', 'OpenAI Codex GPT-5.4'), ('gpt-5.4-mini', 'OpenAI Codex GPT-5.4 Mini'))
 CODEX_APP_SERVER_TIMEOUT_SECONDS = 180
 CODEX_DOCUMENT_TIMEOUT_SECONDS = 10 * 60
 CODEX_SOURCE_APP_SERVER_TIMEOUT_SECONDS = 10 * 60
