@@ -20,6 +20,7 @@ from openclass_core.services.codex_app_server import CodexTurnCancelledError
 from openclass_core.services.existing_board.interaction_session import InteractionSession
 from openclass_core.services.existing_board.interaction_workflow import ExistingBoardInteractionReroute
 from openclass_core.services.existing_board.workflow import ExistingBoardAnswerThenOfferReroute, process_existing_board_workflow
+from openclass_core.services.existing_board.confirmation import bind_pending_task_reply
 from openclass_core.services.history import bind_commit_metadata
 from openclass_core.services.lesson_title import maybe_generate_lesson_title
 from openclass_core.services.native_pi_teaching_agent import has_resumable_native_pi_teaching_task, process_native_pi_teaching_turn
@@ -282,9 +283,13 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
         active_interaction = _active_interaction_owns_turn(lesson_id, user_id=user_id)
         if active_interaction:
             gate = _gate_for_active_interaction(gate)
-    effective_request = without_write_controls(request) if gate.decision.board_write_opt_out else request
+    if request.board_task_confirmation is None and gate.envelope.board_task_confirmation is not None:
+        request = request.model_copy(update={"board_task_confirmation": gate.envelope.board_task_confirmation})
+    effective_request = (without_write_controls(request)
+        if gate.decision.board_write_opt_out and request.board_task_confirmation != "decline" else request)
+    accepted_expansion = None
     pending_offer_metadata: dict[str, object] = {}
-    if not active_interaction:
+    if not active_interaction and not effective_request.board_task_confirmation:
         pending_offer = pending_teaching_offer_from_runtime_state(workspace_state.load_lesson_runtime_state_for_user(user_id, lesson_id))
         if pending_offer is not None and gate.decision.board_write_opt_out:
             pending_offer_metadata = {PENDING_TEACHING_OFFER_METADATA_KEY: None, 'pending_teaching_offer_transition': 'declined_no_write'}
@@ -293,6 +298,7 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
             if pending_offer.kind == 'expand_topic' and pending_decision.decision.action == 'accept':
                 from openclass_core.services.pending_teaching_offer import request_for_topic_expansion
                 effective_request = request_for_topic_expansion(request=request, offer=pending_offer, lesson=initial_lesson)
+                accepted_expansion = (pending_offer.invitation, request.message)
                 gate = TurnGateResult(envelope=gate.envelope, decision=gate.decision.model_copy(update={'intent': 'learning_need', 'learning_flow': 'teach', 'explicit_teaching_request': True, 'board_access': 'state_check_only'}), trace=gate.trace, adapter=gate.adapter, activity=gate.activity)
             else:
                 effective_request, gate = _apply_pending_teaching_offer_decision(gate, request=request, offer=pending_offer, result=pending_decision)
@@ -312,7 +318,7 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
             source_answer_plan = _readonly_source_question_plan(lesson_id, effective_request, user_id=user_id, adapter=gate.adapter, is_cancelled=is_cancelled)
         if active_interaction or (source_answer_plan is None and (bool(initial_lesson.board_document.content_text.strip()) and gate.decision.learning_flow == 'teach' and (effective_request.teaching_action is None) and (effective_request.board_generation_action is None) or _should_use_bounded_existing_board_workflow(lesson_id, effective_request, user_id=user_id))):
             try:
-                response = process_existing_board_workflow(lesson_id, effective_request, user_id=user_id, adapter=gate.adapter, selected_model=gate.envelope.selected_model, board_write_opt_out=gate.decision.board_write_opt_out, explicit_teaching_request=gate.decision.explicit_teaching_request, on_delta=on_delta, on_board_task_update=on_requirement_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
+                response = process_existing_board_workflow(lesson_id, effective_request, accepted_expansion=accepted_expansion, user_id=user_id, adapter=gate.adapter, selected_model=gate.envelope.selected_model, board_write_opt_out=gate.decision.board_write_opt_out, explicit_teaching_request=gate.decision.explicit_teaching_request, on_delta=on_delta, on_board_task_update=on_requirement_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
             except ExistingBoardInteractionReroute as reroute:
                 return _process_chat_on_lesson_once(lesson_id, reroute.request, user_id=user_id, on_delta=on_delta, on_requirement_update=on_requirement_update, on_agent_activity=on_agent_activity, on_document_commit=on_document_commit, is_cancelled=is_cancelled, commit_metadata={**(commit_metadata or {}), 'interaction_reroute_dispatch_key': reroute.dispatch_key})
             except ExistingBoardAnswerThenOfferReroute as reroute:
@@ -352,13 +358,14 @@ def _apply_empty_board_source_learning_policy(lesson_id: str, request: ChatReque
 def route_chat_request(lesson_id: str, request: ChatRequest, *, user_id: str, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None) -> TurnGateResult:
     """Run the same authoritative, board-free Turn Router used by every chat transport."""
     request = authoritative_routing_request(lesson_id, request, user_id=user_id)
+    request = bind_pending_task_reply(request, lesson_id=lesson_id, user_id=user_id)
     gate = evaluate_turn_gate(request, lesson_id=lesson_id, user_id=user_id, on_agent_activity=on_agent_activity)
     if _active_interaction_owns_turn(lesson_id, user_id=user_id):
         return _gate_for_active_interaction(gate)
     return gate
 
 def _require_matching_prepared_gate(gate: TurnGateResult, *, lesson_id: str, request: ChatRequest, user_id: str) -> None:
-    expected_envelope = build_turn_envelope(request, lesson_id=lesson_id, selected_model=gate.envelope.selected_model)
+    expected_envelope = build_turn_envelope(bind_pending_task_reply(request, lesson_id=lesson_id, user_id=user_id), lesson_id=lesson_id, selected_model=gate.envelope.selected_model)
     if expected_envelope.model_dump(mode='json') != gate.envelope.model_dump(mode='json'):
         raise ValueError('The prepared Turn Router result does not match this chat input.')
     if request.text_model is None:

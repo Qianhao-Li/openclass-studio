@@ -12,9 +12,13 @@ def build_board_segment_index(document: BoardDocument) -> BoardSegmentIndex:
     segments: list[BoardSegment] = []
     heading_path: list[str] = []
     if isinstance(raw_nodes, list):
-        for node in raw_nodes:
+        for index, node in enumerate(raw_nodes):
             if isinstance(node, dict):
+                start = len(segments)
                 _collect_segments(node, document=document, heading_path=heading_path, segments=segments)
+                for segment in segments[start:]:
+                    if segment.kind == node.get('type') or segment.kind != 'paragraph':
+                        segment.node_path = [index]
     if not segments:
         segments = _segments_from_plain_text(document)
     for index, segment in enumerate(segments):

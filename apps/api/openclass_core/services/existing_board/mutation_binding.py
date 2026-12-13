@@ -9,7 +9,7 @@ from openclass_core.services.board_segment_index import build_board_segment_inde
 from openclass_core.services.existing_board.focus_resolver import focus_range_text_hash
 from openclass_core.services.existing_board.mutation_plan import BoardInsertionAnchor, BoardMutationAudit, BoardMutationExecutionResult, BoardMutationOperation, BoardMutationPlan, BoardMutationTargetRange, board_document_hash, execute_board_mutation_plan, mutation_text_hash
 from openclass_core.services.existing_board.mutation_planner import BoardMutationPlanDraft, MutationPlannerOperationDraft
-from openclass_core.services.rich_document import document_to_markdown
+from openclass_core.services.rich_document import _markdown_blocks, document_to_markdown
 BindingExecutionStatus = Literal['applied', 'rejected']
 WriteAnchorPosition = Literal['before', 'after', 'parent_start', 'parent_end']
 ANCHOR_CONTEXT_CHARS = 64
@@ -112,19 +112,25 @@ def _bind_operation(operation: MutationPlannerOperationDraft, *, draft: BoardMut
     range_binding = resolved_focus is not None and binding.text_hash == resolved_focus.text_hash and _focus_declares_range(resolved_focus, segment)
     if binding.text_hash != segment.text_hash and (not range_binding):
         return (None, 'binding_segment_hash_mismatch')
+    exact_block = None
+    if (operation.action == "edit" and resolved_focus is not None and segment.kind == "paragraph"
+            and draft.extent == "paragraph" and not range_binding):
+        block = _top_level_write_span(document, markdown, segment)
+        if block and markdown[block.block_start:block.block_end] == resolved_focus.excerpt.strip():
+            exact_block = block
     if resolved_focus is not None:
-        focus_error = _validate_focus(binding, segment, resolved_focus, markdown=markdown, segments=segments)
+        focus_error = _validate_focus(binding, segment, resolved_focus, markdown=markdown, segments=segments, exact_block=exact_block)
         if focus_error:
             return (None, focus_error)
-    span, span_error = _resolve_segment_span(markdown, segments, segment)
+    span, span_error = (exact_block, None) if exact_block else _resolve_segment_span(markdown, segments, segment)
     if span_error:
         return (None, span_error)
     assert span is not None
     if operation.action in {'edit', 'delete'}:
-        return _bind_target_operation(operation, draft=draft, markdown=markdown, segments=segments, segment=segment, span=span, resolved_focus=resolved_focus)
+        return _bind_target_operation(operation, draft=draft, markdown=markdown, segments=segments, segment=segment, span=span, resolved_focus=resolved_focus, exact_block=exact_block)
     return _bind_write_operation(operation, markdown=markdown, segments=segments, segment=segment, span=span, confirmed_anchor=confirmed_anchor)
 
-def _bind_target_operation(operation: MutationPlannerOperationDraft, *, draft: BoardMutationPlanDraft, markdown: str, segments: list[BoardSegment], segment: BoardSegment, span: _SegmentMarkdownSpan, resolved_focus: BoardFocusRef | None) -> tuple[BoardMutationOperation | None, str | None]:
+def _bind_target_operation(operation: MutationPlannerOperationDraft, *, draft: BoardMutationPlanDraft, markdown: str, segments: list[BoardSegment], segment: BoardSegment, span: _SegmentMarkdownSpan, resolved_focus: BoardFocusRef | None, exact_block=None) -> tuple[BoardMutationOperation | None, str | None]:
     binding = operation.binding
     if binding.kind != 'target_range' or binding.position != 'replace':
         return (None, 'target_binding_required')
@@ -134,7 +140,7 @@ def _bind_target_operation(operation: MutationPlannerOperationDraft, *, draft: B
     if range_error:
         return (None, range_error)
     assert frozen_segments is not None
-    resolved_range, range_error = _resolve_focus_markdown_range(markdown, segments=segments, frozen_segments=frozen_segments, excerpt=excerpt)
+    resolved_range, range_error = ((exact_block.block_start, exact_block.block_end), None) if exact_block else _resolve_focus_markdown_range(markdown, segments=segments, frozen_segments=frozen_segments, excerpt=excerpt)
     if range_error:
         return (None, range_error)
     assert resolved_range is not None
@@ -176,7 +182,7 @@ def _bind_write_operation(operation: MutationPlannerOperationDraft, *, markdown:
     anchor = BoardInsertionAnchor(offset=offset, left_context=left_context, right_context=right_context, left_context_hash=mutation_text_hash(left_context), right_context_hash=mutation_text_hash(right_context), segment_id=segment.segment_id)
     return (BoardMutationOperation(operation_id=operation.operation_id, action='write', insertion_anchor=anchor, content_markdown=_as_markdown_block_insertion(operation.content_markdown, position=binding.position)), None)
 
-def _validate_focus(binding, segment: BoardSegment, focus: BoardFocusRef | None, *, markdown: str, segments: list[BoardSegment]) -> str | None:
+def _validate_focus(binding, segment: BoardSegment, focus: BoardFocusRef | None, *, markdown: str, segments: list[BoardSegment], exact_block=None) -> str | None:
     if focus is None:
         return 'resolved_focus_required'
     if focus.source != 'board':
@@ -202,6 +208,8 @@ def _validate_focus(binding, segment: BoardSegment, focus: BoardFocusRef | None,
     expected_text_hash = focus_range_text_hash(frozen_segments, excerpt) if _focus_declares_range(focus, segment) else segment.text_hash
     if focus.text_hash != expected_text_hash or binding.text_hash != expected_text_hash:
         return 'focus_range_hash_mismatch'
+    if exact_block is not None and len(frozen_segments) == 1:
+        return None
     _resolved_range, range_error = _resolve_focus_markdown_range(markdown, segments=segments, frozen_segments=frozen_segments, excerpt=excerpt)
     if range_error:
         return range_error
@@ -232,7 +240,9 @@ def _resolve_focus_markdown_range(markdown: str, *, segments: list[BoardSegment]
         return (None, first_error)
     assert first_span is not None
     next_order = frozen_segments[-1].order_index + 1
-    if next_order < len(segments):
+    if len(frozen_segments) == 1:
+        authorized_end = first_span.block_end
+    elif next_order < len(segments):
         next_span, next_error = _resolve_segment_span(markdown, segments, segments[next_order])
         if next_error:
             return (None, next_error)
@@ -248,6 +258,37 @@ def _resolve_focus_markdown_range(markdown: str, *, segments: list[BoardSegment]
     if len(candidates) != 1:
         return (None, 'focus_excerpt_markdown_mismatch')
     return (candidates[0], None)
+
+def _top_level_write_span(
+    document: BoardDocument, markdown: str, segment: BoardSegment
+) -> _SegmentMarkdownSpan | None:
+    if segment.kind not in {"paragraph", "heading"} or len(segment.node_path) != 1:
+        return None
+    nodes = document.content_json.get("content", [])
+    index = segment.node_path[0]
+    if not isinstance(nodes, list) or not 0 <= index < len(nodes) or nodes[index].get("type") != segment.kind:
+        return None
+    lines: list[str] = []
+    first_line = 0
+    for i, node in enumerate(nodes):
+        parts = _markdown_blocks([node])
+        if i == index:
+            if len(parts) != 1 or not parts[0]:
+                return None
+            first_line = len(lines)
+        lines.extend(parts)
+    serialized = "\n\n".join(lines)
+    if serialized.strip() != markdown:
+        return None
+    start = sum(len(line) + 2 for line in lines[:first_line]) - (len(serialized) - len(serialized.lstrip()))
+    block = lines[first_line]
+    end = start + len(block)
+    if start < 0 or markdown[start:end] != block:
+        return None
+    return _SegmentMarkdownSpan(
+        segment_id=segment.segment_id, text_start=start, text_end=end, block_start=start, block_end=end
+    )
+
 
 def _resolve_segment_span(markdown: str, segments: list[BoardSegment], target: BoardSegment) -> tuple[_SegmentMarkdownSpan | None, str | None]:
     peers = [segment for segment in segments if segment.kind == target.kind and segment.text == target.text]

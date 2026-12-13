@@ -7,6 +7,9 @@ from dataclasses import dataclass
 class GoogleSourceError(RuntimeError):
     """Safe, actionable failure. Never include credentials or source bodies."""
 
+class UnavailablePDFRegion(GoogleSourceError):
+    """No bounded representation can be delivered for this location."""
+
 class GoogleSourceConflictError(GoogleSourceError):
     status_code = 409
 

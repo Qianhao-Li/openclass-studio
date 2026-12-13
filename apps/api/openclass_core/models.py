@@ -176,6 +176,8 @@ class PatchOperation(BaseModel):
         return value
 
 class BoardSegment(BaseModel):
+    # Top-level position in the in-memory document, outside the archive format.
+    node_path: list[int] = Field(default_factory=list, exclude=True)
     segment_id: str
     document_id: str
     kind: BoardSegmentKind

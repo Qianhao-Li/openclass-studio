@@ -32,7 +32,7 @@ class ExistingBoardAnswerThenOfferReroute(RuntimeError):
         self.allow_teaching_offer = allow_teaching_offer
         self.topic = topic or request.message
 
-def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, user_id: str, adapter: AIExecutionAdapter, selected_model: AIModelSelection, board_write_opt_out: bool | None=None, explicit_teaching_request: bool | None=None, on_delta: Callable[[str], None] | None=None, on_board_task_update: Callable[[dict[str, object]], None] | None=None, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None, is_cancelled: Callable[[], bool] | None=None) -> ChatResponse:
+def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, accepted_expansion=None, user_id: str, adapter: AIExecutionAdapter, selected_model: AIModelSelection, board_write_opt_out: bool | None=None, explicit_teaching_request: bool | None=None, on_delta: Callable[[str], None] | None=None, on_board_task_update: Callable[[dict[str, object]], None] | None=None, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None, is_cancelled: Callable[[], bool] | None=None) -> ChatResponse:
     workspace = workspace_state.load_workspace_for_user(user_id)
     _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     if not lesson.board_document.content_text.strip():
@@ -53,7 +53,7 @@ def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, use
         return _process_active_task_confirmation(lesson_id=lesson_id, lesson=lesson, request=request, user_id=user_id, adapter=adapter, selected_model=selected_model, active_task=active_task, branch_name=branch_name, base_head_id=base_head.id, base_metadata=base_head.metadata, on_delta=on_delta, on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
     if active_task is not None and active_task.interaction_session is not None:
         return process_interaction_turn(lesson_id=lesson_id, lesson=lesson, request=request, user_id=user_id, adapter=adapter, selected_model=selected_model, task=active_task, expected_branch=branch_name, expected_head=base_head.id, run_id=str(base_head.metadata.get('board_task_run_id') or new_id('boardtaskrun')), version_id=str(base_head.metadata.get('board_task_version_id') or new_id('boardtaskver')), decision_reason='The active interaction session owns this input until it exits or yields a new task.', prior_roles=[_role_execution('interaction_session_restore', None, ['persisted_interaction_session', 'current_input_event'])], on_delta=on_delta, on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
-    if not active_task and request.attachments:
+    if not active_task and not accepted_expansion and request.attachments:
         from openclass_core.services.teaching_attachments import current_image_question
         images = current_image_question(request, teaching_decision, user_id=user_id, package_id=_package.id)
         if images is not None:
@@ -73,17 +73,27 @@ def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, use
             )
             return response
     manager_input = task_manager.build_task_manager_input(message=request.message, conversation=request.conversation, explicit_controls=_explicit_controls(request), references=_frozen_references(request), active_task=_active_task_summary(active_task))
-    manager_response = adapter.parse_structured(system_prompt=task_manager.TASK_MANAGER_INSTRUCTIONS, user_prompt=json.dumps(manager_input.model_dump(mode='json'), ensure_ascii=False, separators=(',', ':')), schema=task_manager.BoardTaskManagerDraft, allow_live_web_search=False, on_activity=on_agent_activity)
+    manager_payload = manager_input.model_dump(mode="json")
+    if accepted_expansion and not board_write_opt_out:
+        manager_payload["accepted_expansion"] = {"invitation": accepted_expansion[0], "acceptance": accepted_expansion[1]}
+    manager_response = adapter.parse_structured(system_prompt=task_manager.TASK_MANAGER_INSTRUCTIONS, user_prompt=json.dumps(manager_payload, ensure_ascii=False, separators=(',', ':')), schema=task_manager.BoardTaskManagerDraft, allow_live_web_search=False, on_activity=on_agent_activity)
     draft = task_manager.BoardTaskManagerDraft.model_validate(manager_response.output_parsed)
     draft = _apply_explicit_controls(draft, manager_input.explicit_controls)
     if board_write_opt_out and draft.action in {'write', 'edit', 'delete'}:
         draft = draft.model_copy(update={'action': 'explain', 'location_kind': 'target_range', 'insertion_position': None})
     decision = task_manager._finalize_decision(draft)
     activity = list(getattr(manager_response, 'activity', []))
-    resolution = _resolve_target(lesson, request, decision.target_hint, content_extent=decision.extent)
+    passage = None
+    if (not board_write_opt_out and not _frozen_references(request)
+            and decision.action == "edit"
+            and decision.destination == "current_lesson" and decision.extent == "paragraph"):
+        from .passage_target import resolve_passage
+        passage = resolve_passage(lesson, decision.target_hint, message=request.message,
+                                  expansion=bool(accepted_expansion))
+    resolution = passage or _resolve_target(lesson, request, decision.target_hint, content_extent=decision.extent)
     pending_teaching = active_task is not None and decision.relation_to_active in {'continue', 'supplement'} and bool(getattr(active_task, 'teach_after_mutation', False) or (base_head.metadata.get('board_task_decision') or {}).get('teach_after_mutation'))
     teach_after_mutation = bool((explicit_teaching_request or pending_teaching) and (not board_write_opt_out) and (getattr(teaching_decision, 'learning_flow', 'teach') != 'board'))
-    if teaching_policy_active and (decision.action == 'explain' or (pending_teaching and decision.action == 'write' and (resolution.focus is None) and (decision.destination != 'new_lesson'))):
+    if teaching_policy_active and (decision.action == 'explain' or (pending_teaching and decision.action == 'write' and (resolution.focus is None) and (decision.destination != 'new_lesson') and not decision.target_hint.strip())):
         from openclass_core.services.existing_board.teaching_target import prepare_teaching_target
         decision, resolution, coverage_activity = prepare_teaching_target(lesson=lesson, request=request, decision=decision, resolution=resolution, adapter=adapter, explicit_teaching_request=teach_after_mutation, board_write_opt_out=bool(board_write_opt_out), on_activity=on_agent_activity)
         activity.extend(coverage_activity)
@@ -95,7 +105,7 @@ def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, use
                                and requests_linked_refresh(request.message, draft.linked_update_evidence))
     task.insertion_position = resolved_insertion_position(task)
     from openclass_core.services.google_sources.board_scope import bind_task_source_scope
-    bind_task_source_scope(task=task, active_task=active_task, relation_to_active=decision.relation_to_active, request=request, owner_user_id=user_id, package_id=_package.id, adapter=adapter, is_cancelled=is_cancelled)
+    optional_sources = bind_task_source_scope(task=task, active_task=active_task, relation_to_active=decision.relation_to_active, request=request, owner_user_id=user_id, package_id=_package.id, adapter=adapter, is_cancelled=is_cancelled)
     run_id = _task_run_id(base_head.metadata, active_task, decision.relation_to_active)
     version_id = new_id('boardtaskver')
     phase = _next_phase(task, decision.requires_confirmation)
@@ -122,7 +132,7 @@ def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, use
     if board_write_opt_out and task.requested_action in {'edit', 'write', 'delete'}:
         raise ExistingBoardAnswerThenOfferReroute(request, reason='The current turn forbids board changes.', allow_teaching_offer=False)
     if task.requested_action in {'edit', 'write'} and phase == 'ready':
-        return _execute_ready_mutation(lesson_id=lesson_id, lesson=lesson, request=request, user_id=user_id, adapter=adapter, selected_model=selected_model, decision=decision, task=task, branch_name=branch_name, base_head_id=base_head.id, run_id=run_id, version_id=version_id, roles=roles, activity=activity, teach_after_mutation=teach_after_mutation, on_delta=on_delta, on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
+        return _execute_ready_mutation(lesson_id=lesson_id, lesson=lesson, request=request, user_id=user_id, adapter=adapter, selected_model=selected_model, decision=decision, task=task, branch_name=branch_name, base_head_id=base_head.id, run_id=run_id, version_id=version_id, roles=roles, activity=activity, teach_after_mutation=teach_after_mutation, optional_sources=optional_sources, accepted_expansion=bool(accepted_expansion), on_delta=on_delta, on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
     if task.requested_action == 'interact' and phase == 'ready':
         return process_interaction_turn(lesson_id=lesson_id, lesson=lesson, request=request, user_id=user_id, adapter=adapter, selected_model=selected_model, task=task, expected_branch=branch_name, expected_head=base_head.id, run_id=run_id, version_id=version_id, decision_reason=decision.reason, prior_roles=roles, on_delta=on_delta, on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
     if task.requested_action != 'explain':
@@ -141,7 +151,7 @@ def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, use
     ready_commit_id = _persist_task_phase(lesson, user_id=user_id, expected_branch=branch_name, expected_head=base_head.id, task=task, phase='ready', run_id=run_id, version_id=version_id, request=request, chatbot_message='', selected_model=selected_model, decision=decision, trace=ready_trace, roles=ready_roles)
     _publish_task_update(on_board_task_update, task, run_id, version_id, 'ready')
     from openclass_core.services.google_sources.board_context import source_context_provider, request_source_scope
-    explanation = run_existing_board_explanation(adapter=adapter, board_task=task, resolved_focus=task.target_location, teaching_requirements=[task.question_or_topic], current_user_message=request.message, recent_conversation=BoardFreeRecentConversation(board_content_included=False, turns=[]), is_cancelled=is_cancelled, on_activity=on_agent_activity, on_text_delta=None, source_context_provider=source_context_provider(owner_user_id=user_id, lesson_id=lesson_id, package_id=_package.id, question=task.question_or_topic, adapter=adapter, is_cancelled=is_cancelled, on_activity=on_agent_activity, source_scope=task.source_query_scope))
+    explanation = run_existing_board_explanation(adapter=adapter, board_task=task, resolved_focus=task.target_location, teaching_requirements=[task.question_or_topic], current_user_message=request.message, recent_conversation=BoardFreeRecentConversation(board_content_included=False, turns=[]), is_cancelled=is_cancelled, on_activity=on_agent_activity, on_text_delta=None, source_context_provider=source_context_provider(owner_user_id=user_id, lesson_id=lesson_id, package_id=_package.id, question=task.question_or_topic, adapter=adapter, is_cancelled=is_cancelled, on_activity=on_agent_activity, source_scope=task.source_query_scope, frozen_scope=True, optional_plan=optional_sources))
     activity.extend(explanation.activity)
     final_roles = [*ready_roles, _role_execution('board_manager', selected_model, ['board_task_sheet', 'resolved_target_excerpt', 'teaching_requirements']), _role_execution('chatbot', selected_model, ['board_explanation_directive', 'current_user_message'])]
     final_phase: BoardTaskRunStatus = 'consumed' if explanation.substantive_explanation_allowed else 'collecting' if explanation.directive.status == 'needs_clarification' else 'not_executed'
@@ -261,6 +271,23 @@ def _should_divert_explain_to_answer_then_offer(request: ChatRequest, decision: 
 def _decision_requires_resolved_target(decision: task_manager.BoardTaskManagerDecision) -> bool:
     return not (decision.destination == 'new_lesson' or decision.extent == 'whole_board' or (decision.action == 'write' and decision.destination == 'unresolved' and (decision.topic_relation in {'independent', 'unresolved'})))
 
+def _request_task_input(*, lesson, task, request, user_id, adapter, selected_model, branch_name,
+                        base_head_id, run_id, version_id, roles, activity, on_delta,
+                        on_board_task_update, on_agent_activity, is_cancelled, phase):
+    needs_clarification = phase == "collecting"
+    response_mode = "task_clarification" if needs_clarification else "confirmation_required"
+    decision = _decision_from_task(task, execution_allowed=False)
+    chatbot_message, chatbot_activity = _generate_task_message(adapter, task, mode=response_mode, on_activity=on_agent_activity, is_cancelled=is_cancelled)
+    activity.extend(chatbot_activity)
+    if needs_clarification:
+        task.clarification_question = chatbot_message
+    roles.append(_role_execution('chatbot', selected_model, ['board_task_sheet', 'bounded_target_candidates']))
+    trace = _decision_trace(decision, task, phase, role='chatbot')
+    _persist_task_phase(lesson, user_id=user_id, expected_branch=branch_name, expected_head=base_head_id, task=task, phase=phase, run_id=run_id, version_id=version_id, request=request, chatbot_message=chatbot_message, selected_model=selected_model, decision=decision, trace=trace, roles=roles)
+    _publish_task_update(on_board_task_update, task, run_id, version_id, phase)
+    _publish_delta(on_delta, chatbot_message)
+    return _build_response(lesson_id=lesson_id, user_id=user_id, task=task, active_task=task, phase=phase, run_id=run_id, version_id=version_id, chatbot_message=chatbot_message, activity=activity, decision_reason=decision.reason, needs_clarification=needs_clarification)
+
 def _process_active_task_confirmation(*, lesson_id: str, lesson: Lesson, request: ChatRequest, user_id: str, adapter: AIExecutionAdapter, selected_model: AIModelSelection, active_task: BoardTaskRequirementSheet | None, branch_name: str, base_head_id: str, base_metadata: dict[str, object], on_delta: Callable[[str], None] | None, on_board_task_update: Callable[[dict[str, object]], None] | None, on_agent_activity: Callable[[AgentActivityEvent], None] | None, is_cancelled: Callable[[], bool] | None) -> ChatResponse:
     if active_task is None or active_task.confirmation_status != 'awaiting':
         raise ExistingBoardWorkflowError('Board task confirmation requires one active awaiting-confirmation task')
@@ -271,6 +298,29 @@ def _process_active_task_confirmation(*, lesson_id: str, lesson: Lesson, request
     if confirmed and task.base_document_hash and task.base_document_hash != _document_hash(lesson):
         from fastapi import HTTPException
         raise HTTPException(409, 'The board changed after this proposal. Select the target again.')
+    if confirmed:
+        from .passage_target import recover_pending_passage
+        from .confirmation import requests_followup_explanation
+        if task.base_document_hash == _document_hash(lesson):
+            recovered = recover_pending_passage(lesson, task)
+            if recovered is not None:
+                if not recovered.focus:
+                    task = task.model_copy(update={"target_location": None, "location_status": "missing",
+                        "missing_items":["target"], "confirmation_status":"none", "progress":75, "mutation_plan":None})
+                    roles = [_role_execution("focus_resolver", None, ["unverified_text_range"])]
+                    activity = []
+                    return _request_task_input(lesson=lesson, task=task, request=request, user_id=user_id, adapter=adapter,
+                    selected_model=selected_model, branch_name=branch_name, base_head_id=base_head_id, run_id=run_id,
+                    version_id=version_id, roles=roles, activity=activity, on_delta=on_delta,
+                    on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity,
+                    is_cancelled=is_cancelled, phase="collecting")
+                task.target_location = recovered.focus
+                task.target_resolution_reason = "verified_paragraph"
+        from openclass_core.services.teaching_policy import current_teaching_decision
+        intent = current_teaching_decision()
+        if ((intent and intent.explicit_teaching_request and not intent.board_write_opt_out)
+                or requests_followup_explanation(request.message)):
+            task.teach_after_mutation = True
     task.confirmation_status = 'confirmed' if confirmed else 'declined'
     task.base_commit_id = base_head_id
     task.base_document_hash = _document_hash(lesson)
@@ -309,19 +359,47 @@ def _execute_confirmed_document_destination(*, lesson_id: str, request: ChatRequ
     _publish_delta(on_delta, result.chatbot_message)
     return _build_response(lesson_id=lesson_id, user_id=user_id, task=task, active_task=None, phase=phase, run_id=run_id, version_id=version_id, chatbot_message=result.chatbot_message, activity=result.activity, decision_reason=decision.reason, needs_clarification=False, document_changed=True, document_operation_status='succeeded')
 
-def _execute_ready_mutation(*, lesson_id: str, lesson: Lesson, request: ChatRequest, user_id: str, adapter: AIExecutionAdapter, selected_model: AIModelSelection, decision: task_manager.BoardTaskManagerDecision, task: BoardTaskRequirementSheet, branch_name: str, base_head_id: str, run_id: str, version_id: str, roles: list[dict[str, object]], activity: list[AgentActivityEvent], on_delta: Callable[[str], None] | None, on_board_task_update: Callable[[dict[str, object]], None] | None, on_agent_activity: Callable[[AgentActivityEvent], None] | None, is_cancelled: Callable[[], bool] | None, teach_after_mutation: bool=False) -> ChatResponse:
+def _execute_ready_mutation(*, optional_sources=None, accepted_expansion=False, lesson_id: str, lesson: Lesson, request: ChatRequest, user_id: str, adapter: AIExecutionAdapter, selected_model: AIModelSelection, decision: task_manager.BoardTaskManagerDecision, task: BoardTaskRequirementSheet, branch_name: str, base_head_id: str, run_id: str, version_id: str, roles: list[dict[str, object]], activity: list[AgentActivityEvent], on_delta: Callable[[str], None] | None, on_board_task_update: Callable[[dict[str, object]], None] | None, on_agent_activity: Callable[[AgentActivityEvent], None] | None, is_cancelled: Callable[[], bool] | None, teach_after_mutation: bool=False) -> ChatResponse:
     focus = task.target_location
     if focus is None:
         raise ExistingBoardWorkflowError('A ready mutation requires one resolved target')
     from openclass_core.services.google_sources.board_context import source_context_provider, request_source_scope
-    try:
-        planned = plan_existing_board_mutation(adapter=adapter, board_task=task, current_commit_id=base_head_id, current_document_hash=_document_hash(lesson), parent_heading_path=focus.heading_path, resolved_focus=focus, is_cancelled=is_cancelled, on_activity=on_agent_activity, source_context_provider=source_context_provider(owner_user_id=user_id, lesson_id=lesson_id, question=task.question_or_topic, adapter=adapter, is_cancelled=is_cancelled, on_activity=on_agent_activity, source_scope=task.source_query_scope, citation_style='identity', require_complete=True, allow_deferred=True))
-    except MutationPlannerError as exc:
-        raise ExistingBoardWorkflowError(f'The mutation planner rejected the authorized task: {exc}') from exc
-    activity.extend(planned.activity)
-    write_anchors = [ConfirmedWriteAnchor(confirmed=True, operation_id=operation.operation_id, lesson_id=operation.binding.lesson_id, document_id=operation.binding.document_id, segment_id=operation.binding.segment_id, text_hash=operation.binding.text_hash, position=operation.binding.position, parent_heading_path=list(operation.binding.parent_heading_path)) for operation in planned.plan.operations if operation.action == 'write']
-    execution = bind_and_execute_board_mutation(draft=planned.plan, document=lesson.board_document, current_commit_id=base_head_id, resolved_focus=focus, confirmed_write_anchors=write_anchors)
+    from openclass_core.services.turn_intent import has_explicit_document_mutation_request
+    authorized_paragraph = focus.reason == "verified_paragraph" and (
+        accepted_expansion or request.interaction_mode == "direct_edit"
+        or has_explicit_document_mutation_request(request.message)
+    )
+    for repair_reason in ("", "no_document_change"):
+        if is_cancelled and is_cancelled():
+            from openclass_core.services.codex_app_server import CodexTurnCancelledError
+            raise CodexTurnCancelledError("The board edit was cancelled")
+        try:
+            planned = plan_existing_board_mutation(authorized_paragraph=authorized_paragraph, repair_reason=repair_reason, adapter=adapter, board_task=task, current_commit_id=base_head_id, current_document_hash=_document_hash(lesson), parent_heading_path=focus.heading_path, resolved_focus=focus, is_cancelled=is_cancelled, on_activity=on_agent_activity, source_context_provider=source_context_provider(owner_user_id=user_id, lesson_id=lesson_id, question=task.question_or_topic, adapter=adapter, is_cancelled=is_cancelled, on_activity=on_agent_activity, source_scope=task.source_query_scope, frozen_scope=True, optional_plan=optional_sources, citation_style='identity', require_complete=True, allow_deferred=True))
+        except MutationPlannerError as exc:
+            raise ExistingBoardWorkflowError(f'The mutation planner rejected the authorized task: {exc}') from exc
+        activity.extend(planned.activity)
+        if planned.plan.requires_confirmation and planned.plan.confirmation_status == 'pending':
+            task = task.model_copy(update={"confirmation_status":"awaiting"})
+            return _request_task_input(lesson=lesson, task=task, request=request, user_id=user_id, adapter=adapter,
+                        selected_model=selected_model, branch_name=branch_name, base_head_id=base_head_id, run_id=run_id,
+                        version_id=version_id, roles=roles, activity=activity, on_delta=on_delta,
+                        on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity,
+                        is_cancelled=is_cancelled, phase="awaiting_confirmation")
+        write_anchors = [ConfirmedWriteAnchor(confirmed=True, operation_id=operation.operation_id, lesson_id=operation.binding.lesson_id, document_id=operation.binding.document_id, segment_id=operation.binding.segment_id, text_hash=operation.binding.text_hash, position=operation.binding.position, parent_heading_path=list(operation.binding.parent_heading_path)) for operation in planned.plan.operations if operation.action == 'write']
+        execution = bind_and_execute_board_mutation(draft=planned.plan, document=lesson.board_document, current_commit_id=base_head_id, resolved_focus=focus, confirmed_write_anchors=write_anchors)
+        if execution.status == 'applied' or execution.reason != "no_document_change" or (
+                task.requested_action != "edit" or task.source_query_scope or optional_sources or request.attachments or repair_reason):
+            break
     if execution.status != 'applied' or execution.execution_audit is None:
+        if task.requested_action == "edit" and execution.reason in {
+                "segment_markdown_span_not_unique", "focus_excerpt_markdown_mismatch", "unmapped_rich_range"}:
+            task = task.model_copy(update={"target_location": None, "location_status": "missing",
+                "missing_items":["target"], "confirmation_status":"none", "progress":75, "mutation_plan":None})
+            return _request_task_input(lesson=lesson, task=task, request=request, user_id=user_id, adapter=adapter,
+                    selected_model=selected_model, branch_name=branch_name, base_head_id=base_head_id, run_id=run_id,
+                    version_id=version_id, roles=roles, activity=activity, on_delta=on_delta,
+                    on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity,
+                    is_cancelled=is_cancelled, phase="collecting")
         raise ExistingBoardWorkflowError(f'The mutation was rejected before persistence: {execution.reason}')
     from .write_scope import verify_materialization
     from .mutation_plan import board_document_hash
@@ -329,9 +407,11 @@ def _execute_ready_mutation(*, lesson_id: str, lesson: Lesson, request: ChatRequ
     before_visuals = execution.document
     if planned.original_preparation is not None:
         execution.document = planned.original_preparation.apply_visuals(before_visuals.model_copy(deep=True), lesson_id=lesson_id)
-    execution.document = reflect_local_write(execution.document, owner=user_id, lesson_id=lesson_id, adapter=adapter,
-        original=lesson.board_document, authorized_span=(before_visuals, execution.authored_blocks),
-        on_activity=on_agent_activity, is_cancelled=is_cancelled)
+    from .passage_target import prose_replacement
+    if not prose_replacement(task):
+        execution.document = reflect_local_write(execution.document, owner=user_id, lesson_id=lesson_id, adapter=adapter,
+            original=lesson.board_document, authorized_span=(before_visuals, execution.authored_blocks),
+            on_activity=on_agent_activity, is_cancelled=is_cancelled)
     verify_materialization(before_visuals, execution.document, execution.authored_blocks)
     execution.execution_audit.document_hash_after = board_document_hash(execution.document)
     task.mutation_plan = planned.plan.model_dump(mode='json')
@@ -341,11 +421,14 @@ def _execute_ready_mutation(*, lesson_id: str, lesson: Lesson, request: ChatRequ
         from openclass_core.services.existing_board.teaching_target import first_changed_target
         staged_lesson = lesson.model_copy(deep=True)
         staged_lesson.board_document = execution.document.model_copy(deep=True)
-        changed_resolution = first_changed_target(before=lesson, after=staged_lesson)
+        from .write_scope import materialized_positions
+        positions = materialized_positions(before_visuals.content_json["content"],
+            execution.document.content_json["content"], execution.authored_blocks)
+        changed_resolution = first_changed_target(before=lesson, after=staged_lesson, authored_positions=positions)
         if changed_resolution.focus is None:
             raise ExistingBoardWorkflowError('The generated content has no bounded teaching target')
         explanation_task = task.model_copy(deep=True, update={'requested_action': 'explain', 'target_location': changed_resolution.focus, 'location_status': 'resolved', 'missing_items': [], 'progress': 100, 'mutation_plan': None})
-        fallback_source = source_context_provider(owner_user_id=user_id, lesson_id=lesson_id, question=task.question_or_topic, adapter=adapter, is_cancelled=is_cancelled, on_activity=on_agent_activity, source_scope=task.source_query_scope)
+        fallback_source = source_context_provider(owner_user_id=user_id, lesson_id=lesson_id, question=task.question_or_topic, adapter=adapter, is_cancelled=is_cancelled, on_activity=on_agent_activity, source_scope=task.source_query_scope, frozen_scope=True)
 
         def teaching_source(approved):
             from openclass_core.services.teaching_original_sources import first_teaching_original_context

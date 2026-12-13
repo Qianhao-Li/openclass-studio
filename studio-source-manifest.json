@@ -15,7 +15,7 @@
     },
     {
       "path": "apps/api/openclass_core/models.py",
-      "sha256": "ce658376736345fc7bff3fa7b922567627820a07ebc43880833293182025e861",
+      "sha256": "25d5f53810ce16000a14946b71b776e32a7b1d2067c406e25d3ddd727bee639b",
       "source": "apps/api/app/models.py",
       "facade": true
     },
@@ -285,7 +285,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/board_segment_index.py",
-      "sha256": "8429c6fc6c2bde95b60fbce4c3f796834fad61c55248013ce8b213ea3af2d961",
+      "sha256": "fbd2b5a38cf19d22ef108137437f8eed4abf9673c1e9008b0ca14e9493889fe3",
       "source": "apps/api/app/services/board_segment_index.py",
       "facade": true
     },
@@ -369,7 +369,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/chat_service.py",
-      "sha256": "5b51485942492f719a433fc839d77be65cbb0b9757e6cbd3c1c52090cf2b4e81",
+      "sha256": "1fab9d02c08c9de7940d1184a96846813fd19a053efb60fe730eb46ff862ab15",
       "source": "apps/api/app/services/chat_service.py",
       "facade": true
     },
@@ -381,7 +381,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/chat_turn_gate.py",
-      "sha256": "b44b9d57161da38da38710286ac963439fccfca3aa9e33b617742ab4ae7db869",
+      "sha256": "b1d97538f0348d67d03f0c8be30ab5e90cf75ba7f96e3dbc741e61b4b7023c49",
       "source": "apps/api/app/services/chat_turn_gate.py",
       "facade": true
     },
@@ -500,6 +500,18 @@
       "facade": true
     },
     {
+      "path": "apps/api/openclass_core/services/existing_board/passage_target.py",
+      "sha256": "a0e216093f212a417dd3658ccc339110f2d9a853188443aba37199c146166972",
+      "source": "apps/api/app/services/existing_board/passage_target.py",
+      "facade": false
+    },
+    {
+      "path": "apps/api/openclass_core/services/existing_board/confirmation.py",
+      "sha256": "fcf459ca1f294ab8279bb8d97a9b41f39efc2e096435368ba1e4f47cbb7c6023",
+      "source": "apps/api/app/services/existing_board/confirmation.py",
+      "facade": false
+    },
+    {
       "path": "apps/api/openclass_core/services/existing_board/data_dependencies.py",
       "sha256": "78b92f1c1c5bca8c6d9871845e6fc6fb4e7d699fbcdad2367266ab3cb8f9ecf2",
       "source": "apps/api/app/services/existing_board/data_dependencies.py",
@@ -549,7 +561,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/mutation_binding.py",
-      "sha256": "48ec88a25403649651fbc87d9c3972bdaa963c07deaff8075248ee00f7c52013",
+      "sha256": "3456d91afff4d6022eaecd57d8b7304a1c73d926ed00666d1bfb11cfe70d4e1c",
       "source": "apps/api/app/services/existing_board/mutation_binding.py",
       "facade": true
     },
@@ -561,7 +573,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/mutation_planner.py",
-      "sha256": "5ebffcd6283ae4e9cf18ad8807d2bd08d803e0227daa90fa4c434b772b6c1a64",
+      "sha256": "36d28e8f594f3bb6191cc5d09a4386ba786c4170697b7e713eafd392689fdd7a",
       "source": "apps/api/app/services/existing_board/mutation_planner.py",
       "facade": true
     },
@@ -579,19 +591,19 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/task_manager.py",
-      "sha256": "78cd5b2161c80e60cb54a64ebedeaf62c13f4e21d11c1bff6ac6b22860c44b82",
+      "sha256": "e3d43b905a01abc6a1ec0b8ce64e2e95542adc10be1b3161d39d6470d4611293",
       "source": "apps/api/app/services/existing_board/task_manager.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/teaching_target.py",
-      "sha256": "7fb656c100e905471c55e3d9bc785b64dbdde893621aaffb0a9661f014ce22b5",
+      "sha256": "5fee8845615636b10c4002f90d682f0942680c069228897c2115312f609e6eb5",
       "source": "apps/api/app/services/existing_board/teaching_target.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/workflow.py",
-      "sha256": "8fa0f4c73ebaeebbc1c6dd36c283bfb973e1b7dd8c9a9a7a6e156a2c4da6e9ec",
+      "sha256": "ac25d06100ddf03591d4d029f21a811722bed54d76edef4d31b1e559f21e91cd",
       "source": "apps/api/app/services/existing_board/workflow.py",
       "facade": true
     },
@@ -711,13 +723,13 @@
     },
     {
       "path": "apps/api/openclass_core/services/google_sources/board_context.py",
-      "sha256": "2d7fcfe680a7dc63a510993349af189cc331aa73732989d6d6ffabfa2e0f33e2",
+      "sha256": "39ee068bbfdec5daeae03f2947b49470bfeca644c58b3cc6bd13482389fa2cc3",
       "source": "apps/api/app/services/google_sources/board_context.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/google_sources/board_scope.py",
-      "sha256": "bc128080bc091c0ee357608908b34b9b32fdf747b207c3d75f36bbc7172f53b0",
+      "sha256": "ccdd732192fd717b9b7f5080e80227791dd606dff1dabcb6348ce7c932f1b392",
       "source": "apps/api/app/services/google_sources/board_scope.py",
       "facade": true
     },
@@ -825,7 +837,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/google_sources/config.py",
-      "sha256": "2e079894f475eef59ff383e22afa3f03a48e00df7ffce51602ea7166e2bbe7a0",
+      "sha256": "53f4bd2ba38627645a33f9f6ebdaed273f2ca240baf26c43a6976b758b994819",
       "source": "apps/api/app/services/google_sources/config.py",
       "facade": true
     },
@@ -1281,7 +1293,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/pending_teaching_offer.py",
-      "sha256": "af2d6e5286e25dc6f73cbf11a263064e2c8112578907d7742414f54d1bc6df65",
+      "sha256": "5ff704b9547c76748bb3895f215a6d4f5d3bbfbdcf7da6c31fc906b1aaca0d8b",
       "source": "apps/api/app/services/pending_teaching_offer.py",
       "facade": true
     },
@@ -2049,7 +2061,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/source_content_reader.py",
-      "sha256": "da7cd2214a42e027d20c5a5378b9ead71fa7ef008656d982fc3c169e56ba9f8c",
+      "sha256": "faae66e1216aa52e0bebbf2304da5181e8a3ae5748a8011e4d1e6439ee0deff8",
       "source": "apps/api/app/services/source_content_reader.py",
       "facade": true
     },
@@ -2247,7 +2259,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/source_retrieval_policy.py",
-      "sha256": "b10d6e6f55173eba844d6869323d9a59dfd5230e57e7e6f413271a678b316124",
+      "sha256": "500bc54976e02d40ad5919747d2ec56976a3c27a45a9a975b975db6860992895",
       "source": "apps/api/app/services/source_retrieval_policy.py",
       "facade": true
     },

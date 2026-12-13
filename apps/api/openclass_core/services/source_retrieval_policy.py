@@ -120,7 +120,22 @@ def source_access_context(plan, *, owner_user_id, package_id, lesson_id, query, 
     scope = SourceQueryScope(mode='chapter' if all((ref.source_chapter_id for ref in local_refs)) else 'page_range' if all((ref.page_start is not None for ref in local_refs)) else 'source' if len(local_refs) == 1 and local_refs[0].source_range is None else 'sources', refs=local_refs) if local_refs else SourceQueryScope(mode='all_ready_sources')
     try:
         result = service.retrieve(owner_user_id=owner_user_id, package_id=package_id, lesson_id=lesson_id, query=plan.decision.query or query, scope=scope, authorization=plan.mode, is_cancelled=is_cancelled, read_complete=plan.decision.action == 'read', **{'calculation_adapter': plan.adapter, 'calculation_query': query, 'require_calculation': plan.decision.action == 'calculate'} if plan.adapter is not None or plan.decision.action == 'calculate' else {})
-    except SourceRetrievalError:
+    except SourceRetrievalError as exc:
+        from openclass_core.services.google_sources.config import UnavailablePDFRegion
+        if (plan.mode == "automatic" and plan.decision.action == "search" and not plan.refs
+                and not plan.explicit_selection and not plan.decision.explicit_source_request
+                and not plan.decision.readonly_source_question and not plan.decision.source_hint
+                and plan.decision.chapter_number is None
+                and plan.decision.section_number is None):
+            cause = exc.__cause__
+            while isinstance(cause, SourceRetrievalError):
+                cause = cause.__cause__
+            if isinstance(cause, UnavailablePDFRegion):
+                if is_cancelled and is_cancelled():
+                    raise
+                from openclass_core.services.ai_logging import ai_usage_logger
+                ai_usage_logger.log_event("optional_source_skipped", reason="unavailable_pdf_region")
+                return ""
         if not allowed():
             return ''
         raise
