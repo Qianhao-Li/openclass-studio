@@ -787,10 +787,13 @@ export function WordBoardEditor({
   const [pageZoom, setPageZoom] = useState(PAGE_ZOOM_DEFAULT);
   const [activeFormulaSelection, setActiveFormulaSelection] = useState<ActiveFormulaSelection | null>(null);
   const [plotEquation, setPlotEquation] = useState<BaseEquation | null>(null);
-  const [pointerPlot, setPointerPlot] = useState<BaseEquation | null>(null);
-  const formulaToPlot = !readOnly && activeFormulaSelection?.documentId === document.id
-    ? selectedEquation(activeFormulaSelection.latex)
-    : null;
+  // Chromium can collapse the native selection when focus returns from a
+  // plot. Keep only the plot command bound to the last explicit equation.
+  const [plotTarget, setPlotTarget] = useState<{
+    documentId: string;
+    doc: TiptapEditor["state"]["doc"];
+    equation: BaseEquation;
+  } | null>(null);
   const documentJson =
     document.content_json && Object.keys(document.content_json).length ? document.content_json : null;
   const editorContent = documentJson ?? (document.content_html.trim() || "<p></p>");
@@ -842,6 +845,7 @@ export function WordBoardEditor({
   }, [document, onDocumentChange, onSelectionChange, readOnly, teachingFocus, allowReadOnlyFigureReference]);
 
   const handleEditorUpdate = useCallback(({ editor: currentEditor, transaction, appendedTransactions = [] }: { editor: TiptapEditor; transaction: Transaction; appendedTransactions?: Transaction[] }) => {
+    if (transaction.docChanged) setPlotTarget(null);
     if (latestReadOnlyRef.current || suppressEditorUpdatesRef.current) {
       return;
     }
@@ -868,6 +872,14 @@ export function WordBoardEditor({
     const selectedFigure = currentEditor.state.selection;
     const canQuotePreview = previewFigureAllowedRef.current && selectedFigure instanceof NodeSelection &&
       selectedFigure.node.type.name === "interactiveVisualBlock";
+    if (!selectedFigure.empty) {
+      const equation = selectedFigure instanceof NodeSelection && isFormulaNodeName(selectedFigure.node.type.name)
+        ? selectedEquation(String(selectedFigure.node.attrs.latex ?? "").trim())
+        : null;
+      setPlotTarget(equation && !latestReadOnlyRef.current
+        ? { documentId: latestDocumentRef.current.id, doc: currentEditor.state.doc, equation }
+        : null);
+    }
     if (latestReadOnlyRef.current && !canQuotePreview) {
       setIsTableActive(false);
       setActiveFormulaSelection(null);
@@ -941,6 +953,9 @@ export function WordBoardEditor({
     onSelectionUpdate: handleEditorSelectionUpdate,
   });
   useHistoryRangeLocation(editor, document, pageScrollRef);
+  const formulaToPlot = !readOnly && plotTarget?.documentId === document.id && editor?.state.doc === plotTarget.doc
+    ? plotTarget.equation
+    : null;
 
   useEffect(() => {
     if (!editor) {
@@ -1915,20 +1930,15 @@ export function WordBoardEditor({
               type="button"
               aria-label="Plot formula"
               title={formulaToPlot ? "Plot the selected formula" : "Select a function to plot"}
-              disabled={!formulaToPlot && !pointerPlot}
+              disabled={!formulaToPlot}
               onPointerDown={(event) => {
-                if (event.button !== 0 || !formulaToPlot) return;
-                event.preventDefault();
-                setPointerPlot(formulaToPlot);
+                if (event.button === 0) event.preventDefault();
               }}
-              onPointerCancel={() => setPointerPlot(null)}
-              onPointerLeave={() => setPointerPlot(null)}
-              onClick={() => {
-                const selected = pointerPlot ?? formulaToPlot;
-                setPointerPlot(null);
-                if (!selected) return;
+              onClick={(event) => {
+                if (!formulaToPlot || editor?.state.doc !== plotTarget?.doc) return;
+                event.currentTarget.focus({ preventScroll: true });
                 setActiveFormulaSelection(null);
-                setPlotEquation(selected);
+                setPlotEquation(formulaToPlot);
               }}
               className="ml-2 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-gray-700 hover:bg-gray-100 disabled:text-gray-400"
             >
@@ -2067,7 +2077,17 @@ export function WordBoardEditor({
                     }
                   />
                 ) : null}
-                <EditorContent editor={editor} />
+                <EditorContent
+                  editor={editor}
+                  onPointerDownCapture={(event) => {
+                    if (!(event.target instanceof Element && event.target.closest('[data-type="block-math"], [data-type="inline-math"]'))) {
+                      setPlotTarget(null);
+                    }
+                  }}
+                  onKeyDownCapture={(event) => {
+                    if (event.key !== "Tab") setPlotTarget(null);
+                  }}
+                />
                 {plotEquation && <FormulaPlotPreview equation={plotEquation} onClose={() => setPlotEquation(null)} />}
               </div>
               {pageSettings.footer_text || currentPageNumberLabel ? (

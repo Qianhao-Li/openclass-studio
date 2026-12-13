@@ -399,11 +399,22 @@ test("selected equations open interactive plots with the local renderer", async 
     await expect(board).toBeVisible();
     const equations = board.locator(':scope > [data-type="block-math"]');
     await expect(equations).toHaveCount(2);
-    for (const [index, title] of ["y =", "z ="].entries()) {
-      await equations.nth(index).click();
-      const plotButton = page.getByRole("button", { name: "Plot formula" });
+    const plotButton = page.getByRole("button", { name: "Plot formula" });
+    for (const [index, title] of ["y =", "z =", "y ="].entries()) {
+      await equations.nth(index % 2).click();
       await expect(plotButton).toBeEnabled();
-      await plotButton.click({ timeout: 15_000 });
+      if (index === 1) {
+        // Reproduce a late native caret reset after the previous dialog closes.
+        await board.evaluate(element => {
+          const text = element.querySelector("p")?.firstChild;
+          if (!text) throw new Error("Missing introductory paragraph");
+          element.ownerDocument.getSelection()?.collapse(text, 0);
+        });
+        await expect(board.locator(".ProseMirror-selectednode")).toHaveCount(0);
+        await expect(plotButton).toBeEnabled();
+      }
+      if (index === 2) await plotButton.press("Enter");
+      else await plotButton.click({ timeout: 15_000 });
       const preview = page.getByRole("dialog", { name: "Formula plot" });
       await expect(preview).toBeVisible();
       const plot = preview.frameLocator("iframe");
@@ -411,7 +422,10 @@ test("selected equations open interactive plots with the local renderer", async 
       await expect(plot.locator("#oc-title")).toContainText(title);
       await preview.getByRole("button", { name: "Close plot" }).click();
       await expect(preview).toHaveCount(0);
+      await expect(plotButton).toBeFocused();
     }
+    await board.getByText(marker, { exact: true }).click();
+    await expect(plotButton).toBeDisabled();
     expect(external).toEqual([]);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });

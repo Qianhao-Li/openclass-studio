@@ -165,7 +165,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/ai_execution_adapter.py",
-      "sha256": "f99de42c82d83d1a19c9a515d402e03d4bd3ac8300a755f734c8b65664da4de5",
+      "sha256": "28050522044e9ca945bc65f2ee60ee2beab019ce04efbe73efe1b28aee9cff4e",
       "source": "apps/api/app/services/ai_execution_adapter.py",
       "facade": true
     },
@@ -405,7 +405,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/codex_chat.py",
-      "sha256": "0c2c3237015d4c7a4cb5b0cc62ea268bf18c791b91200cc5ebef1fcb118845a0",
+      "sha256": "6b4580dad5c948ae2dd213fe32fc4193dfeb95d68e8c43ceac8d4b93e3b853e3",
       "source": "apps/api/app/services/codex_chat.py",
       "facade": true
     },
@@ -1311,7 +1311,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/pi_agent_runtime.py",
-      "sha256": "ab83eb799cd4f832981d0ba5ffeae8342f5b3439a5490059984e0197b1f65410",
+      "sha256": "afa7e027347efc33cf8ab84c5e3d9c74f161626d95b5b65a519565763342746e",
       "source": "apps/api/app/services/pi_agent_runtime.py",
       "facade": true
     },
@@ -2745,7 +2745,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio.tsx",
-      "sha256": "bb26d48e69fbce71d0c52f36049f2ee4e3511e63f0bbdaf5ab1d7713ad601e20",
+      "sha256": "7544799a8675eaf1c841d9003f8c4d89dc616f39879529b77f0da9ffa8f7f8d1",
       "source": "apps/web/src/components/course-studio.tsx",
       "facade": true
     },
@@ -3255,7 +3255,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/word-board-editor.tsx",
-      "sha256": "0f277b40242f5b614c8312a96e8ea93bf97a4cf32af811b20ae5d2bb5d72d980",
+      "sha256": "3201d3e22e68e4ee85cb764806b7bb6aa1acb91cadb526e8c077978856249cc9",
       "source": "apps/web/src/components/course-studio/word-board-editor.tsx",
       "facade": true
     },
@@ -3423,7 +3423,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-lesson-chat-agent.ts",
-      "sha256": "b2a25e7eeccb8ca4e8241bc29d426afdee29724212a261f661428f01ea53c35f",
+      "sha256": "1bb244d65198250f15bb91a006e3ba61b0569268b1838326742c9a45a95d4191",
       "source": "apps/web/src/hooks/course-studio/use-lesson-chat-agent.ts",
       "facade": true
     },
@@ -3555,7 +3555,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/api.ts",
-      "sha256": "d5a980d9804082988930eab2caef96041002ab9f1c4e00fb46500c2888aeca83",
+      "sha256": "64df27e9bbe3ceac1eb22ed01499ff41c8b46e8395c2adabe7363ff11d90159e",
       "source": "apps/web/src/lib/api.ts",
       "facade": true
     },
@@ -3767,6 +3767,12 @@
       "path": "packages/studio-ui/src/lib/merge-event-order.ts",
       "sha256": "99b664a09c9145dfd13a6097f18240b2693889cfb1d0c59735471b247c06d22d",
       "source": "apps/web/src/lib/merge-event-order.ts",
+      "facade": true
+    },
+    {
+      "path": "packages/studio-ui/src/lib/passage-preview.ts",
+      "sha256": "56e5b09abcf0fa12d73b043e6dea34d83d72b7669f5705b6032d850b3bbcef8b",
+      "source": "apps/web/src/lib/passage-preview.ts",
       "facade": true
     },
     {
