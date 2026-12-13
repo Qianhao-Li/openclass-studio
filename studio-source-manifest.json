@@ -15,7 +15,7 @@
     },
     {
       "path": "apps/api/openclass_core/models.py",
-      "sha256": "25d5f53810ce16000a14946b71b776e32a7b1d2067c406e25d3ddd727bee639b",
+      "sha256": "2b98d833cf6d74938c562a79b92036f47f05422d9432327f0553ff9bda68219b",
       "source": "apps/api/app/models.py",
       "facade": true
     },
@@ -33,7 +33,7 @@
     },
     {
       "path": "apps/api/openclass_core/routers/chat.py",
-      "sha256": "640fdf853bff3743c2fe6011ff27ee9f9252e2f02e1eca8243fc08eaca338e10",
+      "sha256": "cd6c700bcfd1624ee050b9fd7aaf78fc864fb71e78978f49b8902698d86bf531",
       "source": "apps/api/app/routers/chat.py",
       "facade": true
     },
@@ -165,7 +165,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/ai_execution_adapter.py",
-      "sha256": "ff9efe6cb6417bddfec8111d5a35182873f623ca40da36ec39f1a386753c0cc5",
+      "sha256": "f99de42c82d83d1a19c9a515d402e03d4bd3ac8300a755f734c8b65664da4de5",
       "source": "apps/api/app/services/ai_execution_adapter.py",
       "facade": true
     },
@@ -381,7 +381,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/chat_turn_gate.py",
-      "sha256": "b1d97538f0348d67d03f0c8be30ab5e90cf75ba7f96e3dbc741e61b4b7023c49",
+      "sha256": "1080de760d8327c6f538eeeca28b6518c9c0e26181ad39dc9c78390f384080d8",
       "source": "apps/api/app/services/chat_turn_gate.py",
       "facade": true
     },
@@ -500,6 +500,18 @@
       "facade": true
     },
     {
+      "path": "apps/api/openclass_core/services/existing_board/passage_execution.py",
+      "sha256": "2087bbbfb9f0ef53990b44b606b322133ea0d8f0aa4ee1587843ed6d09f3d0fe",
+      "source": "apps/api/app/services/existing_board/passage_execution.py",
+      "facade": false
+    },
+    {
+      "path": "apps/api/openclass_core/services/existing_board/passage_stream.py",
+      "sha256": "f11de0310e45780d7e70061cf4443d5afae877182a440e86104872d22fb46174",
+      "source": "apps/api/app/services/existing_board/passage_stream.py",
+      "facade": false
+    },
+    {
       "path": "apps/api/openclass_core/services/existing_board/passage_target.py",
       "sha256": "a0e216093f212a417dd3658ccc339110f2d9a853188443aba37199c146166972",
       "source": "apps/api/app/services/existing_board/passage_target.py",
@@ -507,7 +519,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/confirmation.py",
-      "sha256": "fcf459ca1f294ab8279bb8d97a9b41f39efc2e096435368ba1e4f47cbb7c6023",
+      "sha256": "a0a4b8e1c06aa9591a537fcb2a87c37a045c308fab93048c633609e9f1959f6d",
       "source": "apps/api/app/services/existing_board/confirmation.py",
       "facade": false
     },
@@ -525,7 +537,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/explanation_workflow.py",
-      "sha256": "6504d838dda5a71ccbd13949b0c7ec794d9079bedea0cf75fef4b9545406af79",
+      "sha256": "8e102b4ffae5a172f577978846377d7543fd85ccebfdaca8b4ad0b54423daa72",
       "source": "apps/api/app/services/existing_board/explanation_workflow.py",
       "facade": true
     },
@@ -573,7 +585,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/mutation_planner.py",
-      "sha256": "36d28e8f594f3bb6191cc5d09a4386ba786c4170697b7e713eafd392689fdd7a",
+      "sha256": "12549446381a61ac919c3c2a6be3eab72ce33243e4e3c0362b3983f4e7280035",
       "source": "apps/api/app/services/existing_board/mutation_planner.py",
       "facade": true
     },
@@ -603,7 +615,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/workflow.py",
-      "sha256": "ac25d06100ddf03591d4d029f21a811722bed54d76edef4d31b1e559f21e91cd",
+      "sha256": "61176de2433d7efa19f42a15dbdf0c66c3fb89ff2ba5821fb5c192576fb03a25",
       "source": "apps/api/app/services/existing_board/workflow.py",
       "facade": true
     },
@@ -1299,7 +1311,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/pi_agent_runtime.py",
-      "sha256": "893c9994688cf7951ded7b558ee047a8b6940b44562437054cf21f0d5d19c7c5",
+      "sha256": "ab83eb799cd4f832981d0ba5ffeae8342f5b3439a5490059984e0197b1f65410",
       "source": "apps/api/app/services/pi_agent_runtime.py",
       "facade": true
     },

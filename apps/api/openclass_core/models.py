@@ -1835,10 +1835,18 @@ class TurnEnvelope(BaseModel):
     has_attachments: bool = False
     has_source_query_scope: bool = False
 
+class PassageInstruction(BaseModel):
+    """Board-free suggestion. The board service must independently bind and authorize it."""
+
+    target_hint: str = Field(min_length=1, max_length=800)
+    writing_requirements: str = Field(min_length=1, max_length=4000)
+
+
 class TurnDecision(BaseModel):
+    paragraph_edit: PassageInstruction | None = Field(default=None, exclude=True)
     teaching_request_phrase: str = Field(default="", max_length=160, exclude_if=lambda v: not v,
         description="Shortest verbatim instruction asking for a teaching session on a self-contained topic. Leave empty for a question.")
-    board_input_basis: Literal["unspecified", "self_contained_concept", "attachment"] = Field(default="unspecified", exclude_if=lambda v: v == "unspecified")
+    board_input_basis: Literal["unspecified", "self_contained_concept", "attachment", "saved_board"] = Field(default="unspecified", exclude_if=lambda v: v == "unspecified")
     concept_observation: ConceptObservation | None = Field(default=None, exclude_if=lambda v: v is None)
     practice_follow_up: bool = Field(default=False, exclude_if=lambda v: not v)
     personal_review: bool = Field(default=False, exclude_if=lambda v: not v)

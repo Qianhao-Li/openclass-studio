@@ -157,7 +157,11 @@ def plan_existing_board_mutation(*, authorized_paragraph=False, repair_reason=""
         presentation = ""
     else:
         presentation = prepare_task_outline(adapter, board_task, safe_focus, on_activity=on_activity, is_cancelled=is_cancelled)
-    if repair_reason:
+    if authorized_paragraph:
+        presentation += "\nStart with operations. Emit action and binding before content_markdown."
+    if repair_reason.startswith("paragraph_count:"):
+        presentation += "\nKeep all requested content in exactly " + repair_reason.split(":")[1] + " prose paragraphs."
+    elif repair_reason:
         presentation += "\nThe previous local edit left the text unchanged. Apply the requested changes within the exact target."
     if presentation:
         payload['board_presentation'] = presentation

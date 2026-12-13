@@ -20,6 +20,15 @@ TURN_DECISION_INSTRUCTIONS += """
 When the learner requests a document edit followed by a lesson on the result, set
 explicit_teaching_request=true and learning_flow=teach. Preserve a request to explain an
 already proposed change after confirmation. An edit alone does not request a lesson.
+
+For an explicit request to rewrite ONE existing paragraph, include paragraph_edit in
+this same decision. Use board_input_basis=saved_board. Copy its literal location
+clues into target_hint including any heading and quoted opening. In writing_requirements
+provide the complete editing brief in the learner's language, preserving all facts to
+cover, values, examples, length, audience and exclusions. Keep follow-up teaching in
+explicit_teaching_request. Omit paragraph_edit for discussion, quoted commands,
+hypotheticals, requests to wait, multiple edits or an unclear destination. Never
+infer permission to modify a board from a question or an attachment alone.
 """
 
 TURN_DECISION_INSTRUCTIONS += """
@@ -63,7 +72,18 @@ def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on
     envelope = build_turn_envelope(request, lesson_id=lesson_id, selected_model=selection)
     adapter = build_ai_execution_adapter(selection, owner_user_id=user_id)
     explicit_signals = _explicit_learning_signals(envelope)
-    if envelope.message.strip() or not explicit_signals:
+    from openclass_core.services.existing_board.confirmation import standalone_confirmation, requests_followup_explanation
+    if standalone_confirmation(request):
+        teach = requests_followup_explanation(request.message)
+        parsed_decision = TurnDecision(
+            intent="learning_need", board_input_basis="saved_board",
+            explicit_teaching_request=teach, learning_flow="teach" if teach else "none",
+            reason="Unmodified acceptance of an existing proposal. Recheck the task before execution.",
+        )
+        activity = []
+        matched_rules = ["bound_confirmation"]
+        intent_signals = []
+    elif envelope.message.strip() or not explicit_signals:
         response = adapter.parse_structured(system_prompt=TURN_DECISION_INSTRUCTIONS, user_prompt=json.dumps(build_routing_payload(envelope), ensure_ascii=False, separators=(',', ':')), schema=TurnDecision, on_activity=on_agent_activity)
         parsed_decision = TurnDecision.model_validate(response.output_parsed)
         activity = list(response.activity)

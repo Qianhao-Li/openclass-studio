@@ -326,6 +326,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     updateLessonComposerState,
     sourceQueryScope,
     clearSelection: clearTurnSelection,
+    endPassagePreview: boardDraft.exitPreviewToLesson,
     setStreamingDocumentPreview: boardDraft.setStreamingDocumentPreview,
     preserveReviewDraft: boardDraft.preserveReviewDraft,
     onTransientBoardFocusChange: (lessonId, focus) => {

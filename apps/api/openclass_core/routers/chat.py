@@ -169,7 +169,16 @@ def _start_chat_stream(lesson_id: str, request: ChatRequest, *, user_id: str, ev
             emit_agent_activity_event(event)
 
     def run() -> None:
-        with ai_log_context(trace_id=state.trace_id, route='/api/lessons/{lesson_id}/chat/stream', lesson_id=lesson_id, user_id=user_id):
+        from openclass_core.services.existing_board.passage_stream import passage_events
+        sequence = 0
+        def show(patch):
+            nonlocal sequence
+            if not consumer_connected.is_set() or cancel_event.is_set():
+                return
+            sequence += 1
+            log_first_delta_once(metric='document', role='board_writer', field='temporary_paragraphs')
+            emit("board_edit_preview", {**patch, "seq":sequence,"lesson_id":lesson_id,"turn_id":request.turn_id})
+        with passage_events(show), ai_log_context(trace_id=state.trace_id, route='/api/lessons/{lesson_id}/chat/stream', lesson_id=lesson_id, user_id=user_id):
             _log_stream_lifecycle(state, 'stream_started', elapsed_ms=0)
             try:
                 emit('phase', {'label': 'Preparing reply', 'role': 'request'})

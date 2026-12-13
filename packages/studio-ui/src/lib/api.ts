@@ -340,6 +340,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 type ChatStreamHandlers = {
+  onBoardEditPreview?: (patch: Record<string, unknown>) => void;
   onPhase?: (label: string) => void;
   onAgentActivity?: (event: NonNullable<ChatResponse["agent_activity"]>[number]) => void;
   onChatDelta?: (delta: string) => void;
@@ -466,6 +467,10 @@ function handleChatStreamBlock(block: string, handlers: ChatStreamHandlers) {
     return;
   }
   const payload = JSON.parse(parsed.data) as Record<string, unknown>;
+  if (parsed.event === "board_edit_preview") {
+    handlers.onBoardEditPreview?.(payload);
+    return;
+  }
   if (parsed.event === "heartbeat") {
     return;
   }
