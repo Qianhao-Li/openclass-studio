@@ -53,6 +53,25 @@ def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, use
         return _process_active_task_confirmation(lesson_id=lesson_id, lesson=lesson, request=request, user_id=user_id, adapter=adapter, selected_model=selected_model, active_task=active_task, branch_name=branch_name, base_head_id=base_head.id, base_metadata=base_head.metadata, on_delta=on_delta, on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
     if active_task is not None and active_task.interaction_session is not None:
         return process_interaction_turn(lesson_id=lesson_id, lesson=lesson, request=request, user_id=user_id, adapter=adapter, selected_model=selected_model, task=active_task, expected_branch=branch_name, expected_head=base_head.id, run_id=str(base_head.metadata.get('board_task_run_id') or new_id('boardtaskrun')), version_id=str(base_head.metadata.get('board_task_version_id') or new_id('boardtaskver')), decision_reason='The active interaction session owns this input until it exits or yields a new task.', prior_roles=[_role_execution('interaction_session_restore', None, ['persisted_interaction_session', 'current_input_event'])], on_delta=on_delta, on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
+    if not active_task and request.attachments:
+        from openclass_core.services.teaching_attachments import current_image_question
+        images = current_image_question(request, teaching_decision, user_id=user_id, package_id=_package.id)
+        if images is not None:
+            from openclass_core.services.readonly_learning import answer_without_board
+            from openclass_core.services.teaching_policy import bind_learning_answer
+            with bind_learning_answer("brief_then_offer"):
+                response = answer_without_board(
+                    lesson_id=lesson_id, request=request, user_id=user_id, adapter=adapter,
+                    verified_context=images, on_delta=on_delta, on_activity=on_agent_activity,
+                    is_cancelled=is_cancelled,
+                )
+            response.decision_trace = DecisionTrace(
+                intent_signals=["current_image_question"], matched_rules=["verified_attachment_answer"],
+                selected_action="learning_need", target_resolver="current_attachments",
+                role_executed="chatbot", board_access="forbidden", requirement_effect="preserved",
+                reason="The verified images in this message supply the question without a board task.",
+            )
+            return response
     manager_input = task_manager.build_task_manager_input(message=request.message, conversation=request.conversation, explicit_controls=_explicit_controls(request), references=_frozen_references(request), active_task=_active_task_summary(active_task))
     manager_response = adapter.parse_structured(system_prompt=task_manager.TASK_MANAGER_INSTRUCTIONS, user_prompt=json.dumps(manager_input.model_dump(mode='json'), ensure_ascii=False, separators=(',', ':')), schema=task_manager.BoardTaskManagerDraft, allow_live_web_search=False, on_activity=on_agent_activity)
     draft = task_manager.BoardTaskManagerDraft.model_validate(manager_response.output_parsed)
