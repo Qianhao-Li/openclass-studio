@@ -18,7 +18,7 @@ import { BoardDocumentOutline } from "./board-document-outline";
 import StarterKit from "@tiptap/starter-kit";
 import { HistoryRangeHighlight, useHistoryRangeLocation } from "./history-range-highlight";
 import clsx from "clsx";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   AlignCenter,
   AlignHorizontalSpaceAround,
@@ -730,6 +730,7 @@ function activeFormulaSelectionFromEditor(
 
 export function WordBoardEditor({
   document,
+  packageId,
   lessonId,
   readOnly,
   allowReadOnlyFigureReference = false,
@@ -748,6 +749,7 @@ export function WordBoardEditor({
   onFormulaInkSubmit,
 }: {
   document: BoardDocument;
+  packageId: string;
   lessonId: string;
   readOnly: boolean;
   allowReadOnlyFigureReference?: boolean;
@@ -807,7 +809,16 @@ export function WordBoardEditor({
   const suppressEditorUpdatesRef = useRef(false);
   const editorSyncGenerationRef = useRef(0);
   const documentChangeGateRef = useRef(new EditorDocumentChangeGate());
-  const lastAutoScrolledTeachingFocusKeyRef = useRef("");
+  const handledTeachingFocusKeyRef = useRef("");
+  const openBoard = useEffectEvent(() => {
+    // Restore the saved highlight without treating it as a new request to scroll.
+    handledTeachingFocusKeyRef.current = teachingFocusKey(teachingFocus);
+    if (pageScrollRef.current) pageScrollRef.current.scrollTop = 0;
+  });
+  useLayoutEffect(() => {
+    openBoard();
+  }, [packageId, lessonId]);
+
   const pageSettings = normalizePageSettings(document.page_settings);
   const pageMetrics = pagePreviewMetrics(pageSettings);
   const pageZoomScale = pageZoom / 100;
@@ -999,7 +1010,7 @@ export function WordBoardEditor({
       const focus = latestTeachingFocusRef.current;
       const focusKey = teachingFocusKey(focus);
       const shouldScrollIntoView =
-        Boolean(focusKey) && lastAutoScrolledTeachingFocusKeyRef.current !== focusKey;
+        Boolean(focusKey) && handledTeachingFocusKeyRef.current !== focusKey;
       const didApplyFocus = applyTeachingFocus(
         editor,
         docId,
@@ -1008,7 +1019,7 @@ export function WordBoardEditor({
         shouldScrollIntoView
       );
       if (didApplyFocus && shouldScrollIntoView) {
-        lastAutoScrolledTeachingFocusKeyRef.current = focusKey;
+        handledTeachingFocusKeyRef.current = focusKey;
       }
       queueMicrotask(() => {
         if (editorSyncGenerationRef.current === syncGeneration) {
@@ -1033,7 +1044,7 @@ export function WordBoardEditor({
     const focus = latestTeachingFocusRef.current;
     const shouldScrollIntoView =
       Boolean(currentTeachingFocusKey) &&
-      lastAutoScrolledTeachingFocusKeyRef.current !== currentTeachingFocusKey;
+      handledTeachingFocusKeyRef.current !== currentTeachingFocusKey;
     const didApplyFocus = applyTeachingFocus(
       editor,
       document.id,
@@ -1042,9 +1053,9 @@ export function WordBoardEditor({
       shouldScrollIntoView
     );
     if (!currentTeachingFocusKey) {
-      lastAutoScrolledTeachingFocusKeyRef.current = "";
+      handledTeachingFocusKeyRef.current = "";
     } else if (didApplyFocus && shouldScrollIntoView) {
-      lastAutoScrolledTeachingFocusKeyRef.current = currentTeachingFocusKey;
+      handledTeachingFocusKeyRef.current = currentTeachingFocusKey;
     }
   }, [currentTeachingFocusKey, document.id, editor]);
 

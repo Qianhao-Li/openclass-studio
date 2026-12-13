@@ -872,6 +872,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
         />
 
         <BoardEditorPanel
+          packageId={sourcePackageId}
           readOnly={readOnly || reviewOperationBusy || historyOrder.lockOfficialWrites || Boolean(lessonMerge.session?.event_plan) || historicalForkTransitioning || Boolean(historyDeletion.preview) || historyDeletion.phase !== "idle" || Boolean(busyAction?.startsWith("document-history-"))}
           activeLesson={activeLesson}
           document={lessonPackage.isPlaybackActive ? displayedDocument : historyOrder.displayedDocument ?? displayedDocument}
