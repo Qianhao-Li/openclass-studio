@@ -15,6 +15,7 @@ import type {
 type BoardEditorPanelProps = {
   historyPending?: boolean;
   readOnly?: boolean;
+  packageId: string;
   activeLesson: Lesson;
   document: BoardDocument;
   pendingHistoricalFork?: PendingHistoricalFork | null;
@@ -112,6 +113,7 @@ function currentTeachingFocus(lesson: Lesson, previewCommit: CommitRecord | null
 export function BoardEditorPanel({
   historyPending = false,
   readOnly = false,
+  packageId,
   activeLesson,
   document,
   pendingHistoricalFork = null,
@@ -202,6 +204,7 @@ export function BoardEditorPanel({
       <WordBoardEditor
         key={pendingHistoricalFork?.startedAt ?? activeLesson.id}
         lessonId={activeLesson.id}
+        packageId={packageId}
         document={document}
         readOnly={readOnly || isPreviewMode || isDraftPreviewMode}
         allowReadOnlyFigureReference={Boolean(historyFigureCommitId)}
