@@ -31,6 +31,41 @@ test("a fresh Studio course shows Astra without granting model access", async ({
   await expect(page.getByTestId("codex-model-settings-button")).toContainText("GPT 6.3 Astra");
 });
 
+test("opening a local course keeps the board at the top despite a saved teaching highlight", async ({ page }) => {
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const paragraphs = Array.from({ length: 52 }, (_, i) => `Opening board paragraph ${i + 1}`);
+  await page.route("**/api/course-package*", async route => {
+    const course = await (await route.fetch()).json();
+    const lesson = course.lessons[0];
+    const board = lesson.board_document;
+    board.content_text = paragraphs.join("\n\n");
+    board.content_json = {
+      type: "doc",
+      content: paragraphs.map(text => ({ type: "paragraph", content: [{ type: "text", text }] })),
+    };
+    board.content_html = "";
+    const graph = lesson.history_graph;
+    const head = graph.commits.find((commit: { id: string }) => commit.id === graph.branches[graph.current_branch].head_commit_id);
+    head.metadata = {
+      ...head.metadata,
+      assistant_message: "Explanation of the last paragraph",
+      board_explanation_directive: { status: "approved" },
+      resolved_focus: { source: "board", document_id: board.id, lesson_id: lesson.id, excerpt: paragraphs.at(-1) },
+    };
+    await route.fulfill({ json: course });
+  });
+  const board = page.locator("[data-board-scroll-container]");
+  await page.reload();
+  await expect(board.locator("[data-teaching-focus]")).toHaveText(paragraphs[51]);
+  await expect(board.locator(".ProseMirror p").first()).toBeInViewport();
+  expect(await board.evaluate(area => area.scrollTop)).toBe(0);
+  await board.evaluate(area => { area.scrollTop = 400; });
+  await page.getByPlaceholder("Send a message to OpenClass...").fill("Reading here");
+  expect(await board.evaluate(area => area.scrollTop)).toBe(400);
+});
+
 test("a redrawn source chart can be read and reopened in the offline course", async ({ page, context }) => {
   await context.route("**/*", route => {
     const host = new URL(route.request().url()).hostname;
