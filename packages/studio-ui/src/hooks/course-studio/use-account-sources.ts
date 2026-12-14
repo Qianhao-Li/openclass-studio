@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from "react";
 import { useWorkspacePrincipal } from "../../contexts/studio-host-context";
 import { useStudioApi } from "../../contexts/studio-api-context";
-import { useSourcePolling } from "./use-source-polling";
+import { sourceNeedsRefresh, useSourcePolling } from "./use-source-polling";
 import { useSourceLibrarySync } from "./use-source-library-sync";
 import type { SourceIngestionRecord } from "../../types";
 
@@ -79,6 +79,28 @@ export function useAccountSources(packageId: string, disabled: boolean, onError:
   const notify = useSourceLibrarySync(disabled, refreshAfterInvalidation);
   const libraryChanged = useCallback(() => { sequence.current += 1; notify(); }, [notify]);
   const refreshLibraryAfterChange = useCallback(async () => { libraryChanged(); await refreshSources(); }, [libraryChanged, refreshSources]);
-  useSourcePolling({ disabled, sources, refreshSources });
+  const pollActive = useCallback(async () => {
+    const ids = sources.filter(sourceNeedsRefresh).map(source => source.id);
+    if (sources.length < 50 || !ids.length) return refreshSources();
+    if (busy.current || disabled) return null;
+    const lifetime = lifecycle.current;
+    const generation = sequence.current;
+    const updates = new Map<string, SourceIngestionRecord>();
+    try {
+      for (let i = 0; i < ids.length; i += 100) {
+        const rows = await api.sourceImportStatuses(packageId, ids.slice(i, i + 100));
+        if (lifetime !== lifecycle.current || generation !== sequence.current || busy.current) return null;
+        for (const item of rows) updates.set(item.id, item);
+      }
+      if (updates.size !== ids.length) return refreshSources();
+      const next = sources.map(item => updates.get(item.id) ?? item);
+      setSources(next);
+      return next;
+    } catch {
+      if (lifetime === lifecycle.current) return refreshSources();
+      return null;
+    }
+  }, [api, disabled, packageId, refreshSources, setSources, sources]);
+  useSourcePolling({ disabled, sources, refreshSources: pollActive });
   return { sources, setSources, isLoading, refreshSources, libraryChanged, refreshLibraryAfterChange };
 }

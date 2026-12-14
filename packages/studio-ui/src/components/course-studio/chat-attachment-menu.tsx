@@ -238,7 +238,7 @@ export function ChatAttachmentMenu({
         try {
           const source = await api.importPackageSource(
             packageId,
-            { file },
+            { file, requestId: crypto.randomUUID() },
             {
               onUploadProgress: (progress) => {
                 setUploadProgress(Math.round(((index + progress / 100) / selectedFiles.length) * 100));

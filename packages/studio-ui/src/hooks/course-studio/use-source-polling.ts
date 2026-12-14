@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 import type { SourceIngestionRecord } from "../../types";
 import { refinementIsActive, refinementOwnsCurrentJob } from "../../lib/source-refinement";
@@ -21,6 +21,7 @@ type UseSourcePollingOptions = {
 
 export function useSourcePolling({ disabled, sources, refreshSources }: UseSourcePollingOptions) {
   const fingerprint = activeSourceFingerprint(sources);
+  const poll = useEffectEvent(refreshSources);
 
   useEffect(() => {
     if (disabled || !fingerprint) {
@@ -33,7 +34,7 @@ export function useSourcePolling({ disabled, sources, refreshSources }: UseSourc
     const schedule = () => {
       const delay = SOURCE_POLL_DELAYS_MS[Math.min(attempt, SOURCE_POLL_DELAYS_MS.length - 1)];
       timerId = window.setTimeout(() => {
-        void refreshSources().then((nextSources) => {
+        void poll().then((nextSources) => {
           if (cancelled) {
             return;
           }
@@ -51,7 +52,7 @@ export function useSourcePolling({ disabled, sources, refreshSources }: UseSourc
         window.clearTimeout(timerId);
       }
     };
-  }, [disabled, fingerprint, refreshSources]);
+  }, [disabled, fingerprint]);
 }
 
 export function sourceNeedsRefresh(source: SourceIngestionRecord) {

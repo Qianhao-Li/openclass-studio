@@ -1,3 +1,4 @@
+import { resolveImport, type SourceReceipt } from "./source-import-receipts";
 import { BoardValidationRequestError, boardValidationFailure, type BoardValidationFailure } from "./board-validation";
 import { studioApiPath } from "./studio-api-scope";
 import { localStudioApiOrigin } from "./studio-transport";
@@ -1238,20 +1239,49 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       }
     );
   },
+  sourceImportStatuses(packageId: string, ids: string[]) {
+    return request<SourceIngestionRecord[]>(`/api/packages/${packageId}/source-imports/status`, {
+      method: "POST", body: JSON.stringify({ ids }),
+    });
+  },
+  pendingSourceImports(packageId: string) {
+    return request<{ items: SourceReceipt[] }>(`/api/packages/${packageId}/source-imports`);
+  },
+  resumeSourceImport(packageId: string, item: SourceReceipt, signal: AbortSignal) {
+    return resolveImport(item, item.import_request_id, id => request<SourceReceipt>(
+      `/api/packages/${packageId}/source-imports/${encodeURIComponent(id)}`, { signal },
+    ), signal);
+  },
   async importPackageSource(
     packageId: string,
     payload: {
       file?: File | null;
       sourceUri?: string;
+      requestId?: string;
+      retryImport?: boolean;
       connectionId?: string;
       text?: string;
       title?: string;
       catalogModel?: AIModelSelection | null;
       learningGoal?: string;
     },
-    options: { onUploadProgress?: (progress: number) => void } = {}
+    options: { onUploadProgress?: (progress: number) => void; signal?: AbortSignal } = {}
   ) {
     const formData = new FormData();
+    const lookup = (id: string) => request<SourceReceipt>(
+      `/api/packages/${packageId}/source-imports/${encodeURIComponent(id)}`, { signal: options.signal },
+    );
+    const finish = (value: SourceIngestionRecord | SourceReceipt) =>
+      resolveImport(value, payload.requestId, lookup, options.signal);
+    if (payload.requestId) {
+      formData.append("request_id", payload.requestId);
+      if (payload.retryImport) {
+        const prior = await lookup(payload.requestId);
+        if (prior.import_request_id !== payload.requestId) return finish(prior);
+        if (prior.state === "failed") formData.append("retry_attempt", String(prior.attempt));
+        else if (prior.state !== "missing") return finish(prior);
+      }
+    }
     if (payload.file) {
       formData.append("file", payload.file);
     }
@@ -1286,7 +1316,7 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
         });
         request.addEventListener("load", () => {
           if (request.status < 200 || request.status >= 300) {
-            let message = request.responseText || `Source import failed with ${request.status}`;
+            let message = (!/^\s*</.test(request.responseText) && request.responseText) || `Source import failed with ${request.status}`;
             try {
               const parsed = JSON.parse(request.responseText) as { detail?: unknown };
               if (typeof parsed.detail === "string") {
@@ -1300,13 +1330,17 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
           }
           try {
             options.onUploadProgress?.(100);
-            resolve(JSON.parse(request.responseText) as SourceIngestionRecord);
+            resolve(finish(JSON.parse(request.responseText)));
           } catch {
             reject(new Error("The data was uploaded successfully, but the server returned an invalid status."));
           }
         });
         request.addEventListener("error", () => reject(new Error("Source upload failed. Check your connection and try again.")));
         request.addEventListener("abort", () => reject(new Error("Source upload was canceled.")));
+        const abort = () => request.abort();
+        options.signal?.throwIfAborted();
+        options.signal?.addEventListener("abort", abort, { once: true });
+        request.addEventListener("loadend", () => options.signal?.removeEventListener("abort", abort), { once: true });
         request.send(formData);
       });
     }
@@ -1321,7 +1355,7 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       const message = await responseErrorMessage(response, `Source import failed with ${response.status}`);
       throw new Error(message);
     }
-    return response.json() as Promise<SourceIngestionRecord>;
+    return finish(await response.json());
   },
   generateLesson(
     options: {

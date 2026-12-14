@@ -460,6 +460,12 @@ class SourceIngestionTaskManager:
                 weight = self.job_store.coordinator.processing_weight(size_bytes=record.size_bytes, source_type=record.source_type)
             operation = source_ingestion_service.retry_source if retry else source_ingestion_service.process_file_source
             with self.job_store.coordinator.processing_slot(weight=weight):
+                if record is not None and record.source_type == "code_repository":
+                    with self.track_running(key=key, run_id=handle.run_id):
+                        source_ingestion_service.process_repository_source(
+                            owner_user_id=owner_user_id, package_id=package_id, source_id=source_id,
+                        )
+                    return
                 operation(owner_user_id=owner_user_id, package_id=package_id, source_id=source_id)
         except Exception:
             if not handle.cancel_event.is_set():
