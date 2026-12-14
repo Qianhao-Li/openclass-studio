@@ -35,14 +35,14 @@ export function SourceBatchControls({
   onRemove,
 }: SourceBatchControlsProps) {
   const sortControl = (
-    <label className="relative inline-flex h-7 min-w-0 items-center">
+    <label className="relative inline-flex h-7 max-w-full items-center">
       <ArrowUpDown className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-gray-400" />
       <select
         value={sortOption}
         onChange={(event) => onSortChange(event.target.value as SourceSortOption)}
         disabled={isRemoving}
         aria-label="Data sorting"
-        className="h-7 max-w-32 appearance-none rounded-md border border-gray-200 bg-white py-0 pl-7 pr-2 text-[11px] font-medium text-gray-600 outline-none transition hover:border-gray-300 hover:text-black focus:border-gray-400 disabled:cursor-not-allowed disabled:opacity-40"
+        className="h-7 max-w-full appearance-none rounded-md border border-gray-200 bg-white py-0 pl-7 pr-2 text-[11px]! font-medium! text-gray-600 outline-none transition hover:border-gray-300 hover:text-black focus:border-gray-400 disabled:cursor-not-allowed disabled:opacity-40"
       >
         <option value="uploaded_desc">Upload: latest</option>
         <option value="uploaded_asc">Upload: earliest</option>
@@ -54,15 +54,15 @@ export function SourceBatchControls({
 
   if (!isActive) {
     return (
-      <div className="flex items-center justify-between gap-2 px-1 py-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 py-0.5">
         <span className="text-[11px] text-gray-400">Uploaded {sourceCount}  information</span>
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {sortControl}
           <button
             type="button"
             onClick={onStart}
             disabled={disabled || sourceCount === 0}
-            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2 text-[11px] font-medium text-gray-600 transition hover:border-gray-300 hover:text-black disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-gray-200 bg-white px-2 text-[11px]! font-medium! text-gray-600 transition hover:border-gray-300 hover:text-black disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ListChecks className="h-3.5 w-3.5" />
 
@@ -80,7 +80,7 @@ export function SourceBatchControls({
 
           Selected {selectedCount} / {sourceCount}
         </span>
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {sortControl}
           <button
             type="button"
