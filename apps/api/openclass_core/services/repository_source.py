@@ -428,8 +428,8 @@ class GitHubRepositoryAdapter:
             return candidate, "/".join(parsed.tail[split:]), commit
         raise RepositorySourceError("GitHub branch, tag, or commit could not be resolved.")
 
-    def _walk_tree(self, source: ResolvedGitHubSource, root: str, root_path: str) -> dict[str, tuple[str, int, str]]:
-        queue: deque[tuple[str, str]] = deque([(root, root_path)])
+    def _walk_tree(self, source: ResolvedGitHubSource, root: str | None = None, root_path: str = "") -> dict[str, tuple[str, int, str]]:
+        queue: deque[tuple[str, str]] = deque([(root or source.tree_sha, root_path)])
         files: dict[str, tuple[str, int, str]] = {}
         seen_trees: set[tuple[str, str]] = set()
         while queue:
