@@ -1,4 +1,4 @@
-import { readParameterChanges } from "./board-input-readings.mjs";
+import { readParameterChanges, readCombinedInputs, readQuizFeedback } from "./board-input-readings.mjs";
 import { chromium } from "playwright";
 import { text } from "node:stream/consumers";
 
@@ -104,7 +104,12 @@ async function render(html, readings = false) {
       }
       const viewports = inspectPresentation ? [await inspectViewport(740), await inspectViewport(360)] : [];
       const initial = await snapshot();
+      const activity = inspectPresentation ? await body.evaluate(
+        () => window.__OC_BOARD__?.spec?.engine === "activity" ? window.__OC_BOARD__.spec.payload.kind : null,
+      ) : null;
+      const feedback = activity === "quiz" ? await readQuizFeedback(body) : null;
       const interactions = inspectPresentation ? await readParameterChanges(body,page) : [];
+      const combined = activity === "calculator" ? await readCombinedInputs(body, interactions) : null;
       const options = body.getByRole("radio");
       let switched;
       if ((await options.count()) > 1) {
@@ -122,7 +127,7 @@ async function render(html, readings = false) {
             .catch(() => {});
         }
       }
-      return inspectPresentation ? { initial, switched, viewports, images, interactions } : { initial, switched };
+      return inspectPresentation ? { initial, switched, viewports, images, interactions, ...(combined && { combined }), ...(feedback && { feedback }) } : { initial, switched };
     } else {
       await body.evaluate(async (el) => {
         await document.fonts.ready;

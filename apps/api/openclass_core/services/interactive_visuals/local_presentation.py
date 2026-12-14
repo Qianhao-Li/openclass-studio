@@ -234,7 +234,7 @@ def add_presentations(
         if choice in {"text", "existing"}:
             return True
         local = policy.for_section(section)
-        media = {"chart", "interactive"} if choice in {"experiment", "calculator"} else {"chart"}
+        media = {"chart", "interactive"} if choice in {"experiment", "calculator", "quiz"} else {"chart"}
         return local.allows_section(section) and local.permits_fragment(labels, media)
 
     def permit_result(plan, draft, payload):

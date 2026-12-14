@@ -27,6 +27,9 @@ class TeachingMoment(BaseModel):
 
 
 class PresentationGoal(BaseModel):
+    model_id: str | None = Field(default=None, max_length=80, description="Shared only for one evidenced model with the same output, units, law and assumptions")
+    needs_process: bool = Field(default=False, description="Must the learner see a trajectory or intermediate state?")
+    prediction: str | None = Field(default=None, max_length=400, description="An optional misconception or prediction to test before revealing an outcome")
     step: str = Field(min_length=1, max_length=240)
     observation: str = Field(min_length=1, max_length=500)
     preferred_form: str = Field(min_length=1, max_length=100)
@@ -37,6 +40,7 @@ class PresentationGoal(BaseModel):
 
 
 class BoardPresentationOutline(BaseModel):
+    conventions: list[str] = Field(default_factory=list, max_length=16, description="Stable names, symbols, units, scales and visual encodings to reuse throughout this lesson")
     goals: list[PresentationGoal] = Field(default_factory=list)
 
 
@@ -57,6 +61,12 @@ each independently meaningful input, including differences between advancing a p
 the conditions under which it unfolds. Prefer an operable representation for these steps. A historical
 sequence alone supplies observations, not a model for changing what happened. Leave adjustments empty
 where the evidence cannot support variation or the requested format calls for a fixed view.
+Identify different inputs of the same model across passages with the same model_id. Prefer one
+coordinated view supporting joint changes, including an example not enumerated in the brief. Do not
+combine differing assumptions or unrelated quantities with the same name. Mark needs_process when a
+static comparison or final number misses the construction. Plan a prediction with explanatory feedback
+when a plausible misconception or a decision branch is central. Do not add routine quizzes to lookups.
+Keep the same entity names, symbols, colors with redundant labels, units and scales across sections.
 For numbers, specify the shared quantities, period, unit, denominator or source rows that the writer
 must supply. Preserve distinctions between observations, idealized models and causal claims.
 For each distinct opportunity, report the step, observable question, preferred form, an alternative
@@ -78,6 +88,8 @@ def plan_outline(adapter, brief, *, lesson_id, on_activity=None, is_cancelled=No
         )
         outline = BoardPresentationOutline.model_validate(response.output_parsed)
         goals = [goal.model_dump(mode="json", exclude_defaults=True) for goal in outline.goals]
+        if goals and outline.conventions:
+            goals[0]["lesson_conventions"] = outline.conventions
     except Exception as error:
         check_cancelled(is_cancelled)
         from openclass_core.services.codex_app_server import CodexTurnCancelledError
@@ -109,7 +121,7 @@ def writer_outline(goals):
         "objects and units in the relevant passage. Place effective native tables, figures and controls "
         "beside the relevant explanation. Add or revise opportunities as the actual evidence warrants. "
         "For each reader adjustment, ground the input, its range or cases, the dependent outcome and fixed conditions. "
-        "Where controls are warranted, make them drive the actual visible model. Follow each core moment in reading order. Show the initial state, direct attention to the comparison or action, then connect the result to the adjacent explanation. Keep actual quantities shared across prose, tables and views. Use verified originals for source facts; redraw faithfully or retain an authorized original detail.  These observations do not expand the writing scope.\n"
+        "Where controls are warranted, make them drive the actual visible model. Reuse lesson_conventions across all sections. A model_id denotes one shared state, even for separate observations. Use compatible input ranges and let the reader change them together. For a planned prediction let the learner try before showing the outcome and explain the reason on submission. Follow each core moment in reading order. Show the initial state, direct attention to the comparison or action, then connect the result to the adjacent explanation. Keep actual quantities shared across prose, tables and views. Use verified originals for source facts; redraw faithfully or retain an authorized original detail.  These observations do not expand the writing scope.\n"
         + json.dumps(goals, ensure_ascii=False)
     )
 

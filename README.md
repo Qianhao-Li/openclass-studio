@@ -99,3 +99,13 @@ For an explanation of a changing relationship, validate each independent input i
 ### Teaching visuals
 
 In proactive mode the Board writer plans the learner's initial view, action, observable result and supporting evidence before writing. It checks the assembled reading order and the document layout at page and narrow widths. Shared numeric models use a calculator with independent sliders. Historical observations can use charts tied to comparable table cells. Construction and spatial change can use a working simulation. Targeted edits review their authorized passage. Course packages carry the displayed components and their runtime dependencies.
+
+### Reviewing visual explanations
+
+Studio keeps measured coordinate spacing and checks the denominator of table-based shares.
+Related controls in one teaching model can be tested together. A prediction can precede its
+explanation, with answer feedback and another attempt. A changed illustration receives a scoped
+read-only check against the affected observations. Run
+`python3 scripts/score-board-presentations.py < batch.jsonl` on authorized, prefiltered review
+events to compare initial and final readings. Missing assessments are counted separately.
+These counts describe reviewed teaching steps. Measure learner progress independently.
