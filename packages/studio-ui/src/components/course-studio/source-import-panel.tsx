@@ -584,6 +584,10 @@ function SourceRow({
     (["failed", "cancelled", "interrupted"].includes(String(source.metadata.catalog_status)) || Boolean(source.metadata.catalog_error));
   const hasActiveTask = sourceHasActiveProcessing(source);
   const isRepository = source.source_type === "code_repository";
+  const analyzed = repositoryMap?.analyzed_file_count ?? source.metadata.repository_analyzed_file_count;
+  const readable = repositoryMap?.readable_file_count ?? source.metadata.repository_readable_file_count;
+  const hasFileCounts = typeof analyzed === "number" && Number.isInteger(analyzed) && analyzed >= 0 &&
+    typeof readable === "number" && Number.isInteger(readable) && readable > 0 && analyzed <= readable;
   const catalogPresentation = sourceCatalogPresentation(source, catalog);
   const isOpenNotebookManaged = metadataString(source, "source_processing_owner") === "open_notebook";
   const isDirectoryOnlyCatalog =
@@ -896,7 +900,7 @@ function SourceRow({
                   ? "Create directory"
                   : catalogPresentation.label || STATUS_LABELS[source.status]}
               </span>
-              {isReady && !catalogPresentation.label ? (
+              {isReady && !isRepository && !catalogPresentation.label ? (
                 <span
                   className={clsx(
                     "rounded-full px-2 py-0.5 text-[11px] font-semibold",
@@ -1007,7 +1011,11 @@ function SourceRow({
             <p className="mt-1 text-[10px] leading-4 text-gray-500">
               {metadataString(source, "repository_visibility") === "private" ? "Private warehouse" : "public repository"}
               {" · "}commit {metadataString(source, "repository_commit_sha").slice(0, 12)}
-              {" · "}learning coverage {Math.round(Number(source.metadata.repository_learning_coverage || 0) * 100)}%
+              {hasFileCounts && (
+                <span data-testid="repository-files-analyzed">
+                  {" · "}Analyzed {analyzed}/{readable} readable files
+                </span>
+              )}
             </p>
           ) : null}
           <SourceRefinementRun source={source} />
