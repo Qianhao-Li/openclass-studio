@@ -144,6 +144,17 @@ select {
   zoom: var(--word-page-zoom, 1);
 }
 
+@media screen {
+  [data-studio-mobile] [data-board-scroll-container] > div {
+    width: 100%; min-width: 0; padding: 8px;
+  }
+  [data-studio-mobile] .word-editor__page {
+    width: 100% !important;
+    --page-padding-x: 20px !important;
+    --page-padding-y: 18px !important;
+  }
+}
+
 .word-editor__page--borderless {
   border-color: transparent;
 }
@@ -544,6 +555,28 @@ select {
 .word-editor__content th {
   background: #f7f1e6;
   text-align: left;
+}
+
+@media screen {
+  /* Let math set the column minimum and keep overflow inside the table's own scroller. */
+  [data-studio-mobile] .word-editor__content .tableWrapper table {
+    table-layout: auto;
+  }
+
+  [data-studio-mobile] .word-editor__content :is(th, td) {
+    padding: 0.5em 0.4em;
+  }
+
+  [data-studio-mobile] .word-editor__content span.tiptap-mathematics-render {
+    max-width: calc(100% - 0.16em);
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  [data-studio-mobile] .word-editor__content .block-math-inner > .katex-display {
+    width: max-content;
+    min-width: 100%;
+  }
 }
 
 .word-editor__content .selectedCell::after {

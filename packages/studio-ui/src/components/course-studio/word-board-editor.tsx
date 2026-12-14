@@ -1915,13 +1915,14 @@ export function WordBoardEditor({
     <div className="word-editor flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         className={clsx(
-          "shrink-0 overflow-hidden transition-all duration-300",
-          toolbarCollapsed ? "max-h-0 opacity-0" : "max-h-52 opacity-100"
+          "shrink-0 overflow-hidden motion-safe:transition-all duration-300 [[data-studio-mobile]_&]:transition-none",
+          toolbarCollapsed ? "invisible max-h-0 opacity-0" : "max-h-52 opacity-100"
         )}
         aria-hidden={toolbarCollapsed}
+        inert={toolbarCollapsed}
       >
         <div className={clsx("word-editor__toolbar border-b border-gray-200 bg-white", readOnly && "bg-gray-50")}>
-          <div className="flex h-10 items-center border-b border-gray-100 px-6">
+          <div className="flex h-10 items-center overflow-x-auto border-b border-gray-100 px-6 whitespace-nowrap">
             <RibbonTabButton active={activeRibbonTab === "home"} onClick={() => setActiveRibbonTab("home")}>
               <PencilLine className="h-3.5 w-3.5" />
 

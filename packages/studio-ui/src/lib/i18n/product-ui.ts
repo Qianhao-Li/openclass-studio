@@ -271,6 +271,8 @@ export function profileSettingsTexts(_lang: InterfaceLanguage) {
       returnHome: z ? "返回主页" : "Back to home",
       expandRightSidebar: z ? "展开右侧栏" : "Expand right sidebar",
       collapseRightSidebar: z ? "收起右侧栏" : "Collapse right sidebar",
+      expandChat: z ? "展开聊天" : "Expand chat",
+      collapseChat: z ? "收起聊天" : "Collapse chat",
       expandTopToolbar: z ? "展开顶部与编辑工具栏" : "Expand top and editor toolbar",
       collapseTopToolbar: z ? "收起顶部与编辑工具栏" : "Collapse top and editor toolbar",
       closeErrorAria: z ? "关闭错误提示" : "Dismiss error message",
