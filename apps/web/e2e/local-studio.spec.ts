@@ -66,6 +66,58 @@ test("opening a local course keeps the board at the top despite a saved teaching
   expect(await board.evaluate(area => area.scrollTop)).toBe(400);
 });
 
+test.describe("narrow Studio", () => {
+  test.use({ hasTouch: true });
+  test("local reading starts with the board on mobile and keeps the draft when toggling chat", async ({ page }) => {
+    await page.goto("/studio");
+    await openLocalCourses(page);
+    await createLocalCourse(page);
+    const editor = page.locator(".ProseMirror").first();
+    const board = page.locator("[data-board-scroll-container]");
+    const chat = page.locator("[data-chat-scroll-area]");
+    const input = page.getByPlaceholder("Send a message to OpenClass...");
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const saved = page.waitForResponse(response => response.url().includes("/document/save") && response.request().method() === "POST");
+    await editor.fill("A saved paragraph on the board.");
+    expect((await saved).ok()).toBeTruthy();
+    await expect(chat).toBeInViewport();
+    await button("Collapse chat").press("Enter");
+    await expect(chat).toBeHidden();
+    expect((await board.boundingBox())!.width).toBe(page.viewportSize()!.width);
+    await button("Expand chat").press("Space");
+    await expect(chat).toBeInViewport();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(editor).toContainText("A saved paragraph on the board.");
+    const writes: string[] = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && /\/document\/save|\/chat\//.test(request.url())) writes.push(request.url());
+    });
+    await expect(chat).toBeHidden();
+    await expect(button("Expand top and editor toolbar")).toBeInViewport();
+    expect((await board.boundingBox())!.width).toBe(390);
+    expect(await board.evaluate(el => el.scrollWidth)).toBe(390);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(chat).toBeHidden();
+    expect((await board.boundingBox())!.width).toBe(844);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await button("Expand chat").click();
+    await input.fill("Unsent question");
+    await input.press("Escape");
+    await expect(button("Expand chat")).toBeFocused();
+    await button("Expand chat").click();
+    await button("Expand top and editor toolbar").click();
+    await expect(page.locator(".word-editor__toolbar")).toBeInViewport();
+    await expect(chat).toBeHidden();
+    await button("Collapse top and editor toolbar").click();
+    await button("Expand chat").click();
+    await expect(input).toHaveValue("Unsent question");
+    await button("Collapse chat").click();
+    await expect(editor).toBeInViewport();
+    expect(writes).toEqual([]);
+  });
+});
+
 test("a redrawn source chart can be read and reopened in the offline course", async ({ page, context }) => {
   await context.route("**/*", route => {
     const host = new URL(route.request().url()).hostname;

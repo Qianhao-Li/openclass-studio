@@ -9,6 +9,7 @@ import type { StudioUiBundle } from "../../lib/i18n/product-ui";
 type CourseStudioPageShellProps = {
   texts: StudioUiBundle;
   workspaceTitle: string | null;
+  mobile: boolean;
   topCollapsed: boolean;
   rightSidebarOpen: boolean;
   error: string | null;
@@ -63,6 +64,7 @@ function installTranslationDomGuard(): () => void {
 export function CourseStudioPageShell({
   texts,
   workspaceTitle,
+  mobile,
   topCollapsed,
   rightSidebarOpen,
   error,
@@ -92,12 +94,16 @@ export function CourseStudioPageShell({
   return (
     <main
       data-openclass-studio-root
-      className="flex h-screen flex-col overflow-hidden bg-[#f8f6f0] text-[#1a1a1a]"
+      data-studio-mobile={mobile || undefined}
+      className="flex h-dvh flex-col overflow-hidden bg-[#f8f6f0] text-[#1a1a1a]"
     >
       <div
+        inert={topCollapsed}
         className={clsx(
-          "relative z-[60] flex shrink-0 flex-col bg-white transition-all duration-300",
-          topCollapsed && "-translate-y-full -mb-12"
+          "relative z-[60] shrink-0 flex-col bg-white",
+          mobile && topCollapsed ? "hidden" : "flex",
+          !mobile && "motion-safe:transition-all duration-300",
+          !mobile && topCollapsed && "-translate-y-full -mb-12"
         )}
       >
         <header className="flex h-12 items-center justify-between border-b border-gray-200 px-4">
@@ -142,7 +148,7 @@ export function CourseStudioPageShell({
               <button
                 type="button"
                 onClick={() => onTopCollapsedChange(true)}
-                aria-pressed={!topCollapsed}
+                aria-expanded={!topCollapsed}
                 className={clsx(
                   "rounded-md border p-1.5 transition-colors",
                   !topCollapsed
@@ -159,21 +165,27 @@ export function CourseStudioPageShell({
         </header>
       </div>
 
-      <div className="fixed right-3 top-1 z-[80]">
+      <div className={clsx("fixed right-3 top-1 z-[80]", mobile && topCollapsed && "hidden")}>
         {accountMenu}
       </div>
 
       <button
         type="button"
+        tabIndex={topCollapsed ? 0 : -1}
+        aria-expanded={false}
+        aria-hidden={!topCollapsed}
         onClick={() => onTopCollapsedChange(false)}
         className={clsx(
-          "fixed left-1/2 top-0 z-[70] flex h-4 w-16 -translate-x-1/2 items-center justify-center rounded-b-lg border border-t-0 border-gray-200 bg-white shadow-sm transition-all hover:h-5 hover:bg-gray-50",
-          topCollapsed ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+          "z-[70] w-16 shrink-0 items-center justify-center rounded-b-lg border border-t-0 border-gray-200 bg-white text-gray-500 shadow-sm hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500",
+          mobile ? (topCollapsed ? "mx-auto flex h-7" : "hidden") : [
+            "fixed left-1/2 top-0 flex h-4 -translate-x-1/2 transition-all hover:h-5",
+            !topCollapsed && "pointer-events-none opacity-0",
+          ]
         )}
         title={texts.expandTopToolbar}
         aria-label={texts.expandTopToolbar}
       >
-        <ChevronDown className="h-3 w-3 text-gray-400" />
+        <ChevronDown className={mobile ? "size-4" : "size-3"} aria-hidden />
       </button>
 
       {error ? (

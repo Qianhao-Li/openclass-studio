@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { flushSync } from "react-dom";
 import { useRef, useState, type CSSProperties } from "react";
 
 import { useStudioHost } from "../contexts/studio-host-context";
@@ -55,7 +56,7 @@ import type { RealtimeToolStatusUpdate } from "../hooks/course-studio/codex-live
 import { useRealtimeVoice } from "../hooks/course-studio/use-realtime-voice";
 import { useWorkspaceActions } from "../hooks/course-studio/use-workspace-actions";
 import { useStudioLifecycle } from "../hooks/course-studio/use-studio-lifecycle";
-import { useResizablePanelWidth } from "../hooks/use-resizable-panel-width";
+import { useStudioPanels } from "../hooks/course-studio/use-studio-panels";
 import type {
   AIModelOption,
   BoardFocusRef,
@@ -66,15 +67,6 @@ import type {
   RealtimeToolCallResponse,
   SelectionRef,
 } from "../types";
-
-const CHAT_PANEL_WIDTH_STORAGE_KEY = "openclass:studio:chat-panel-width";
-const CHAT_PANEL_DEFAULT_WIDTH = 380;
-const CHAT_PANEL_MIN_WIDTH = 300;
-const CHAT_PANEL_MAX_WIDTH = 640;
-const RIGHT_SIDEBAR_WIDTH_STORAGE_KEY = "openclass:studio:right-sidebar-width";
-const RIGHT_SIDEBAR_DEFAULT_WIDTH = 360;
-const RIGHT_SIDEBAR_MIN_WIDTH = 280;
-const RIGHT_SIDEBAR_MAX_WIDTH = 900;
 
 export function CourseStudio(props: CourseStudioProps = {}) {
   const context: StudioContext = props.studioContext ?? (props.repositoryId ? { kind: "repository", repositoryId: props.repositoryId } : { kind: "workspace" });
@@ -129,31 +121,13 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     focus: BoardFocusRef;
   } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [topCollapsed, setTopCollapsed] = useState(false);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(studioContext.kind === "review");
   const {
-    width: chatPanelWidth,
-    isResizing: isChatPanelResizing,
-    dragHandleProps: chatPanelResizeHandleProps,
-  } = useResizablePanelWidth({
-    storageKey: CHAT_PANEL_WIDTH_STORAGE_KEY,
-    defaultWidth: CHAT_PANEL_DEFAULT_WIDTH,
-    minWidth: CHAT_PANEL_MIN_WIDTH,
-    maxWidth: CHAT_PANEL_MAX_WIDTH,
-    label: "Adjust Chatbot width",
-  });
-  const {
-    width: rightSidebarWidth,
-    isResizing: isRightSidebarResizing,
-    dragHandleProps: rightSidebarResizeHandleProps,
-  } = useResizablePanelWidth({
-    storageKey: RIGHT_SIDEBAR_WIDTH_STORAGE_KEY,
-    defaultWidth: RIGHT_SIDEBAR_DEFAULT_WIDTH,
-    minWidth: RIGHT_SIDEBAR_MIN_WIDTH,
-    maxWidth: RIGHT_SIDEBAR_MAX_WIDTH,
-    dragDirection: "grow-left",
-    label: "Adjust course workbench auxiliary width",
-  });
+    mobile, topCollapsed, setTopCollapsed, chatCollapsed, setChatCollapsed,
+    chatPanelWidth, isChatPanelResizing, chatPanelResizeHandleProps,
+    rightSidebarWidth, isRightSidebarResizing, rightSidebarResizeHandleProps,
+  } = useStudioPanels(activeLesson?.id);
+  const inlineChat = !mobile && !chatCollapsed;
   const [sidebarTab, setSidebarTab] = useState<CourseStudioSidebarTab>("history");
   function clearPendingHistoricalForkState(lessonId: string) {
     updateLessonComposerState(lessonId, (current) => ({
@@ -579,6 +553,10 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     setSelectionPopover(null);
     // Focus the mounted composer while handling the reference. A later animation
     // frame can otherwise take focus back from the learner's next toolbar action.
+    if (chatCollapsed || (mobile && rightSidebarOpen)) flushSync(() => {
+      setChatCollapsed(false);
+      if (mobile) setRightSidebarOpen(false);
+    });
     chatInputRef.current?.focus();
   }
 
@@ -599,7 +577,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     setRightSidebarOpen(true);
   }
 
-  function applySourceReference(sourceReference: SelectionRef) {
+  async function applySourceReference(sourceReference: SelectionRef) {
     if (
       sourceReference.kind !== "source" ||
       !sourceReference.source_ingestion_id ||
@@ -607,6 +585,9 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     ) {
       return;
     }
+    if (mobile && rightSidebarOpen && !(await historyOrder.guardNavigation())) return;
+    if (chatCollapsed) setChatCollapsed(false);
+    if (mobile) setRightSidebarOpen(false);
     setSelection(sourceReference);
     setSelectionPopover(null);
     updateActiveLessonComposerState((current) =>
@@ -617,7 +598,10 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     });
   }
 
-  function applyAllReadySourcesReference() {
+  async function applyAllReadySourcesReference() {
+    if (mobile && rightSidebarOpen && !(await historyOrder.guardNavigation())) return;
+    if (chatCollapsed) setChatCollapsed(false);
+    if (mobile) setRightSidebarOpen(false);
     setSelection(null);
     setSelectionPopover(null);
     updateActiveLessonComposerState((current) => ({
@@ -751,6 +735,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     <CourseStudioPageShell
       texts={studioTexts}
       workspaceTitle={workspaceTitle}
+      mobile={mobile}
       topCollapsed={topCollapsed}
       rightSidebarOpen={rightSidebarOpen}
       error={error}
@@ -786,17 +771,22 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           } as CSSProperties
         }
         className={clsx(
-          "grid min-h-0 flex-1 grid-cols-[var(--chat-panel-width)_minmax(0,1fr)] overflow-hidden transition-[grid-template-columns]",
+          "relative grid min-h-0 flex-1 overflow-hidden transition-[grid-template-columns]",
+          inlineChat ? "grid-cols-[var(--chat-panel-width)_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]",
           isChatPanelResizing || isRightSidebarResizing ? "duration-0" : "duration-300",
-          rightSidebarOpen && "xl:grid-cols-[var(--chat-panel-width)_minmax(0,1fr)_var(--right-sidebar-width)]"
+          rightSidebarOpen && (inlineChat
+            ? "xl:grid-cols-[var(--chat-panel-width)_minmax(0,1fr)_var(--right-sidebar-width)]"
+            : "xl:grid-cols-[minmax(0,1fr)_var(--right-sidebar-width)]")
         )}
       >
         <CourseStudioChatSidebar
           readOnly={readOnly}
           attachmentsDisabled={readOnly || reviewOperationBusy}
           packageId={sourcePackageId}
-          resizeHandleProps={chatPanelResizeHandleProps}
-          isResizing={isChatPanelResizing}
+          panel={{
+            mobile, collapsed: chatCollapsed, onCollapsedChange: setChatCollapsed,
+            resizeHandleProps: chatPanelResizeHandleProps, isResizing: isChatPanelResizing,
+          }}
           clarityBarTone={clarityBarTone}
           clarityStatus={clarityStatus}
           activeLesson={activeLesson}
@@ -872,6 +862,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
         />
 
         <BoardEditorPanel
+          covered={mobile && !chatCollapsed}
           packageId={sourcePackageId}
           readOnly={readOnly || reviewOperationBusy || historyOrder.lockOfficialWrites || Boolean(lessonMerge.session?.event_plan) || historicalForkTransitioning || Boolean(historyDeletion.preview) || historyDeletion.phase !== "idle" || Boolean(busyAction?.startsWith("document-history-"))}
           activeLesson={activeLesson}

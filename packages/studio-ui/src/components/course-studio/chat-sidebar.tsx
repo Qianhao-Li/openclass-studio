@@ -11,9 +11,10 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { useRef, useState, type Dispatch, type HTMLAttributes, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 
 import { CourseChatMessage } from "../chatbot";
+import { ChatPanel, type ChatPanelProps } from "./chat-panel";
 import { useChatScroll } from "../../hooks/course-studio/use-chat-scroll";
 import type { MessageSpeech } from "./chat-message-actions";
 import { ChatAttachmentChips, ChatAttachmentMenu } from "./chat-attachment-menu";
@@ -429,8 +430,7 @@ function CodexLiveLoadingMessage({
 type CourseStudioChatSidebarProps = {
   attachmentsDisabled?: boolean;
   packageId: string;
-  resizeHandleProps: HTMLAttributes<HTMLDivElement>;
-  isResizing: boolean;
+  panel: ChatPanelProps;
   clarityBarTone: string;
   clarityStatus: LearningClarificationStatus;
   activeLesson: Lesson;
@@ -495,8 +495,7 @@ type CourseStudioChatSidebarProps = {
 export function CourseStudioChatSidebar({
   attachmentsDisabled = false,
   packageId,
-  resizeHandleProps,
-  isResizing,
+  panel,
   clarityBarTone,
   clarityStatus,
   activeLesson,
@@ -604,21 +603,7 @@ export function CourseStudioChatSidebar({
   }
 
   return (
-    <aside className="relative flex h-full min-h-0 flex-col border-r border-gray-200 bg-white">
-      <div
-        {...resizeHandleProps}
-        className={clsx(
-          "group absolute inset-y-0 right-[-6px] z-30 flex w-3 cursor-col-resize items-center justify-center outline-none",
-          isResizing && "bg-gray-100/60"
-        )}
-      >
-        <span
-          className={clsx(
-            "h-14 w-1 rounded-full bg-gray-200 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100",
-            isResizing && "bg-gray-400 opacity-100"
-          )}
-        />
-      </div>
+    <ChatPanel {...panel}>
       <div ref={chatAreaRef} data-chat-scroll-area className="flex-1 overflow-y-auto p-6 custom-scrollbar">
         <div className="space-y-6">
           <CurrentNeedCard
@@ -1110,7 +1095,7 @@ export function CourseStudioChatSidebar({
           </div>
         </div>
       </div>
-    </aside>
+    </ChatPanel>
   );
 }
 
