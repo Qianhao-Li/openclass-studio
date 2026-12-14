@@ -53,8 +53,8 @@ export function RepositorySourceMap({
 
   return (
     <div>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex rounded-md border border-blue-100 bg-white p-0.5">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex shrink-0 rounded-md border border-blue-100 bg-white p-0.5">
           {(["project", "learning"] as const).map((kind) => (
             <button
               key={kind}
