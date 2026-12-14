@@ -313,38 +313,50 @@ def linked_views(
             raise ValueError("The revised component cannot display the bound series")
         option = deepcopy(art.spec.payload)
         source = old_art.spec.payload
-        if (
-            not isinstance(source, dict)
-            or not isinstance(source.get("series"), list)
-            or len(source["series"]) != 1
-            or not isinstance(source["series"][0], dict)
-            or not isinstance(source.get("xAxis"), dict)
-            or not isinstance(source.get("yAxis"), dict)
-            or source["xAxis"].get("data") != prior[1]
-            or source["series"][0].get("data") != prior[2]
-            or source["series"][0].get("name") != prior[0]
-            or source.get("yAxis", {}).get("name") != binding.unit
-        ):
-            if detach_invalid:
-                attrs.pop(BINDING, None)
-                attrs["bindingStatus"] = "snapshot"
-                continue
-            raise ValueError("The stored chart already differs from its bound table")
-        if (
-            not isinstance(option, dict)
-            or not isinstance(option.get("series"), list)
-            or len(option["series"]) != 1
-            or not isinstance(option["series"][0], dict)
-            or not isinstance(option.get("xAxis"), dict)
-        ):
-            raise ValueError("The bound series is missing")
-        series = option["series"][0]
-        if not preserve_axis:
-            from .table_cells import expand_corrected_axis
+        from .chart_semantics import update_special_chart
+        try:
+            special = update_special_chart(
+                source, option, prior, current, binding.unit, len(tables[binding.table]["content"]) - 1
+            )
+        except ValueError:
+            if not detach_invalid:
+                raise
+            attrs.pop(BINDING, None)
+            attrs["bindingStatus"] = "snapshot"
+            continue
+        if not special:
+            if (
+                not isinstance(source, dict)
+                or not isinstance(source.get("series"), list)
+                or len(source["series"]) != 1
+                or not isinstance(source["series"][0], dict)
+                or not isinstance(source.get("xAxis"), dict)
+                or not isinstance(source.get("yAxis"), dict)
+                or source["xAxis"].get("data") != prior[1]
+                or source["series"][0].get("data") != prior[2]
+                or source["series"][0].get("name") != prior[0]
+                or source.get("yAxis", {}).get("name") != binding.unit
+            ):
+                if detach_invalid:
+                    attrs.pop(BINDING, None)
+                    attrs["bindingStatus"] = "snapshot"
+                    continue
+                raise ValueError("The stored chart already differs from its bound table")
+            if (
+                not isinstance(option, dict)
+                or not isinstance(option.get("series"), list)
+                or len(option["series"]) != 1
+                or not isinstance(option["series"][0], dict)
+                or not isinstance(option.get("xAxis"), dict)
+            ):
+                raise ValueError("The bound series is missing")
+            series = option["series"][0]
+            if not preserve_axis:
+                from .table_cells import expand_corrected_axis
 
-            expand_corrected_axis(option, series, prior[2], current[2])
-        series.update(name=current[0], data=current[2])
-        option["xAxis"]["data"] = current[1]
+                expand_corrected_axis(option, series, prior[2], current[2])
+            series.update(name=current[0], data=current[2])
+            option["xAxis"]["data"] = current[1]
         definition = {**art.spec.model_dump(), "payload": option}
         if art.spec.description == prior[0] + (f" ({binding.unit})" if binding.unit else ""):
             definition["description"] = current[0] + (f" ({binding.unit})" if binding.unit else "")

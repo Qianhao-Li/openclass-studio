@@ -150,3 +150,50 @@ export async function readParameterChanges(body, page) {
   }
   return result;
 }
+
+// Reuse the actual inputs from the isolated preview. Single-variable probes restore
+// defaults, so they cannot establish that several changes survive together.
+export async function readCombinedInputs(body, gestures) {
+  const sliders = body.locator(".oc-calculator input[type=range]");
+  const count = await sliders.count();
+  if (count < 2) return null;
+  const supplied = new Map(gestures.map(g => [g.name, g.to]));
+  const inputs = await sliders.all();
+  const initial = await sliders.evaluateAll(nodes => nodes.map(el => ({
+    label: el.getAttribute("aria-label"), value: el.value,
+  })));
+  const read = () => body.locator(".oc-calculator dl output").evaluateAll(nodes =>
+    nodes.map(n => ({name: n.getAttribute("aria-label"), value: n.innerText})));
+  const before = await read();
+  const assignments = initial.map(i => supplied.get(i.label));
+  if (assignments.some(x => typeof x !== "string")) return null;
+  try {
+    for (const [i, input] of inputs.entries()) await input.fill(assignments[i]);
+    const actual = await sliders.evaluateAll(nodes => nodes.map(el => el.value));
+    if (!actual.every((value, i) => value === assignments[i] && value !== initial[i].value)) return null;
+    return { inputs: initial.map((row, i) => ({...row, to: actual[i]})), before, after: await read() };
+  } finally {
+    for (const [i, input] of inputs.entries()) await input.fill(initial[i].value);
+  }
+}
+
+export async function readQuizFeedback(body) {
+  const field = body.locator("form > fieldset").first();
+  const submit = body.locator("form .oc-activity-actions button").first();
+  if (await field.count() !== 1 || await body.locator("form > fieldset").count() !== 1 ||
+      !await submit.count() || !await field.locator('input[type=radio]').count()) return null;
+  const radios = field.locator('input[type=radio]');
+  const retry = body.locator("form .oc-activity-actions button").nth(1);
+  if (!await retry.count() || await radios.count() < 2 || await radios.count() > 6 ||
+      !(await submit.isDisabled()) || await radios.evaluateAll(rs => rs.some(r => r.checked))) return null;
+  const attempts = [];
+  for (const [index, radio] of (await radios.all()).entries()) {
+    await radio.check({timeout: 1000});
+    await submit.click({timeout: 1000});
+    const feedback = await field.locator(".oc-explanation").innerText({timeout: 1000});
+    attempts.push({index, feedback});
+    await retry.click({timeout: 1000});
+    if (!(await submit.isDisabled()) || await radio.isChecked()) return null;
+  }
+  return attempts;
+}

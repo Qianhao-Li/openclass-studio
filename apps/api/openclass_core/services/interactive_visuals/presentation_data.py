@@ -11,12 +11,14 @@ import unicodedata
 from pydantic import BaseModel, ConfigDict, Field
 
 from .table_cells import _VALUE, split_label
+from .chart_semantics import check_whole, line_geometry, authored_option
 
 
 class ChartFromTable(BaseModel):
     model_config = ConfigDict(extra="forbid")
     table_anchor: int = Field(ge=1)
     kind: Literal["bar", "line", "pie"]
+    axis: Literal["auto", "value", "time", "category"] = "auto"
     label_column: str = Field(min_length=1)
     value_column: str = Field(min_length=1)
     labels: list[str] = Field(min_length=2)
@@ -25,7 +27,7 @@ class ChartFromTable(BaseModel):
 
 def resolve_table_chart(payload, evidence):
     if not isinstance(payload, dict) or "table_anchor" not in payload:
-        return payload
+        return authored_option(payload)
     source = ChartFromTable.model_validate(payload)
     table = next((row.get("rows") for row in evidence if row["anchor"] == source.table_anchor), None)
     if not table or not table[0] or len(set(source.labels)) != len(source.labels):
@@ -62,8 +64,9 @@ def resolve_table_chart(payload, evidence):
         unit = unit or suffix
         numbers.append(int(value) if value == value.to_integral_value() else float(value))
     if source.kind == "pie":
-        if min(numbers) < 0 or sum(numbers) <= 0:
-            raise ValueError("A share diagram needs nonnegative values and a positive total")
+        if len(source.labels) != len(table) - 1:
+            raise ValueError("A pie must cover the full table. Use bars to compare selected rows.")
+        check_whole(numbers, unit)
         data = [{"name": label, "value": n} for label, n in zip(source.labels, numbers, strict=True)]
         return {
             "tooltip": {"trigger": "item"},
@@ -74,26 +77,29 @@ def resolve_table_chart(payload, evidence):
                     "name": source.value_column,
                     "radius": ["34%", "61%"],
                     "data": data,
-                    "label": {"formatter": "{b} {d}%"},
+                    "label": {"formatter": "{b} {c}%" if unit == "%" else "{b} {d}%"},
                 }
             ],
         }
+    horizontal = {"type": "category", "data": source.labels}
+    if source.kind == "line":
+        horizontal, numbers = line_geometry(source.labels, numbers, source.label_column, source.axis)
     return {
         "tooltip": {"trigger": "axis"},
         "grid": {"containLabel": True},
-        "xAxis": {"type": "category", "data": source.labels},
+        "xAxis": horizontal,
         "yAxis": {"type": "value", "name": unit},
         "series": [{"type": source.kind, "name": name, "data": numbers}],
     }
 
 
 def chart_binding(table, selection, seed):
-    """Reuse the portable Cartesian table link where its ordering and units exactly match."""
+    """Reuse the portable table link where its ordering and units exactly match."""
     from .table_binding import BoundPoint, TableSeries, _read
     from .table_cells import _cell
 
     source = ChartFromTable.model_validate(selection)
-    if source.kind == "pie" or len(source.labels) > 100:
+    if len(source.labels) > 100:
         return None
     copied = deepcopy(table)
     cells = [r.get("content", []) for r in copied.get("content", [])]
@@ -122,9 +128,12 @@ def chart_binding(table, selection, seed):
             )
     if len(points) != len(source.labels):
         return None
+    if source.kind == "pie" and len(points) != len(cells)-1:
+        return None
     field = identify(cells[0][value_column], f"0/{value_column}")
+    _, header_unit = split_label(source.value_column)
     binding = TableSeries(
-        table=identify(copied, "table"), field=field, orientation="rows", points=points, unit=source.unit
+        table=identify(copied, "table"), field=field, orientation="rows", points=points, unit=source.unit or header_unit
     )
     reading = _read(copied, binding)
     if reading is None or reading[1] != source.labels:

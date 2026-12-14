@@ -53,7 +53,7 @@ def test_proactive_materializer_saves_reflection_and_all_resources_atomically(tm
     _round_trip(tmp_path, Author(), "Observed values", "A is 3 and B is 9, measured in the same units.")
 
 
-def _round_trip(tmp_path, adapter, title, passage):
+def _round_trip(tmp_path, adapter, title, passage, *, position=-1):
     store = RidocWorkspaceStore(tmp_path / "courses", tmp_path / "index.sqlite")
     lesson = create_empty_lesson(title)
     package = CoursePackage(title=title, summary="", lessons=[lesson])
@@ -77,7 +77,7 @@ def _round_trip(tmp_path, adapter, title, passage):
             on_activity=None,
             is_cancelled=None,
         )
-        assert result.content_json["content"][-1]["type"] == "interactiveVisualBlock"
+        assert result.content_json["content"][position]["type"] == "interactiveVisualBlock"
         payloads = stage.document_payloads(result)
         store.commit_turn(
             owner_user_id="author",
@@ -127,6 +127,7 @@ class CapacityAuthor(Author):
                             "outputs": [{"label": "Jobs per day", "expression": "6*n*h", "unit": "jobs", "digits": 0}]})}
         elif schema is PresentationReview:
             self.gestures = payload["rendered"].get("interactions", [])
+            self.joint = payload["rendered"]["combined"]
             response = {"approved": not payload["problem"], "reason": payload["problem"] or "Verified readings"}
         else:
             self.reviewed = payload["assembled_board"]["reading_order"]
@@ -142,4 +143,31 @@ def test_two_independent_controls_persist_with_their_verified_readings(tmp_path)
         held = 4 if gesture["name"] == "Stations" else 2
         assert "48 jobs" in gesture["before"]
         assert f"{int(gesture['to']) * held * 6} jobs" in gesture["after"]
+    changed = [int(item["to"]) for item in adapter.joint["inputs"]]
+    assert adapter.joint["after"][0]["value"] == f"{6*changed[0]*changed[1]} jobs"
     assert adapter.reviewed[-1]["kind"] == "interactiveVisualBlock"
+
+
+def test_predict_before_the_answer_uses_real_feedback_and_retry(tmp_path):
+    class QuizAuthor(Author):
+        def parse_structured(self, *, schema, user_prompt, **kwargs):
+            self.calls.append(schema)
+            data = json.loads(user_prompt)
+            if schema is BoardPresentationPlan:
+                answer = {"choices":[choice(2,"quiz","Which labelled record is larger?")]}
+            elif schema is PresentationDraft:
+                answer = dict(title="Predict",description="Compare A and B.",payload_json=json.dumps({
+                    "kind":"quiz","locale":"en","questions":[{"id":"q","prompt":"Which reading is larger?",
+                    "choices":["A","B"],"answer":1,"explanation":"Nine exceeds three."}]}))
+            elif schema is PresentationReview:
+                self.proof = data["rendered"]
+                answer = {"approved":True,"reason":"Checked"}
+            else:
+                self.order = data["assembled_board"]["reading_order"]
+                answer = {"complete":True}
+            return SimpleNamespace(output_parsed=answer)
+    author = QuizAuthor()
+    _round_trip(tmp_path,author,"Compare","A is 3 and B is 9.", position=1)
+    assert author.order[1]["kind"] == "interactiveVisualBlock"
+    assert "Nine exceeds" not in author.proof["initial"]["text"]
+    assert [a["feedback"][0] for a in author.proof["feedback"]] == ["✗","✓"]
