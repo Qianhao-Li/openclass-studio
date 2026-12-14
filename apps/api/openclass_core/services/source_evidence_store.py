@@ -92,6 +92,19 @@ class SourceEvidenceStore:
             return record
         return save_record() if connection is not None else self.coordinator.run_write(self.path, save_record)
 
+    def select_sources(self, owner_user_id: str, ids: list[str]) -> list[SourceIngestionRecord]:
+        if not ids:
+            return []
+        keys = list(dict.fromkeys(ids))
+        placeholders = ",".join("?" for _ in keys)
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM source_ingestions WHERE owner_user_id=? AND id IN ({placeholders})",
+                [owner_user_id, *keys],
+            ).fetchall()
+        records = (self._source_from_row(row) for row in rows)
+        return [record for record in records if not record.metadata.get("external_turn_temporary")]
+
     def list_sources(self, *, owner_user_id: str, package_id: str, include_temporary: bool=False) -> list[SourceIngestionRecord]:
         with self._lock:
             with self._connect() as conn:

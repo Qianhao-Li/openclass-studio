@@ -775,3 +775,32 @@ test("authored lectures are headings and student follow-ups stay paired after re
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test("a lost local upload response reopens the same source receipt", async ({ page }) => {
+  const origin = process.env.OPENCLASS_STUDIO_E2E_API || "http://127.0.0.1:8510";
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const result = await page.evaluate(async origin => {
+    const course = await (await fetch(origin + "/api/course-package", { credentials: "include" })).json();
+    const path = origin + "/api/packages/" + course.id;
+    const id = crypto.randomUUID();
+    const options = { credentials: "include" as const };
+    const form = new FormData();
+    form.append("file", new File(["sample " + id], "receipt.txt", { type: "text/plain" }));
+    form.append("request_id", id);
+    const post = async () => {
+      const response = await fetch(path + "/sources", { ...options, method: "POST", body: form });
+      if (!response.ok) throw new Error("Upload failed " + response.status);
+      return response.json();
+    };
+    const first = await post();
+    const lookup = await (await fetch(path + "/source-imports/" + id, options)).json();
+    const again = await post();
+    const rows = await (await fetch(path + "/sources", options)).json();
+    return { first: first.source_id, lookup: lookup.source?.id, again: again.source_id,
+      count: rows.filter((row: { id: string }) => row.id === first.source_id).length };
+  }, origin);
+  expect(result.first).toBeTruthy();
+  expect(result).toEqual({ first: result.first, again: result.first, lookup: result.first, count: 1 });
+});

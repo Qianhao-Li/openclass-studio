@@ -1,7 +1,8 @@
 from __future__ import annotations
-import hashlib
 import fcntl
+import hashlib
 import ipaddress
+import json
 import os
 import re
 import socket
@@ -119,8 +120,9 @@ class SourceIngestionService:
         self._google_service.catalog_fallback = lambda source, error: build_fallback_catalog(self, source, error)
         return self._google_service
 
-    def list_sources(self, *, owner_user_id: str, package_id: str) -> list[SourceIngestionRecord]:
-        records = self.store.list_sources(owner_user_id=owner_user_id, package_id=package_id)
+    def list_sources(self, *, owner_user_id: str, package_id: str, ids: list[str] | None = None) -> list[SourceIngestionRecord]:
+        records = (self.store.select_sources(owner_user_id, ids) if ids is not None else
+                   self.store.list_sources(owner_user_id=owner_user_id, package_id=package_id))
         if any((record.metadata.get('source_processor') == 'anythingllm' for record in records)):
             from openclass_core.services.anythingllm.provider import refresh_statuses
             records = refresh_statuses(self.google_service, records)
@@ -222,12 +224,52 @@ class SourceIngestionService:
         ready = self.store.save_source(record.model_copy(update={'status': 'queued', 'file_name': local_path.name, 'size_bytes': size_bytes, 'metadata': {**record.metadata, **snapshot_metadata, 'content_hash': _file_content_hash(local_path), 'native_index_version': 1, 'catalog_model_selection': (catalog_model or default_text_selection()).model_dump(mode='json')}}))
         return self._save_and_index(ready, job)
 
-    def queue_repository_source(self, *, owner_user_id: str, package: CoursePackage, source_uri: str, title: str='', supersedes_source_id: str | None=None, catalog_model: AIModelSelection | None=None, connection_id: str | None=None, public_only: bool=False) -> SourceIngestionRecord:
+    def submit_url_import(
+        self, *, owner_user_id: str, package: CoursePackage, source_uri: str,
+        title: str, catalog_model: AIModelSelection | None, connection_id: str | None,
+        request_id: str = "",
+    ) -> tuple[SourceIngestionRecord, bool]:
+        """Return the original receipt after a lost response, without launching a second worker."""
+        if not request_id or not is_github_repository_url(source_uri):
+            record = self.add_url_source(
+                owner_user_id=owner_user_id, package=package, source_uri=source_uri,
+                title=title, catalog_model=catalog_model, connection_id=connection_id,
+            )
+            return record, record.source_type == "code_repository"
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", request_id):
+            raise SourceIngestionError("Invalid import request ID.")
+        uri = _validate_public_url(source_uri)
+        identity = json.dumps([owner_user_id, package.id, request_id]).encode()
+        source_id = "source_" + hashlib.sha256(identity).hexdigest()[:32]
+        inputs = [uri, title.strip(), connection_id, catalog_model.model_dump(mode="json") if catalog_model else None]
+        fingerprint = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+        with _source_content_processing_slot(
+            database_path=self.store.path, owner_user_id=owner_user_id,
+            package_id=package.id, content_identity=source_id,
+        ):
+            existing = self.store.get_source(
+                owner_user_id=owner_user_id, package_id=package.id, source_id=source_id,
+            )
+            if existing is not None:
+                if existing.package_id != package.id or existing.metadata.get("import_fingerprint") != fingerprint:
+                    raise SourceIngestionError("This import request belongs to different inputs.", 409)
+                return self._attach_job(existing), False
+            return self.queue_repository_source(
+                owner_user_id=owner_user_id, package=package, source_uri=uri,
+                title=title, catalog_model=catalog_model, connection_id=connection_id,
+                import_identity=(source_id, fingerprint),
+            ), True
+
+    def queue_repository_source(self, *, owner_user_id: str, package: CoursePackage, source_uri: str, title: str='', supersedes_source_id: str | None=None, catalog_model: AIModelSelection | None=None, connection_id: str | None=None, public_only: bool=False, import_identity: tuple[str, str] | None=None) -> SourceIngestionRecord:
         if not github_app_service.enabled:
             raise SourceIngestionError('GitHub repository sources are disabled.')
         if public_only and connection_id:
             raise SourceIngestionError('A public-only repository import cannot select a GitHub account.')
-        parsed = parse_github_url(source_uri)
+        from openclass_core.services.repository_source import RepositorySourceError
+        try:
+            parsed = parse_github_url(source_uri)
+        except RepositorySourceError as exc:
+            raise SourceIngestionError(str(exc)) from exc
         if public_only:
             connected = []
         else:
@@ -248,26 +290,71 @@ class SourceIngestionService:
             if not token:
                 raise SourceIngestionError('The selected GitHub account cannot read this repository.', 403)
         record = SourceIngestionRecord(owner_user_id=owner_user_id, package_id=package.id, title=title.strip() or source_uri, source_type='code_repository', source_uri=source_uri, file_name='repository.tree.json', mime_type='application/vnd.openclass.code-repository+json', status='queued', structure_status='pending', metadata={'adapter': 'github_repository_v1', 'package_title': package.title, 'supersedes_source_id': supersedes_source_id, 'github_connection_id': chosen_id, 'github_public_fallback': connection_id is None, 'github_public_only': not chosen_id, 'catalog_model_selection': (catalog_model or default_text_selection()).model_dump(mode='json')})
+        if import_identity:
+            record.id, record.metadata["import_fingerprint"] = import_identity
         queued = self.store.save_source(record)
+        if import_identity and self.store.get_source(
+            owner_user_id=owner_user_id, package_id=package.id, source_id=record.id,
+        ) is None:
+            # Deleted imports have a durable tombstone. A late retry must not revive them.
+            raise SourceIngestionError("This import was removed.", 410)
         self._start_job(queued, adapter='github_repository_v1', phase='queued', progress=5)
         return self._attach_job(queued)
+
+    def resume_repository_import(self, record, model=None):
+        """Retry the failed source in place. A deliberate refresh makes a new snapshot."""
+        def queue():
+            key = (record.owner_user_id, record.package_id, record.id)
+            latest = self.store.get_source(owner_user_id=key[0], package_id=key[1], source_id=key[2])
+            if latest is None:
+                raise SourceIngestionError("Source not found.", 404)
+            if latest.status not in {"failed", "cancelled", "interrupted"} or source_ingestion_task_manager.is_active(key):
+                return self._attach_job(latest)
+            if float(latest.metadata.get("repository_retry_at") or 0) > time.time():
+                raise SourceIngestionError("GitHub is rate limiting reads. Please retry later.", 429)
+            metadata = {**latest.metadata}
+            for field in ("repository_retry_at", "repository_rate_limited"):
+                metadata.pop(field, None)
+            if model is not None:
+                metadata["catalog_model_selection"] = model.model_dump(mode="json")
+            queued = self.store.save_source(latest.model_copy(update={
+                "status": "queued", "error": "", "metadata": metadata,
+            }))
+            self._start_job(queued, adapter="github_repository_v1", phase="queued", progress=5)
+            source_ingestion_task_manager.submit(owner_user_id=key[0], package_id=key[1], source_id=key[2])
+            return self._attach_job(queued)
+        return self.store.coordinator.run_write(self.store.path, queue)
 
     def process_repository_source(self, *, owner_user_id: str, package_id: str, source_id: str) -> SourceIngestionRecord:
         record = self.store.get_source(owner_user_id=owner_user_id, package_id=package_id, source_id=source_id)
         if record is None or record.source_type != 'code_repository':
             raise SourceIngestionError('Repository source not found.')
         job = self.job_store.latest_for_source(owner_user_id=owner_user_id, package_id=package_id, source_id=source_id) or self._start_job(record, adapter='github_repository_v1', phase='queued', progress=5)
+        def check_run():
+            live = self.job_store.latest_for_source(
+                owner_user_id=owner_user_id, package_id=package_id, source_id=source_id,
+            )
+            if (source_task_cancel_requested() or not live or live.cancel_requested
+                    or (live.run_id or live.id) != (job.run_id or job.id)
+                    or live.status in {"cancelled", "ready", "failed", "interrupted"}):
+                raise SourceTaskNotActiveError("Repository processing stopped.")
+
+        check_run()
         current = self.store.save_source(record.model_copy(update={'status': 'fetching', 'error': ''}))
         activities: list[AgentActivityEvent] = []
 
         def report_progress(phase: str, progress: int) -> None:
             nonlocal current, job
+            check_run()
+            if "repository_import_pin" in record.metadata:
+                current.metadata["repository_import_pin"] = record.metadata["repository_import_pin"]
             status = 'fetching' if progress < 48 else 'parsing' if progress < 72 else 'indexing'
             current = self.store.save_source(current.model_copy(update={'status': status}))
             job = self._update_job(job, record=current, status=status, progress=progress, phase=phase, agent_activity=activities)
 
         def report_activity(event: AgentActivityEvent) -> None:
             nonlocal job
+            check_run()
             activities.append(event)
             job = self._update_job(job, record=current, status='indexing', progress=max(job.progress, 72), phase='analyzing_repository', agent_activity=activities)
         raw_model = record.metadata.get('catalog_model_selection') or record.metadata.get('catalog_model')
@@ -278,12 +365,26 @@ class SourceIngestionService:
         started_at = time.monotonic()
         try:
             result = self.repository_processor.process(record=record, source_uri=str(record.source_uri or ''), learning_goal=str(record.metadata.get('learning_goal') or ''), catalog_model=catalog_model, supersedes_source_id=str(record.metadata.get('supersedes_source_id')) if record.metadata.get('supersedes_source_id') else None, progress_callback=report_progress, activity_callback=report_activity)
+            check_run()
+            if current.metadata.get("import_fingerprint"):
+                from openclass_core.services.source_package_access import require_source_package
+                require_source_package(owner_user_id, package_id)
             self.repository_store.save_repository(snapshot=result.snapshot, files=result.files, nodes=result.nodes)
+        except SourceTaskNotActiveError:
+            return self._attach_job(current)
         except Exception as exc:
+            if source_task_cancel_requested():
+                return self._attach_job(current)
+            from openclass_core.services.repository_source import RepositoryRateLimited
+            if isinstance(exc, RepositoryRateLimited):
+                current = current.model_copy(update={"metadata": {
+                    **current.metadata, "repository_rate_limited": True, "repository_retry_at": exc.retry_at,
+                }})
             ai_usage_logger.log_event('repository_source_import_failed', owner_user_id=owner_user_id, package_id=package_id, source_ingestion_id=source_id, elapsed_seconds=round(time.monotonic() - started_at, 3), error_type=type(exc).__name__)
             failed = self.store.save_source(self._failed_record(current, str(exc), phase='repository_import'))
             self._finish_job(job, record=failed, status='failed', progress=100, phase='failed', error=str(exc))
             return self._attach_job(failed)
+        check_run()
         project_nodes = [node for node in result.nodes if node.tree_kind == 'project']
         learning_nodes = [node for node in result.nodes if node.tree_kind == 'learning']
         referenceable_nodes = [node for node in learning_nodes if node.selectable]
