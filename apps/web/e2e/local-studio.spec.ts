@@ -1,3 +1,4 @@
+import { markdownToChatHtml } from "../../../packages/studio-ui/src/lib/markdown";
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -634,7 +635,6 @@ test("reviewed OpenUI records follow a native edit offline and after reopening",
 });
 
 test("saved chat renders plain fractions and signed variables without marking code or dates", async ({ page }) => {
-  const { markdownToChatHtml } = await import("../../../packages/studio-ui/src/lib/markdown");
   await page.setContent(markdownToChatHtml("f(x)=1/(x-1)\n\nA signed variable \\(-t\\).\n\n2026/10/21 and \x60f(x)=1/x\x60"));
   await expect(page.locator(".katex-display")).toHaveCount(1);
   await expect(page.locator(".katex")).toHaveCount(2);
@@ -965,4 +965,32 @@ test("a stale local catalog stops after two reads and refresh adopts the new ver
   await expect.poll(() => reads).toBe(3);
   await page.waitForTimeout(750);
   expect(reads).toBe(3);
+});
+
+test("chat shows both indented course changes before the confirmation controls", async ({ page }) => {
+  const diff = "[1] 1. 门票\n− 10\n+ 12\n\n[2] 2. 例题\n− 30\n+ 36";
+  const message = [
+    "**待确认的课程修改 · 2**",
+    diff.split("\n").map(line => line && "    " + line).join("\n"),
+    "输入以下命令应用全部修改，或取消预览",
+    "`/apply 0123456789abcd` · `/discard 0123456789abcd`",
+  ].join("\n\n");
+  await page.setContent(markdownToChatHtml(message));
+  const panel = page.locator("pre");
+  await expect(panel).toHaveCount(1, { timeout: 1000 });
+  expect(await panel.innerText()).toBe(diff);
+  await expect(panel).toBeVisible();
+  await expect(page.locator("pre ~ p code")).toHaveText(["/apply 0123456789abcd", "/discard 0123456789abcd"]);
+});
+
+test("indented excerpts preserve literal content and leave fenced code alone", async ({ page }) => {
+  const excerpt = '<img src=x onerror="alert(1)">\n$$x^2$$\n    [link](https://example.org)';
+  const quote = excerpt.split("\n").map(line => "    " + line).join("\n");
+  const html = markdownToChatHtml(quote + "\n\n**End**");
+  await page.setContent(html);
+  expect(await page.locator("pre").allTextContents()).toEqual([excerpt]);
+  await expect(page.locator("img, a, .katex, button")).toHaveCount(0);
+  await expect(page.locator("strong")).toHaveText("End");
+  await page.setContent(markdownToChatHtml("```js\n    const value = 42;\n```"));
+  await expect(page.locator("pre code")).toContainText("const value = 42;");
 });
