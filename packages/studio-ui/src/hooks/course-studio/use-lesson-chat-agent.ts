@@ -1285,7 +1285,7 @@ export function useLessonChatAgent({
       ...payload,
       message: payloadMessage,
       history_branch_action: historicalForkStillPending && activeForkSource?.commitId
-        ? { kind: "fork", source_node_id: activeForkSource.commitId }
+        ? { kind: "fork", source_node_id: activeForkSource.commitId, expected_branch: activeLesson.history_graph.current_branch }
         : payload.history_branch_action,
     };
     const isBoardGenerationControl = payloadForTurn.board_generation_action === "start";
@@ -1438,6 +1438,7 @@ export function useLessonChatAgent({
         history_branch_action: {
           kind: "regenerate",
           source_node_id: sourceAssistant.commitId,
+          expected_branch: activeLesson.history_graph.current_branch,
         },
       },
       conversationMessages: prefixMessages,

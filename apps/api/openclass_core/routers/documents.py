@@ -24,7 +24,6 @@ from openclass_core.services.rich_document import document_changed, export_docx,
 from openclass_core.services.route_context import bind_ai_request_context
 from openclass_core.services.ridoc_history import history_document, history_page
 from openclass_core.services.ridoc_v3 import RIDOC_V3_MEDIA_TYPE, RidocV3ConflictError, RidocV3Error
-from openclass_core.services.ridoc_workspace_store import document_at_history_node, resolve_history_branch_parent
 from openclass_core.services.workspace_state import EXPORT_DIR, UPLOAD_DIR, commit_document_snapshot, find_lesson_package, load_workspace_for_user, load_workspace_for_user_with_revision, package_view_for_lesson, get_course_store, get_ridoc_workspace_store, is_ridoc_lesson_for_user, save_workspace_for_user_if_revision, search_document_segments_for_user
 router = APIRouter()
 _DOCX_NO_STORE_HEADERS = {'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', 'Pragma': 'no-cache', 'Expires': '0'}
@@ -156,8 +155,8 @@ def _commit_document_request(lesson_id: str, request: DocumentSaveRequest, user_
             branch_action = request.history_branch_action
             if branch_action is not None:
                 archive = store.load_archive(user_id, package_id=package_id)
-                _source_node, parent_id = resolve_history_branch_parent(archive, lesson_id, branch_action.kind, branch_action.source_node_id)
-                base_document = document_at_history_node(archive, lesson_id, parent_id)
+                from openclass_core.services.ridoc_workspace_store import document_for_history_action
+                base_document = document_for_history_action(archive, lesson_id, branch_action.kind, branch_action.source_node_id)
             changed = document_changed(base_document, request.document.model_copy(update={'title': base_document.title}))
             record = store.commit_document(owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id, expected_revision=expected_revision, transaction_id=transaction_id, document=request.document, source='manual', label=request.label, branch_action_kind=branch_action.kind if branch_action else None, branch_source_node_id=branch_action.source_node_id if branch_action else '')
         except RidocV3ConflictError as exc:
