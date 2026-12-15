@@ -70,6 +70,10 @@ def rank(plan, query, candidates, tokenize):
         if key in candidates:
             pinned.append(key)
     wanted = tokenize(query)
+    # A short Latin function word shared with a longer query is weak evidence.
+    # Retain numeric parameters, unsegmented writing systems and short standalone searches.
+    specific = {term for term in wanted if len(term) > 2 or not (term.isascii() and term.isalpha())}
+    wanted = specific or wanted
     dates = set(_DATE.findall(query))
     counts, matches = Counter(), {}
     for identity in candidates:
@@ -86,13 +90,13 @@ def rank(plan, query, candidates, tokenize):
     semantic = []
     if not pinned and plan.actor and len(query) >= 4 and len(candidates) > 1:
         # Bound the model work per turn even when an imported book contains thousands of pairs.
-        from .learner.embeddings import dense_ranks
+        from .learner.embeddings import bounded_dense_ranks
         pool = list(dict.fromkeys([*exact[:10], *candidates[:3], *reversed(candidates)]))[:24]
         texts = []
         for k in pool:
             node = plan.exchanges[k].node
             texts.append(node.user_message[:160] + " " + node.assistant_message[:158])
-        ranks, _ = dense_ranks(query[:384], texts, owner=plan.actor, timeout=4)
+        ranks, _ = bounded_dense_ranks(query[:384], texts, owner=plan.actor)
         semantic = [pool[i] for i in ranks]
     fused = Counter()
     for order in (exact, semantic):
