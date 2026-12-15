@@ -77,6 +77,7 @@ import {
   normalizePageSettings,
   normalizePageZoom,
   pagePreviewMetrics,
+  pagePreviewPadding,
 } from "./page-settings";
 import {
   boardSelectionText,
@@ -830,8 +831,7 @@ export function WordBoardEditor({
   const pageMetrics = pagePreviewMetrics(pageSettings);
   const pageZoomScale = pageZoom / 100;
   const pageStyle = {
-    "--page-padding-x": layout ? `min(${pageMetrics.paddingX}px, max(26px, 5.5cqw))` : `${pageMetrics.paddingX}px`,
-    "--page-padding-y": layout ? `min(${pageMetrics.paddingY}px, 4.5cqw)` : `${pageMetrics.paddingY}px`,
+    ...pagePreviewPadding(pageMetrics, Boolean(layout)),
     "--page-content-min-height": `${pageMetrics.contentMinHeight}px`,
     "--word-page-preview-height": `${pageMetrics.height}px`,
     "--word-page-zoom": pageZoomScale.toString(),

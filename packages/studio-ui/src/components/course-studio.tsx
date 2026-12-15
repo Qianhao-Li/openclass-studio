@@ -758,7 +758,8 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
         onCancel={historyDeletion.cancel}
         onConfirm={historyDeletion.confirm}
       />
-      <StudioPanelGrid mobile={mobile} chatCollapsed={chatCollapsed} sidebarOpen={rightSidebarOpen}>
+      <StudioPanelGrid mobile={mobile} chatCollapsed={chatCollapsed} sidebarOpen={rightSidebarOpen}
+        historyVisible={rightSidebarOpen && sidebarTab === "history"}>
         <CourseStudioChatSidebar
           readOnly={readOnly}
           attachmentsDisabled={readOnly || reviewOperationBusy}

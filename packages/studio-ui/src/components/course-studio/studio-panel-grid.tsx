@@ -3,6 +3,7 @@ import { createContext, useContext, useSyncExternalStore, type CSSProperties, ty
 
 import { useStudioLayout, type BoardLayout } from "../../hooks/course-studio/use-studio-layout";
 
+export const HistoryVisibleContext = createContext(true);
 const BoardLayoutContext = createContext<BoardLayout | undefined>(undefined);
 const PanelContext = createContext<(ReturnType<typeof useStudioLayout> & { chatOnRight: boolean }) | null>(null);
 
@@ -14,11 +15,12 @@ function subscribeWidth(listener: () => void) {
 }
 
 // Keep the lesson tree as stable children. During a drag only the grid and its handles need new widths.
-export function StudioPanelGrid({ mobile, chatOnRight = false, chatCollapsed, sidebarOpen, children }: {
+export function StudioPanelGrid({ mobile, chatOnRight = false, chatCollapsed, sidebarOpen, historyVisible, children }: {
   mobile: boolean;
   chatOnRight?: boolean;
   chatCollapsed: boolean;
   sidebarOpen: boolean;
+  historyVisible: boolean;
   children: ReactNode;
 }) {
   const width = useSyncExternalStore(subscribeWidth, () => window.innerWidth, () => 0);
@@ -51,7 +53,7 @@ export function StudioPanelGrid({ mobile, chatOnRight = false, chatCollapsed, si
               : "xl:grid-cols-[var(--chat-panel-width)_minmax(0,1fr)_var(--sidebar-width)]"),
           )}
         >
-          {children}
+          <HistoryVisibleContext.Provider value={historyVisible}>{children}</HistoryVisibleContext.Provider>
         </div>
       </BoardLayoutContext.Provider>
     </PanelContext.Provider>

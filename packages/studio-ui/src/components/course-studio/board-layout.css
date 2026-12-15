@@ -1,4 +1,6 @@
 @media screen {
+  .word-editor__canvas { position: relative; }
+
   /* Keep text at its reading size and fit the paper to the space between the panels. */
   [data-board-layout] {
     container-type: inline-size;
