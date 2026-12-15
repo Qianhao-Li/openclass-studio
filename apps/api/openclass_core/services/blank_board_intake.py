@@ -333,7 +333,7 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
             else:
                 active_state = ActiveRequirementState()
                 active_requirement = None
-    frozen_retry = bool(source_plan is None and (not source_error) and (request.board_generation_action == 'start') and (active_state.phase == 'frozen') and (active_state.requirement is not None) and (active_state.clarification is not None) and active_state.run_id and active_state.version_id and active_state.teaching_plan)
+    frozen_retry = bool(not blocks_generation(turn) and source_plan is None and (not source_error) and (request.board_generation_action == 'start') and (active_state.phase == 'frozen') and (active_state.requirement is not None) and (active_state.clarification is not None) and active_state.run_id and active_state.version_id and active_state.teaching_plan)
     if source_error:
         source_resolution = adapter.parse_structured(system_prompt=SOURCE_RESOLUTION_INSTRUCTIONS, user_prompt=json.dumps({'resolution_state': source_error, 'submitted_reference': request.selection.model_dump(mode='json') if request.selection is not None else None}, ensure_ascii=False), schema=SourceResolutionTurnResponse, on_activity=record_activity)
         merge_unreported_activity(getattr(source_resolution, 'activity', []))

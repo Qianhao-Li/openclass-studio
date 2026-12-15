@@ -136,9 +136,13 @@ def _ordinal(text):
 
 def bind_scope(decision, request, active, turn):
     """Validate the model's action before readiness, forced start or a natural-language retry."""
+    signal = getattr(turn, "initial_scope", "unspecified")
+    if (decision.intent == "unclear" and signal in {"background", "broad"}
+            and decision.learning_content.strip() and not decision.guidance.is_empty()):
+        # A known direction with an unresolved mode still owns the visible options.
+        decision = decision.model_copy(update={"intent": "learning_need", "requested_action": "none"})
     if decision.intent != "learning_need":
         return decision
-    signal = getattr(turn, "initial_scope", "unspecified")
     prior = (active.choice or {}) if active.phase == "collecting" else {}
     action = decision.requested_action
     quote = _normalized(decision.scope_quote)
@@ -192,6 +196,9 @@ def bind_scope(decision, request, active, turn):
             "product": "lesson" if product == "study_plan" and signal != "study_plan" else product,
             "requested_action": "generate_board" if pending else "none",
             "content_is_specific": False, "teaching_plan": "",
+            "learning_content": (active.requirement.learning_content
+                                 if blocked and decision.content_is_specific and active.requirement
+                                 else decision.learning_content),
             "choice_index": 0,
         })
     return decision.model_copy(update={

@@ -162,3 +162,24 @@ def test_unrequested_plan_does_not_become_pending_authority():
     blocked = observation(product="study_plan", requested_action="generate_board", scope_quote="我零基础")
     assert not route("我零基础", "background", blocked).ready_for_board
     assert not route("我零基础", "unspecified", blocked).ready_for_board
+
+
+@pytest.mark.parametrize("signal,subject,remember", [
+    ("background", "法语", True), ("unspecified", "猜测的主题", False), ("background", "", False),
+])
+def test_level_only_suggestions_can_be_picked_on_the_following_turn(signal, subject, remember):
+    raw = observation(intent="unclear", learning_content=subject, teaching_type=None,
+        current_level="零基础", content_is_specific=False, chatbot_message="A. 问候 B. 数字",
+        guidance=GuidedRequirementDiscovery(entry_point_options=[
+            GuidedRequirementEntryPoint(title=t, description=t) for t in ["问候", "数字"]]))
+    bound = bind_scope(raw, ChatRequest(message="我的法语完全零基础。"), ActiveRequirementState(),
+                       TurnDecision(intent="learning_need", initial_scope=signal, reason="Placement"))
+    offer = pending_choice(bound)
+    assert bool(offer) is remember
+    outcome = evaluate_blank_board_decision(bound, previous_requirement=None)
+    assert not outcome.ready_for_board
+    if remember:
+        assert outcome.requirement.current_level == "零基础"
+        chosen = route("B", "choice", observation(requested_action="select_content", choice_index=2,
+                       scope_quote="B"), offer)
+        assert chosen.ready_for_board and chosen.requirement.learning_content == "数字"
