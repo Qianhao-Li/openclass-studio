@@ -1,7 +1,7 @@
 """Chat-only learning replies with no board text or write authority."""
 from __future__ import annotations
+from openclass_core.services.lesson_access import lesson_workspace
 from openclass_core.services.course_context_projection import role_conversation
-
 from openclass_core.services.learner.continuity import teaching_input
 import json
 from openclass_core.models import BoardDecision, ChatResponse
@@ -12,7 +12,7 @@ from openclass_core.services.history import commit_operations, current_head_comm
 from openclass_core.services.teaching_policy import answer_instructions, expansion_offer_metadata
 
 def answer_without_board(*, lesson_id, request, user_id, adapter, verified_context='', image_inputs=None, preserve_image_bytes=False, source_delivery=None, on_delta=None, on_activity=None, is_cancelled=None):
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     head, branch = (current_head_commit(lesson).id, lesson.history_graph.current_branch)
     from openclass_core.services.source_content_contract import source_context_image_kwargs

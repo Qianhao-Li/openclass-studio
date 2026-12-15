@@ -1,4 +1,5 @@
 from __future__ import annotations
+from openclass_core.services.lesson_access import lesson_workspace
 from openclass_core.services.codex_connections import guarded_codex_call, current_codex_lease, codex_connection_revoked
 from openclass_core.services.codex_credentials import guarded_codex_process, register_provider_process
 import argparse
@@ -259,7 +260,7 @@ def _authorized_selections(request: ChatRequest, lesson: Any, user_id: str) -> l
         if recovered is not None:
             selections.append(recovered)
     if request.source_query_scope is not None and request.source_query_scope.mode in {'sources', 'all_ready_sources', 'page_range'}:
-        workspace = workspace_state.load_workspace_for_user(user_id)
+        workspace = lesson_workspace(user_id, lesson.id)
         package, _ = workspace_state.find_lesson_package(workspace, lesson.id)
         scope = request.source_query_scope
         if scope.mode == 'all_ready_sources':
@@ -397,7 +398,7 @@ def _configure_original_page_runtime(workspace: Path, references: list[dict[str,
     return True
 
 def _latest_lesson(task: dict[str, Any]) -> tuple[Any, Any, str]:
-    workspace = workspace_state.load_workspace_for_user(task['owner_user_id'])
+    workspace = lesson_workspace(task['owner_user_id'], task['lesson_id'])
     package, lesson = workspace_state.find_lesson_package(workspace, task['lesson_id'])
     return (package, lesson, current_head_commit(lesson).id)
 

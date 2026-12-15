@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Iterator
 from fastapi import HTTPException
 from openclass_core.models import BoardSegmentKind, CommitRecord, CoursePackage, CoursePackageView, DocumentSegmentSearchResult, Lesson, LessonMergeSession, LessonRuntimeSnapshot, LessonView, ResourceLibraryItem, WorkspaceState, WorkspaceStateView
-from openclass_core.services.blank_board_intake import active_requirement_from_history
 from openclass_core.services.config import DATA_DIR, ROOT_DIR, load_root_dotenv
 from openclass_core.services.course_store import ChatInputEventClaimStatus, LessonDocumentContext, LessonRuntimeState, SqliteCourseStore
 from openclass_core.services.studio_ports import host_service
@@ -75,11 +74,11 @@ def bind_ridoc_turn_workspace(owner_user_id: str, lesson_id: str, *, expected_re
     package_id = store.package_id_for_lesson(owner_user_id, lesson_id)
     if package_id is None:
         raise HTTPException(status_code=404, detail='RIDOC lesson not found')
-    archive = store.load_archive(owner_user_id, package_id=package_id)
-    actual = archive.revision.value if archive.revision else ''
-    if actual != expected_revision:
-        raise HTTPException(status_code=409, detail='RIDOC revision changed; reload before continuing')
+    # Validate the same snapshot that will be edited. A second load could race a save.
     package = store.load_package(owner_user_id, package_id=package_id)
+    if package.ridoc_revision != expected_revision:
+        raise HTTPException(status_code=409, detail="RIDOC revision changed; reload before continuing")
+    get_lesson(package, lesson_id)
     scope = RidocTurnWorkspaceScope(owner_user_id=owner_user_id, package_id=package_id, expected_revision=expected_revision, workspace=WorkspaceState(packages=[package], active_package_id=package_id))
     token = _RIDOC_TURN_WORKSPACE_SCOPE.set(scope)
     try:
@@ -589,6 +588,7 @@ def lesson_view(lesson: Lesson) -> LessonView:
     return LessonView.model_validate(lesson.model_dump(mode='json', exclude={'teaching_guide', 'board_teaching_guide'}))
 
 def _codex_only_lesson(lesson: Lesson) -> Lesson:
+    from openclass_core.services.blank_board_intake import active_requirement_from_history
     from openclass_core.services.rich_document.reopen_projection import restore_board_math
 
     board_is_empty = not lesson.board_document.content_text.strip()

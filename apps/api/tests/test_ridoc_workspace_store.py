@@ -663,3 +663,90 @@ def test_workspace_navigation_rejects_partial_updates(tmp_path, monkeypatch):
     assert store._existing_index(owner, first.id).active_lesson_id == first.lessons[1].id
     assert store._existing_index(owner, second.id) == initial[1]
     assert store.active_package_id(owner) == draft.active_package_id
+
+
+def test_local_scoped_save_and_reopen(tmp_path, monkeypatch):
+    from openclass_core.services import ridoc_save_reads
+    store = _store(tmp_path)
+    owner = "owner"
+    package = _package()
+    first = package.lessons[0]
+    record = store.create_from_package(owner, package)
+    calls = []
+    read = ridoc_save_reads.read_ridoc_v3
+
+    def track(path):
+        result = read(path)
+        calls.append(result.revision.value)
+        return result
+
+    monkeypatch.setattr(ridoc_save_reads, "read_ridoc_v3", track)
+    with ridoc_save_reads.document_save_reads():
+        before = store.load_package(owner, package_id=package.id, only_lesson_id=first.id)
+        assert [lesson.id for lesson in before.lessons] == [first.id]
+        store.load_archive(owner, package_id=package.id).package.title = "Uncommitted"
+        assert store.load_archive(owner, package_id=package.id).package.title == package.title
+        document = build_document(title=first.title, document_id=first.board_document.id, content_text="Updated")
+        saved = store.commit_document(owner_user_id=owner, package_id=package.id, lesson_id=first.id,
+            transaction_id="scoped", document=document, expected_revision=record.revision)
+        after = store.load_package(owner, package_id=package.id, only_lesson_id=first.id)
+        store.save_lesson_runtime(owner_user_id=owner, package_id=package.id,
+                                  lesson=after.lessons[0], expected_revision=saved.revision)
+        with pytest.raises(RidocV3ConflictError):
+            store.save_lesson_runtime(owner_user_id=owner, package_id=package.id,
+                                      lesson=before.lessons[0], expected_revision=record.revision)
+        assert calls == [record.revision, saved.revision]
+    reopened = store.load_package(owner, package_id=package.id)
+    assert len(reopened.lessons) == 2 and reopened.lessons[0].board_document == after.lessons[0].board_document
+    assert len(calls) == 3
+
+
+def test_local_history_rechecks_generation(tmp_path):
+    from openclass_core.services.ridoc_history import project_lesson_history
+    store = _store(tmp_path)
+    package = _package()
+    record = store.create_from_package("owner", package)
+    seen = []
+
+    def project(archive):
+        seen.append(archive.revision.value)
+        if len(seen) == 1:
+            store.mutate("owner", package.id, record.revision, lambda a: setattr(a.package, "title", "Updated"))
+        return archive.package.title
+
+    assert project_lesson_history(store, "owner", package.id, package.lessons[0].id, project) == "Updated"
+    assert len(seen) == 2 and seen[0] != seen[1]
+
+
+def test_library_revision_tracks_a_non_latest_row_without_full_records(tmp_path, monkeypatch):
+    from openclass_core.services.source_evidence_store import SourceEvidenceStore
+    from openclass_core.models import SourceIngestionRecord
+    store = SourceEvidenceStore(tmp_path / "library.sqlite3")
+    for title in ("first", "last"):
+        store.save_source(SourceIngestionRecord(owner_user_id="owner", package_id="one", title=title))
+    with store._connect() as db:
+        db.execute("UPDATE source_ingestions SET updated_at='2099-01-01' WHERE title='last'")
+    monkeypatch.setattr(store, "_source_from_row", lambda *_: pytest.fail("read source payload"))
+    initial = store.library_revision("owner")
+    other = store.library_revision("other")
+    with store._connect() as db:
+        db.execute("UPDATE source_ingestions SET updated_at='2026-01-01' WHERE title='first'")
+    assert store.library_revision("owner") != initial
+    assert store.library_revision("other") == other
+
+
+def test_chat_can_start_before_workspace_or_router_initialization(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    # A normal suite imports the app first, masking cycles in individual services.
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+           "OPENCLASS_DATABASE_PATH": str(tmp_path / "index.db"),
+           "OPENCLASS_RIDOC_WORKSPACE_DIR": str(tmp_path / "courses"),
+           "OPENCLASS_RIDOC_REPOSITORY_DIR": str(tmp_path / "repositories")}
+    subprocess.run([sys.executable, "-B", "-c",
+                    "from openclass_core.services.chat_service import process_chat_on_lesson; "
+                    "from openclass_core.services.lesson_access import selected_lesson"],
+                   env=env, check=True)

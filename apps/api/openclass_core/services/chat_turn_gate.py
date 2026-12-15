@@ -5,6 +5,7 @@ from openclass_core.services.course_context_projection import role_conversation
 import json
 from dataclasses import dataclass, field
 from typing import Callable
+from openclass_core.services.lesson_access import lesson_workspace, selected_lesson
 from openclass_core.models import AgentActivityEvent, AIModelSelection, BoardDecision, BoardTaskRequirementSheet, ChatRequest, ChatResponse, DecisionTrace, LearningClarificationStatus, LearningRequirementSheet, Lesson, TurnDecision, TurnEnvelope, TurnExplicitAction
 from openclass_core.services import workspace_state
 from openclass_core.services.ai_execution_adapter import AIExecutionAdapter, build_ai_execution_adapter
@@ -178,9 +179,8 @@ def complete_non_learning_turn(lesson_id: str, request: ChatRequest, gate: TurnG
         raise CodexAppServerError('The board-free Chatbot completed without a response')
     if on_delta is not None and (not streamed):
         on_delta(chatbot_message)
-    workspace = workspace_state.load_workspace_for_user(user_id)
-    package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
-    lesson = lesson.model_copy(deep=True)
+    # The selected copy keeps staged HEAD independent until compare-and-save.
+    lesson = selected_lesson(user_id, lesson_id)
     branch_name = lesson.history_graph.current_branch
     head_commit = current_head_commit(lesson)
     base_commit_id = head_commit.id
@@ -194,7 +194,7 @@ def complete_non_learning_turn(lesson_id: str, request: ChatRequest, gate: TurnG
     commit_operations(lesson, operations=[], label='Agent conversation', message='The Chatbot completed a board-free turn.', new_document=lesson.board_document, metadata={'kind': 'basic_chat', 'user_message': request.message, 'assistant_message': chatbot_message, 'assistant_message_source': 'chatbot', 'document_changed': False, 'requirement_changed': False, 'board_task_changed': False, 'chatbot_web_search_mode': 'live' if allow_live_web_search else 'disabled', 'chatbot_raw_network_access': False, 'turn_decision': gate.decision.model_dump(mode='json'), 'decision_trace': response_trace.model_dump(mode='json'), 'agent_activity': [event.model_dump(mode='json') for event in activity]})
     if not workspace_state.save_lesson_for_user_if_head(user_id, lesson, expected_branch_name=branch_name, expected_head_commit_id=base_commit_id):
         raise CodexAppServerError('The lesson changed while the Chatbot was replying')
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     restored_runtime = current_head_commit(lesson).runtime_snapshot
     requirement_metadata = _latest_metadata_with_any_key(lesson, {'active_requirement_sheet_after', 'requirement_phase'})

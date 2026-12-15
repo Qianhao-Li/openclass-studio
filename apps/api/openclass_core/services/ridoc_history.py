@@ -75,3 +75,19 @@ def history_document(archive: RidocArchiveV3, lesson_id: str, node_id: str) -> R
     node = _node(archive, lesson_id, node_id)
     digest = _document_ref(node)
     return RidocHistoryDocumentView(lesson_id=lesson_id, node_id=node_id, ridoc_revision=archive.revision.value, document=BoardDocument.model_validate(archive.documents[digest]))
+
+
+def project_lesson_history(store, owner, package_id, lesson_id, project):
+    """Run projection on an independent local read and check for concurrent writes."""
+    from openclass_core.services.ridoc_lock import ridoc_file_lock
+    from openclass_core.services.ridoc_save_reads import generation
+    path = store.package_path(owner, package_id)
+    with store._lock, ridoc_file_lock(path):
+        archive = store.load_archive(owner, package_id=package_id)
+        key = generation(path)
+    page = project(archive)
+    with store._lock, ridoc_file_lock(path):
+        index = store._existing_index(owner, package_id)
+        if index is not None and index.revision == archive.revision.value and generation(path) == key:
+            return page
+        return project(store.load_archive(owner, lesson_id=lesson_id))

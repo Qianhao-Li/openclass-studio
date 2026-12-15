@@ -3,6 +3,7 @@ from __future__ import annotations
 from openclass_core.services.initial_scope import (
     INTAKE_SCOPE, bind_scope, blocks_generation, ensure_guidance, pending_choice, scope_context,
 )
+from openclass_core.services.lesson_access import lesson_workspace, selected_lesson
 from openclass_core.services.learner.continuity import prompt_suffix
 from openclass_core.services.chat.prompts.math_format import CHAT_MATH_FORMAT_CONTRACT
 import json
@@ -457,7 +458,7 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
         ai_usage_logger.log_event('blank_board_provider_generation_completed', provider=provider, model=model, lesson_id=lesson.id, requirement_run_id=run_id, requirement_version_id=frozen_version_id, elapsed_ms=round((time.monotonic() - generation_started_at) * 1000), generated_character_count=len(generated_content))
         merge_unreported_activity(getattr(generation_result, 'activity', []))
         final_chatbot_message = ''
-        workspace = workspace_state.load_workspace_for_user(user_id)
+        workspace = lesson_workspace(user_id, lesson.id)
         package, current_lesson = workspace_state.find_lesson_package(workspace, lesson.id)
         if current_lesson.history_graph.current_branch != branch_name or current_head_commit(current_lesson).id != generation_base_commit_id:
             raise CodexAppServerError('The lesson changed while Codex was generating the board')
@@ -537,7 +538,7 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
                 final_chatbot_message = '\n\n'.join((part for part in [final_chatbot_message, visual_insertion_notice] if part))
             if on_delta is not None and final_chatbot_message and (not teaching_result.chatbot_streamed):
                 on_delta(final_chatbot_message)
-            workspace = workspace_state.load_workspace_for_user(user_id)
+            workspace = lesson_workspace(user_id, lesson.id)
             package, current_lesson = workspace_state.find_lesson_package(workspace, lesson.id)
             return ChatResponse(chatbot_message=final_chatbot_message, follow_up_suggestions=teaching_result.follow_up_suggestions, agent_activity=current_activity(), learning_requirement_sheet=outcome.requirement, active_requirement_sheet=None, learning_clarification=outcome.clarification, requirement_run_id=run_id, requirement_version_id=frozen_version_id, requirement_phase='consumed', learning_requirement_operation_status='succeeded', board_task_sheet=teaching_result.board_task, active_board_task_sheet=teaching_result.board_task, board_task_run_id=teaching_result.board_task_run_id, board_task_version_id=teaching_result.board_task_version_id, board_task_phase='consumed', board_task_questions=[], board_decision=BoardDecision(action='edit_board', reason='The agent saved the board before teaching its first title-scoped section.'), requirement_cleared=True, board_document_operation_status='succeeded', teaching_progress=teaching_result.progress, auto_teaching_operation_status='succeeded', auto_teaching_operation_failure_reason=None, course_package=workspace_state.package_view_for_lesson(workspace, package, current_lesson.id))
         ai_usage_logger.log_event('blank_board_first_teaching_failed', lesson_id=lesson.id, requirement_run_id=run_id, requirement_version_id=frozen_version_id, error=teaching_result.failure_reason)
@@ -562,8 +563,7 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
         final_chatbot_message = {"zh-CN": "板书已生成，可以查看。",
             "fr": "Le tableau est prêt à être consulté."}.get(current_interface_locale(), "The board is ready to view.")
     try:
-        workspace = workspace_state.load_workspace_for_user(user_id)
-        _package, handoff_lesson = workspace_state.find_lesson_package(workspace, lesson.id)
+        handoff_lesson = selected_lesson(user_id, lesson.id)
         handoff_base_commit_id = current_head_commit(handoff_lesson).id
         handoff_lesson = handoff_lesson.model_copy(deep=True)
         pending_teaching_offer = None if generation_only else build_pending_teaching_offer(invitation=final_chatbot_message, source_generation_commit_id=handoff_base_commit_id, requirement_run_id=run_id, requirement_version_id=frozen_version_id)
@@ -577,7 +577,7 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
         final_chatbot_message = '\n\n'.join((part for part in [final_chatbot_message.strip(), visual_insertion_notice] if part))
     if on_delta is not None and final_chatbot_message:
         on_delta(final_chatbot_message)
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson.id)
     package, current_lesson = workspace_state.find_lesson_package(workspace, lesson.id)
     return ChatResponse(chatbot_message=final_chatbot_message, follow_up_suggestions=generation_follow_up_suggestions, agent_activity=current_activity(), learning_requirement_sheet=outcome.requirement, active_requirement_sheet=None, learning_clarification=outcome.clarification, requirement_run_id=run_id, requirement_version_id=frozen_version_id, requirement_phase='consumed', learning_requirement_operation_status='succeeded', board_task_sheet=None, active_board_task_sheet=None, board_task_run_id=None, board_task_version_id=None, board_task_phase=None, board_task_questions=[], board_decision=BoardDecision(action='edit_board', reason='The agent generated the board from the frozen learning requirement.'), requirement_cleared=True, board_document_operation_status='succeeded', teaching_progress=None, auto_teaching_operation_status='none', auto_teaching_operation_failure_reason=None, course_package=workspace_state.package_view_for_lesson(workspace, package, current_lesson.id))
 
@@ -637,7 +637,7 @@ def _intake_metadata(*, choice: dict | None = None, request: ChatRequest, outcom
 
 def _chat_response(*, user_id: str, lesson_id: str, outcome: BlankBoardIntakeOutcome, run_id: str | None, version_id: str | None, activity: list[AgentActivityEvent]) -> ChatResponse:
     from openclass_core.services import workspace_state
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     requirement = outcome.requirement or build_requirements(lesson.title)
     clarification_questions = []
@@ -647,8 +647,7 @@ def _chat_response(*, user_id: str, lesson_id: str, outcome: BlankBoardIntakeOut
 
 def _record_generation_failure(*, user_id: str, lesson_id: str, branch_name: str, expected_head_commit_id: str, requirement: LearningRequirementSheet, clarification: LearningClarificationStatus, run_id: str, ready_version_id: str | None, frozen_version_id: str, teaching_plan: str, user_message: str, assistant_message: str, error: Exception) -> None:
     from openclass_core.services import workspace_state
-    workspace = workspace_state.load_workspace_for_user(user_id)
-    _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
+    lesson = selected_lesson(user_id, lesson_id)
     if lesson.history_graph.current_branch != branch_name or current_head_commit(lesson).id != expected_head_commit_id:
         return
     lesson = lesson.model_copy(deep=True)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from openclass_core.services.lesson_access import selected_lesson
 from openclass_core.services.learner.continuity import teaching_input
 from openclass_core.services.chat.prompts.math_format import CHAT_MATH_FORMAT_CONTRACT
 import hashlib
@@ -41,8 +42,7 @@ def start_board_teaching(*, owner_user_id: str, lesson_id: str, model: str | Non
     return _teach_section(owner_user_id=owner_user_id, lesson_id=lesson_id, model=model, adapter=adapter, requested_index=0, rebuild_guide=True, trigger='board_teaching_start', target_heading=target_heading, user_message=user_message, on_delta=on_delta, on_activity=on_activity, is_cancelled=is_cancelled)
 
 def continue_board_teaching(*, owner_user_id: str, lesson_id: str, model: str | None=None, adapter: AIExecutionAdapter | None=None, restart: bool, user_message: str='', on_delta: Callable[[str], None] | None=None, on_activity: Callable[[AgentActivityEvent], None] | None=None, is_cancelled: Callable[[], bool] | None=None) -> AutoTeachingResult:
-    workspace = workspace_state.load_workspace_for_user(owner_user_id)
-    _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
+    lesson = selected_lesson(owner_user_id, lesson_id)
     current_index = lesson.board_teaching_progress.current_section_index if lesson.board_teaching_progress else -1
     target_heading = lesson.board_teaching_guide.target_heading if lesson.board_teaching_guide else ''
     return _teach_section(owner_user_id=owner_user_id, lesson_id=lesson_id, model=model, adapter=adapter, requested_index=0 if restart else current_index + 1, rebuild_guide=restart or lesson.board_teaching_guide is None, trigger='board_teaching_restart' if restart else 'board_teaching_continue', target_heading=target_heading, user_message=user_message, on_delta=on_delta, on_activity=on_activity, is_cancelled=is_cancelled)
@@ -52,8 +52,7 @@ def _teach_section(*, compact_goal: str = '', owner_user_id: str, lesson_id: str
         if not model:
             raise ValueError('A model or AI execution adapter is required')
         adapter = CodexAIExecutionAdapter(owner_user_id=owner_user_id, model=model)
-    workspace = workspace_state.load_workspace_for_user(owner_user_id)
-    _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
+    lesson = selected_lesson(owner_user_id, lesson_id)
     branch_name = lesson.history_graph.current_branch
     base_commit_id = current_head_commit(lesson).id
     board_text = document_to_markdown(lesson.board_document)
@@ -118,8 +117,7 @@ def _teach_section(*, compact_goal: str = '', owner_user_id: str, lesson_id: str
     except Exception as exc:
         _record_auto_teaching_failure(owner_user_id=owner_user_id, lesson_id=lesson_id, branch_name=branch_name, expected_head_commit_id=ready_commit_id, run_id=run_id, version_id=version_id, task=task, reason=str(exc), decision_trace=decision_trace)
         return AutoTeachingResult(status='failed', failure_reason=str(exc), board_task=task, board_task_run_id=run_id, board_task_version_id=version_id, activity=activity)
-    workspace = workspace_state.load_workspace_for_user(owner_user_id)
-    _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
+    lesson = selected_lesson(owner_user_id, lesson_id)
     if current_head_commit(lesson).id != ready_commit_id:
         return AutoTeachingResult(status='failed', failure_reason='lesson_changed')
     lesson.board_task_requirements = None
@@ -145,8 +143,7 @@ def _progress_view(guide: BoardTeachingGuide, index: int) -> SectionTeachingProg
     return SectionTeachingProgressView(section_index=index, section_count=len(guide.section_plans), current_section_title=guide.section_plans[index].heading, has_next_section=has_next, waiting_for_continue=has_next, target_heading_path=guide.target_heading_path, current_heading_path=guide.section_plans[index].heading_path)
 
 def _record_auto_teaching_failure(*, owner_user_id: str, lesson_id: str, branch_name: str, expected_head_commit_id: str, run_id: str, version_id: str, task: BoardTaskRequirementSheet, reason: str, decision_trace: dict[str, object]) -> None:
-    workspace = workspace_state.load_workspace_for_user(owner_user_id)
-    _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
+    lesson = selected_lesson(owner_user_id, lesson_id)
     if current_head_commit(lesson).id != expected_head_commit_id:
         return
     lesson.board_task_requirements = None
