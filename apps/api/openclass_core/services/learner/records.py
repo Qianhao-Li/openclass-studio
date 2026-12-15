@@ -8,6 +8,7 @@ from openclass_core.services.learning_session_context import learning_session_sc
 
 from . import materials
 from .policy import project
+from .plan_scope import active_slot, selected_slot
 from .store import (
     attempts,
     conflict,
@@ -118,6 +119,7 @@ def check_view(row):
 
 
 def overview(owner, lesson_id=None):
+    slot = active_slot(owner, lesson_id)
     with connection() as conn:
         clause, args = visible(owner)
         rows = conn.execute(
@@ -134,10 +136,11 @@ def overview(owner, lesson_id=None):
             evidence[item["goal_id"]].append(item)
         prefs = preferences(conn, owner)
         goals = [goal_view(row, evidence[row["id"]], prefs["timezone"]) for row in rows]
+        slot = selected_slot(conn, owner, lesson_id, slot)
         plan = (
             conn.execute(
                 """SELECT id,title FROM learner_plans WHERE owner_user_id=? AND lesson_id=? AND ready=1""",
-                (owner, lesson_id),
+                (owner, slot),
             ).fetchone()
             if lesson_id
             else None

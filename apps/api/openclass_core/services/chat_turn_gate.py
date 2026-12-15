@@ -1,4 +1,6 @@
 from __future__ import annotations
+from openclass_core.services.course_context_projection import role_conversation
+
 import json
 from dataclasses import dataclass, field
 from typing import Callable
@@ -70,14 +72,16 @@ def build_turn_envelope(request: ChatRequest, *, lesson_id: str, selected_model:
     selection_kind = frozen_references[0].kind if frozen_references else None
     return TurnEnvelope(lesson_id=lesson_id, session_id=request.session_id, turn_id=request.turn_id, input_event_id=request.input_event_id, channel=request.channel, input_kind=request.input_kind, provider_reference=request.provider_reference, message=request.message, conversation=[turn.model_copy(deep=True) for turn in request.conversation], selected_model=selected_model.model_copy(deep=True), references=frozen_references, explicit_action=_explicit_action(request), interaction_mode=request.interaction_mode, board_generation_action=request.board_generation_action, teaching_action=request.teaching_action, board_task_confirmation=request.board_task_confirmation, has_selection=bool(frozen_references), selection_kind=selection_kind, has_multiple_selections=len(frozen_references) > 1, has_formula_ink=request.formula_ink is not None, has_attachments=bool(request.attachments), has_source_query_scope=request.source_query_scope is not None)
 
-def build_routing_payload(envelope: TurnEnvelope) -> dict[str, object]:
+def build_routing_payload(envelope: TurnEnvelope, *, answering=False) -> dict[str, object]:
     """Return only facts allowed into the board-free Turn Router prompt."""
-    return {'message': envelope.message, 'conversation': [turn.model_dump(mode='json') for turn in envelope.conversation], 'explicit_action': envelope.explicit_action, 'interaction_mode': envelope.interaction_mode, 'board_generation_action': envelope.board_generation_action, 'teaching_action': envelope.teaching_action, 'board_task_confirmation': envelope.board_task_confirmation, 'reference_count': len(envelope.references), 'reference_kinds': [reference.kind for reference in envelope.references], 'has_formula_ink': envelope.has_formula_ink, 'has_attachments': envelope.has_attachments, 'has_source_query_scope': envelope.has_source_query_scope}
+    return {'message': envelope.message, 'conversation': [turn.model_dump(mode='json') for turn in role_conversation(envelope.conversation, selected=answering)], 'explicit_action': envelope.explicit_action, 'interaction_mode': envelope.interaction_mode, 'board_generation_action': envelope.board_generation_action, 'teaching_action': envelope.teaching_action, 'board_task_confirmation': envelope.board_task_confirmation, 'reference_count': len(envelope.references), 'reference_kinds': [reference.kind for reference in envelope.references], 'has_formula_ink': envelope.has_formula_ink, 'has_attachments': envelope.has_attachments, 'has_source_query_scope': envelope.has_source_query_scope}
 
 def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None) -> TurnGateResult:
     selection = resolve_text_model_selection(request.text_model, user_id=user_id)
-    envelope = build_turn_envelope(request, lesson_id=lesson_id, selected_model=selection)
+    from .course_summary import prepare
     adapter = build_ai_execution_adapter(selection, owner_user_id=user_id)
+    prepare(request, selection, adapter, user_id)
+    envelope = build_turn_envelope(request, lesson_id=lesson_id, selected_model=selection)
     explicit_signals = _explicit_learning_signals(envelope)
     from openclass_core.services.existing_board.confirmation import standalone_confirmation, requests_followup_explanation
     if standalone_confirmation(request):
@@ -152,7 +156,7 @@ def complete_non_learning_turn(lesson_id: str, request: ChatRequest, gate: TurnG
             return
         streamed = True
         on_delta(delta)
-    response = gate.adapter.complete_text(system_prompt=ORDINARY_CHAT_INSTRUCTIONS if gate.decision.intent == 'ordinary_chat' else UNCLEAR_TURN_INSTRUCTIONS, user_prompt=json.dumps(build_routing_payload(gate.envelope), ensure_ascii=False, separators=(',', ':')), is_cancelled=is_cancelled, on_activity=on_agent_activity, on_text_delta=publish_delta, **{'allow_live_web_search': True} if allow_live_web_search else {})
+    response = gate.adapter.complete_text(system_prompt=ORDINARY_CHAT_INSTRUCTIONS if gate.decision.intent == 'ordinary_chat' else UNCLEAR_TURN_INSTRUCTIONS, user_prompt=json.dumps(build_routing_payload(gate.envelope, answering=True), ensure_ascii=False, separators=(',', ':')), is_cancelled=is_cancelled, on_activity=on_agent_activity, on_text_delta=publish_delta, **{'allow_live_web_search': True} if allow_live_web_search else {})
     chatbot_message = response.output_text.strip()
     if not chatbot_message:
         raise CodexAppServerError('The board-free Chatbot completed without a response')

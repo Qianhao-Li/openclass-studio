@@ -1,5 +1,6 @@
 from __future__ import annotations
 from openclass_core.services.lesson_access import lesson_workspace
+from .course_context_projection import current_inputs, selected_board_context
 from openclass_core.services.learner.continuity import teaching_input
 import base64
 import copy
@@ -362,6 +363,12 @@ def _merge_handoff_context(lesson) -> str:
     metadata = head.metadata if isinstance(head.metadata, dict) else {}
     if metadata.get('reset_codex_thread') is not True:
         return ''
+    inputs = current_inputs()
+    if inputs is not None:
+        return "Saved merge context (data): " + json.dumps({
+            "branch": inputs.plan.branch, "reading_tip": inputs.plan.scope_end,
+            "origin_branches": sorted(inputs.plan.origin_branches), "current_document": inputs.plan.current_document,
+        }, ensure_ascii=False)
     target_head_id = metadata.get('merge_target_head_commit_id')
     source_head_id = metadata.get('merge_source_head_commit_id')
     if not isinstance(target_head_id, str) or not isinstance(source_head_id, str):
@@ -404,7 +411,7 @@ def _run_frozen_board_generation(*, user_id: str, model: str, requirement: Learn
 
         def turn_is_cancelled() -> bool:
             return quota_exceeded.is_set() or bool(is_cancelled and is_cancelled())
-        payload = {'learning_requirement': requirement_for_model(requirement), 'teaching_plan': teaching_plan, 'content_extent': content_extent, 'visual_manifest': visual_manifest or []}
+        payload = {**selected_board_context(), 'learning_requirement': requirement_for_model(requirement), 'teaching_plan': teaching_plan, 'content_extent': content_extent, 'visual_manifest': visual_manifest or []}
         try:
             result = run_codex_thread_turn(user_id=user_id, model=model, cwd=workspace_path, user_prompt='Frozen board-generation payload (use frozen_evidence.metadata.citation_numbers as readable [^n] references; never output internal IDs):\n' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')), developer_instructions=BOARD_GENERATION_DEVELOPER_INSTRUCTIONS, thread_id=None, image_urls=image_inputs, timeout_seconds=CODEX_BOARD_GENERATION_TIMEOUT_SECONDS, on_delta=None, on_activity=on_activity, is_cancelled=turn_is_cancelled)
         finally:

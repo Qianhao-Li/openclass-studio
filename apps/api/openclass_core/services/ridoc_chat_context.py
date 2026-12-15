@@ -82,10 +82,17 @@ def authoritative_conversation(archive: RidocArchiveV3, lesson_id: str, *, paren
         raise RidocV3Error('RIDOC lesson is unavailable')
     sequence = sequence_at_node(archive, lesson_id, parent_id) if parent_id else branch_sequence(archive, lesson_id)
     messages = [archive.nodes[f'{lesson_id}/{node_id}'] for node_id in sequence if isinstance(archive.nodes[f'{lesson_id}/{node_id}'], RidocMessageNode)]
-    return [turn for node in messages[-4:] for turn in (ConversationTurn(role='user', content=node.user_message), ConversationTurn(role='assistant', content=node.assistant_message))]
+    return [turn for node in messages for turn in (ConversationTurn(role='user', content=node.user_message), ConversationTurn(role='user' if node.assistant_source == 'manual' else 'assistant', content=node.assistant_message))]
 
-def request_with_authoritative_conversation(request: ChatRequest, archive: RidocArchiveV3, lesson_id: str, *, parent_id: str | None=None) -> ChatRequest:
-    return request.model_copy(update={'conversation': authoritative_conversation(archive, lesson_id, parent_id=parent_id)})
+def request_with_authoritative_conversation(request: ChatRequest, archive: RidocArchiveV3, lesson_id: str, *, parent_id: str | None=None, actor: str | None=None) -> ChatRequest:
+    from .course_context import ContextPlan
+    from .course_context_projection import CourseInputs
+    from .course_summary import turns_for
+    plan = ContextPlan(archive, lesson_id, request, parent_id, actor=actor)
+    prepared = request.model_copy(update={"conversation": [turn for ex in plan.exchanges.values() for turn in turns_for(ex)]})
+    plan.bind_selections(prepared)
+    prepared._course_inputs = CourseInputs(plan, request.message)
+    return prepared
 
 def guard_cached_response(response: ChatResponse) -> ChatResponse:
     context = _CURRENT_CONTEXT.get()
@@ -119,4 +126,4 @@ def authoritative_routing_request(lesson_id: str, request: ChatRequest, *, user_
     if request.history_branch_action is not None:
         action = request.history_branch_action
         _, parent_id = resolve_conversation_branch_parent(archive, lesson_id, action.kind, action.source_node_id)
-    return request_with_authoritative_conversation(request, archive, lesson_id, parent_id=parent_id)
+    return request_with_authoritative_conversation(request, archive, lesson_id, parent_id=parent_id, actor=getattr(store, "actor_user_id", user_id))

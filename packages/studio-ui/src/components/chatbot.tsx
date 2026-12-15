@@ -1,5 +1,6 @@
 "use client";
 
+import { CourseSources, type courseSources } from "./course-studio/course-context-sources";
 import { sourceCitationDisplayNumber } from "./course-studio/chat-source-references";
 import { ChatSelectionPreviews, selectionPreviewText } from "./course-studio/chat-selection-previews";
 
@@ -180,6 +181,8 @@ function AgentActivityTimeline({ events, isPending }: { events: AgentActivityEve
 }
 
 export function CourseChatMessage({
+  courseSources: basis,
+  locateCourseSource,
   message,
   onContinueTeaching,
   onFollowUpSuggestion,
@@ -192,6 +195,8 @@ export function CourseChatMessage({
   isEditDisabled = false,
   ...actions
 }: MessageActionsProps & {
+  courseSources?: ReturnType<typeof courseSources>;
+  locateCourseSource?: (node: string, question: boolean) => boolean;
   message: CourseChatMessageView;
   onContinueTeaching?: () => void;
   onFollowUpSuggestion?: (suggestion: string) => void;
@@ -342,6 +347,7 @@ export function CourseChatMessage({
           </details>
         ) : null}
 
+        {isAssistant && !isPending && !isError && basis && <CourseSources sources={basis} locate={locateCourseSource} />}
         {isAssistant && !isPending && !isError && sourceCitations.length ? (
           <details className="group/source-basis overflow-hidden rounded-xl border border-blue-100 bg-blue-50/40">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-blue-700 [&::-webkit-details-marker]:hidden">

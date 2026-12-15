@@ -113,15 +113,16 @@ def _document_at(archive: RidocArchiveV3, lesson_id: str, node_id: str) -> Board
     node = _node(archive, lesson_id, node_id)
     return BoardDocument.model_validate(archive.documents[_node_document_ref(node)])
 
-def _write_input_state(archive: RidocArchiveV3, lesson_id: str, node_ids: list[str], parent_id: str) -> dict[str, Any]:
+def _write_input_state(archive: RidocArchiveV3, lesson_id: str, node_ids: list[str], parent_id: str, *, branch_name=None) -> dict[str, Any]:
     if is_v34(archive):
-        return saved_replay(archive, lesson_id, node_ids)
+        return saved_replay(archive, lesson_id, node_ids, branch_name=branch_name)
     legacy = any((isinstance(_node(archive, lesson_id, identity), RidocMergeEventNode) for identity in node_ids))
     if legacy:
         return {'document': _document_at(archive, lesson_id, parent_id), 'versions': {}, 'document_version': parent_id, 'structure_version': parent_id, 'legacy': True}
     return {**require_replay(replay_sequence(archive, lesson_id, node_ids)), 'legacy': False}
 
 def resolve_history_branch_parent(archive: RidocArchiveV3, lesson_id: str, action_kind: Literal['regenerate', 'fork'], source_node_id: str) -> tuple[RidocMessageNode, str]:
+    from .ridoc_learning_sequence import conversation_prefix
     source = _node(archive, lesson_id, source_node_id)
     if not isinstance(source, RidocMessageNode):
         raise RidocV3Error('RIDOC conversation branches require a complete source M')
@@ -136,16 +137,32 @@ def resolve_history_branch_parent(archive: RidocArchiveV3, lesson_id: str, actio
                 branch = next((branch for branch in graph.branches.values() if source.id in branch.learning_node_ids), None)
                 context = branch.learning_node_ids[:branch.learning_node_ids.index(source.id)] if branch else []
             parent_id = next((identity for identity in reversed(context) if f'{lesson_id}/{identity}' in archive.nodes), graph.node_order[0])
-        return (source, parent_id)
+        return source, conversation_prefix(archive, lesson_id, source_node_id, action_kind, parent_id)[1][-1]
     if action_kind != 'fork':
         raise RidocV3Error('Unknown RIDOC conversation branch action')
     linked_changes = [node for node in archive.nodes.values() if isinstance(node, RidocDocumentNode) and node.lesson_id == lesson_id and (node.transaction_id == source.transaction_id) and (source.id in node.parent_ids)]
     if len(linked_changes) > 1:
         raise RidocV3Error('RIDOC source M has ambiguous linked document changes')
-    return (source, linked_changes[0].id if linked_changes else source.id)
+    return source, conversation_prefix(archive, lesson_id, source_node_id, action_kind, linked_changes[0].id if linked_changes else source.id)[1][-1]
 
 def resolve_conversation_branch_parent(archive: RidocArchiveV3, lesson_id: str, action_kind: Literal['regenerate', 'fork'], source_node_id: str) -> tuple[RidocMessageNode, str]:
     return resolve_history_branch_parent(archive, lesson_id, action_kind, source_node_id)
+
+def document_for_history_action(archive, lesson_id, kind, source_id):
+    from .ridoc_learning_sequence import conversation_prefix
+    _, parent = resolve_history_branch_parent(archive, lesson_id, kind, source_id)
+    name, path = conversation_prefix(archive, lesson_id, source_id, kind, parent)
+    return _write_input_state(archive, lesson_id, path, parent, branch_name=name)["document"]
+
+
+def _inherit_history_state(branch, original, sequence):
+    branch.document_occurrences = {key: original.document_occurrences[key].model_copy(deep=True)
+                                   for key in sequence if key in original.document_occurrences}
+    branch.learning_order_merged = original.learning_order_merged
+    if sequence == original.learning_node_ids and original.document_cursor_node_id is None:
+        branch.current_state_ref = original.current_state_ref
+        branch.current_trace_ref = original.current_trace_ref
+
 
 def _create_history_branch(graph: RidocLessonGraph, *, source_node: RidocMessageNode, parent_id: str, action_kind: Literal['regenerate', 'fork']) -> tuple[str, RidocBranch]:
     timestamp = now_iso().replace('-', '').replace(':', '')
@@ -157,12 +174,17 @@ def _create_history_branch(graph: RidocLessonGraph, *, source_node: RidocMessage
     while branch_name in graph.branches:
         branch_name = f'{base_name}-{suffix}'
         suffix += 1
-    branch = RidocBranch(name=branch_name, head_node_id=parent_id, base_node_id=parent_id, document_occurrences={key: value.model_copy(deep=True) for key, value in graph.branches[graph.current_branch if parent_id in graph.branches[graph.current_branch].learning_node_ids else source_node.branch_name if source_node.branch_name in graph.branches else graph.current_branch].document_occurrences.items()})
+    branch = RidocBranch(name=branch_name, head_node_id=parent_id, base_node_id=parent_id)
     graph.branches[branch_name] = branch
     graph.current_branch = branch_name
     return (branch_name, branch)
 
 def document_at_history_node(archive: RidocArchiveV3, lesson_id: str, node_id: str) -> BoardDocument:
+    if is_v34(archive):
+        from openclass_core.services.ridoc_learning_sequence import branch_at
+        name = branch_at(archive, lesson_id, node_id)
+        ids = sequence_at_node(archive, lesson_id, node_id)
+        return saved_replay(archive, lesson_id, ids, branch_name=name)["document"].model_copy(deep=True)
     graph = _graph(archive, lesson_id)
     if graph.branches[graph.current_branch].learning_node_ids:
         return require_replay(replay_sequence(archive, lesson_id, sequence_at_node(archive, lesson_id, node_id)))['document'].model_copy(deep=True)
@@ -216,6 +238,12 @@ def materialize_course_package(archive: RidocArchiveV3, *, index: RidocPackageIn
     for lesson_id in ([only_lesson_id] if only_lesson_id else archive.package.lesson_order):
         graph = archive.package.lessons[lesson_id]
         commits: list[CommitRecord] = []
+        from .course_context_refs import reference_views
+        from .course_dependencies import review_impacts
+        ordered_path = branch_sequence(archive, lesson_id)
+        membership = set(ordered_path)
+        current_digest = None
+        impacts = {}
         for node_id in graph.node_order:
             node = _node(archive, lesson_id, node_id)
             snapshot = _document_at(archive, lesson_id, node_id)
@@ -224,6 +252,18 @@ def materialize_course_package(archive: RidocArchiveV3, *, index: RidocPackageIn
                 if node.branch_origin_kind and node.branch_origin_node_id:
                     origin_label = ('Regenerated from' if node.branch_origin_kind == 'regenerate' else 'Branched from') + f' {node.branch_origin_node_id[-10:]} · '
                 metadata = {'kind': 'basic_chat', 'history_node_kind': 'chat', 'history_node_title': node.user_message, 'history_node_summary': node.assistant_message, 'user_message': node.user_message, 'assistant_message': node.assistant_message, 'assistant_message_source': node.assistant_source, 'transaction_id': node.transaction_id, 'ridoc_native': True, 'history_branch_action': node.branch_origin_kind, 'history_branch_source_node_id': node.branch_origin_node_id}
+                if node.decision_metadata.get("course_references"):
+                    if current_digest is None:
+                        current_digest = content_hash(current_branch_document(archive, lesson_id))
+                        impacts = review_impacts({k: _node(archive, lesson_id, k) for k in ordered_path}, current_digest)
+                    views = reference_views(archive, lesson_id, node, membership, current_digest)
+                    if node.id in impacts:
+                        impact = impacts[node.id]
+                        for view in views:
+                            if view["node_id"] == impact["via"] and view["relation"] == "uses":
+                                view["review_reason"] = impact["reason"]
+                                view["correction_id"] = impact.get("correction")
+                    metadata["course_context_sources"] = views
                 citations = source_citations_for_node(archive, node)
                 if citations:
                     metadata['source_citations'] = [citation.model_dump(mode='json') for citation in citations]
@@ -545,8 +585,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             if new_lesson is not None:
                 base = new_lesson.board_document
             elif branch_action_kind is not None:
-                _, parent = resolve_history_branch_parent(current, lesson_id, branch_action_kind, branch_source_node_id)
-                base = document_at_history_node(current, lesson_id, parent)
+                base = document_for_history_action(current, lesson_id, branch_action_kind, branch_source_node_id)
             else:
                 base = current_branch_document(current, lesson_id)
             document = review_board_change(base, document.model_copy(update={"title": base.title}),
@@ -586,19 +625,21 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             branch = graph.branches[branch_name]
             parent_id = continuation_node_id(archive, lesson_id) if is_v34(archive) else branch.head_node_id
             input_sequence = branch_sequence(archive, lesson_id)
-            inherited_merged = branch.learning_order_merged
             source_node: RidocMessageNode | None = None
             if branch_action_kind is not None:
                 source_node, parent_id = resolve_history_branch_parent(archive, lesson_id, branch_action_kind, branch_source_node_id)
                 if branch_action_kind == 'regenerate' and user != source_node.user_message:
                     raise RidocV3Error('RIDOC regenerated answers must reuse the original user message')
-                input_sequence = sequence_at_node(archive, lesson_id, parent_id)
+                from .ridoc_learning_sequence import conversation_prefix
+                source_branch, input_sequence = conversation_prefix(
+                    archive, lesson_id, source_node.id, branch_action_kind, parent_id)
                 branch_name, branch = _create_history_branch(graph, source_node=source_node, parent_id=parent_id, action_kind=branch_action_kind)
-                branch.learning_order_merged = inherited_merged
+                _inherit_history_state(branch, graph.branches[source_branch], input_sequence)
             elif branch.document_cursor_node_id is not None and document_history_state(archive, lesson_id)['withdrawn_node_ids']:
                 input_sequence = applied_branch_sequence(archive, lesson_id)
                 branch_name, branch = create_document_divergence_branch(graph, transaction)
-            input_state = _write_input_state(archive, lesson_id, input_sequence, parent_id)
+            input_state = _write_input_state(archive, lesson_id, input_sequence, parent_id,
+                                             branch_name=source_branch if branch_action_kind else None)
             current_document = input_state['document']
             result_document = document.model_copy(update={'title': current_document.title}) if document is not None else None
             projected_refs = set()
@@ -613,7 +654,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             current_ref = store_document(archive.documents, current_document)
             identity = hashlib.sha256(transaction.encode('utf-8')).hexdigest()[:24]
             message_id = f'm_{identity}'
-            message = RidocMessageNode(id=message_id, lesson_id=lesson_id, branch_name=branch_name, parent_ids=[parent_id], created_at=now_iso(), transaction_id=transaction, user_message=user, assistant_message=assistant, assistant_source=assistant_source, document_ref=current_ref, evidence_ids=list(evidence_ids or []), resource_refs=list(resource_refs or []), decision_metadata={**(decision_metadata or {}), **({'origin_lesson_id': origin_lesson_id, 'destination_lesson_id': lesson_id} if new_lesson is not None else {})}, branch_origin_kind=branch_action_kind, branch_origin_node_id=source_node.id if source_node is not None else '', learning_context_node_ids=[] if input_state['legacy'] else input_sequence)
+            message = RidocMessageNode(id=message_id, lesson_id=lesson_id, branch_name=branch_name, parent_ids=[parent_id], created_at=now_iso(), transaction_id=transaction, user_message=user, assistant_message=assistant, assistant_source=assistant_source, document_ref=current_ref, evidence_ids=list(evidence_ids or []), resource_refs=list(resource_refs or []), decision_metadata={**(decision_metadata or {}), "author_user_id": owner_user_id, **({'origin_lesson_id': origin_lesson_id, 'destination_lesson_id': lesson_id} if new_lesson is not None else {})}, branch_origin_kind=branch_action_kind, branch_origin_node_id=source_node.id if source_node is not None else '', learning_context_node_ids=[] if input_state['legacy'] else input_sequence)
             archive.nodes[f'{lesson_id}/{message_id}'] = message
             if is_v34(archive):
                 capture_node(archive, message, input_state)
@@ -717,6 +758,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                     connection.execute('DELETE FROM ridoc_lesson_index WHERE owner_user_id=? AND package_id=?', (owner_user_id, package_id))
                     connection.execute('DELETE FROM ridoc_runtime_turns WHERE owner_user_id=? AND package_id=?', (owner_user_id, package_id))
                     connection.execute('DELETE FROM ridoc_lesson_runtime WHERE owner_user_id=? AND package_id=?', (owner_user_id, package_id))
+                    connection.execute('DELETE FROM pi_course_checkpoints WHERE owner_user_id=? AND package_id=?', (owner_user_id, package_id))
                     connection.execute('DELETE FROM ridoc_merge_sessions WHERE owner_user_id=? AND package_id=?', (owner_user_id, package_id))
                     connection.execute('DELETE FROM ridoc_package_index WHERE owner_user_id=? AND package_id=?', (owner_user_id, package_id))
                     connection.execute('\n                        UPDATE ridoc_workspace_meta\n                        SET active_package_id=NULL, updated_at=?\n                        WHERE owner_user_id=? AND active_package_id=?\n                        ', (now_iso(), owner_user_id, package_id))
@@ -966,8 +1008,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
         if current.revision is None or current.revision.value != expected_revision:
             raise RidocV3ConflictError('RIDOC revision changed; reload before saving')
         if branch_action_kind is not None:
-            _, parent = resolve_history_branch_parent(current, lesson_id, branch_action_kind, branch_source_node_id)
-            checked_base = document_at_history_node(current, lesson_id, parent)
+            checked_base = document_for_history_action(current, lesson_id, branch_action_kind, branch_source_node_id)
         else:
             checked_base = current_branch_document(current, lesson_id)
         result_document, resources = candidate(checked_base, current)
@@ -979,16 +1020,17 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             branch = graph.branches[branch_name]
             parent_id = continuation_node_id(archive, lesson_id) if is_v34(archive) else branch.head_node_id
             input_sequence = branch_sequence(archive, lesson_id)
-            inherited_merged = branch.learning_order_merged
             source_node: RidocMessageNode | None = None
             diverging = False
             if branch_action_kind is not None:
                 source_node, parent_id = resolve_history_branch_parent(archive, lesson_id, branch_action_kind, branch_source_node_id)
-                input_sequence = sequence_at_node(archive, lesson_id, parent_id)
+                from .ridoc_learning_sequence import conversation_prefix
+                source_branch, input_sequence = conversation_prefix(archive, lesson_id, source_node.id, branch_action_kind, parent_id)
             elif branch.document_cursor_node_id is not None and document_history_state(archive, lesson_id)['withdrawn_node_ids']:
                 input_sequence = applied_branch_sequence(archive, lesson_id)
                 diverging = True
-            input_state = _write_input_state(archive, lesson_id, input_sequence, parent_id)
+            input_state = _write_input_state(archive, lesson_id, input_sequence, parent_id,
+                                             branch_name=source_branch if branch_action_kind else None)
             current_document = input_state['document']
             if current_document != checked_base:
                 raise RidocV3ConflictError("The checked board no longer matches the document being edited")
@@ -1002,7 +1044,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                 return
             if branch_action_kind is not None and source_node is not None:
                 branch_name, branch = _create_history_branch(graph, source_node=source_node, parent_id=parent_id, action_kind=branch_action_kind)
-                branch.learning_order_merged = inherited_merged
+                _inherit_history_state(branch, graph.branches[source_branch], input_sequence)
             elif diverging:
                 branch_name, branch = create_document_divergence_branch(graph, transaction)
             archive.assets.update(resources)
