@@ -148,7 +148,8 @@ def plan_existing_board_mutation(*, authorized_paragraph=False, repair_reason=""
     safe_task = _validate_complete_task(board_task, current_commit_id=current_commit_id, current_document_hash=current_document_hash)
     safe_focus, safe_insertion = _validate_location(board_task, resolved_focus=resolved_focus, content_absent_insertion=content_absent_insertion, parent_heading_path=safe_parent_path)
     authorized_write_positions = _authorized_write_positions(safe_focus=safe_focus, safe_insertion=safe_insertion, requested_position=resolved_insertion_position(board_task))
-    payload = {'board_task_requirement_sheet': safe_task.model_dump(mode='json'), 'resolved_target': safe_focus.model_dump(mode='json') if safe_focus is not None else None, 'confirmed_content_absent_insertion': safe_insertion.model_dump(mode='json') if safe_insertion is not None else None, 'current_commit_id': current_commit_id, 'current_document_hash': current_document_hash, 'controlled_parent_heading_path': safe_parent_path, 'authorized_write_positions': authorized_write_positions}
+    from ..course_context_projection import selected_board_context
+    payload = {**selected_board_context(), 'board_task_requirement_sheet': safe_task.model_dump(mode='json'), 'resolved_target': safe_focus.model_dump(mode='json') if safe_focus is not None else None, 'confirmed_content_absent_insertion': safe_insertion.model_dump(mode='json') if safe_insertion is not None else None, 'current_commit_id': current_commit_id, 'current_document_hash': current_document_hash, 'controlled_parent_heading_path': safe_parent_path, 'authorized_write_positions': authorized_write_positions}
     from openclass_core.services.interactive_visuals.local_presentation import prepare_task_outline
     from .passage_target import prose_replacement
     if prose_replacement(board_task):

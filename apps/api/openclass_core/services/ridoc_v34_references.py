@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from openclass_core.services.ridoc_versions import RANGE_VERSIONS
+from .course_context_refs import content_reference_ids
 from copy import deepcopy
 from typing import Any, Iterator
 from openclass_core.services.ridoc_v3 import RidocArchiveV3, RidocDocumentNode, RidocMessageNode, RidocV3Error
@@ -41,7 +42,7 @@ def reference_impact(archive: RidocArchiveV3, lesson_id: str, node_id: str) -> l
     for node in archive.nodes.values():
         if node.lesson_id != lesson_id or node.id == node_id:
             continue
-        role_set = {role for role, identity in node_reference_ids(node) if identity == node_id}
+        role_set = {role for role, identity in (*node_reference_ids(node), *content_reference_ids(node)) if identity == node_id}
         if any((node_id in state_producers(archive.document_states[ref]) for ref in (node.input_state_ref, node.output_state_ref) if ref)):
             role_set.add('original_state')
         roles = sorted(role_set)

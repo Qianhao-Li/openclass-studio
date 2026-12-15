@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 import hashlib
 import json
 import logging
@@ -97,3 +98,25 @@ def dense_ranks(query, passages, *, owner):
         return [], False
     finally:
         _guard.release()
+
+
+# Loading the optional model can outlast a chat turn's retrieval allowance. Keep
+# that worker warm, never queue a backlog, and never reuse another query's response.
+_chat_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="course-lookup")
+_chat_slot = threading.BoundedSemaphore(1)
+
+
+def bounded_dense_ranks(query, passages, *, owner, wait_seconds=1.5):
+    if not _directory() or not _chat_slot.acquire(blocking=False):
+        return [], False
+    try:
+        job = _chat_worker.submit(dense_ranks, query, passages, owner=owner)
+    except RuntimeError:
+        _chat_slot.release()
+        return [], False
+    slot = _chat_slot
+    job.add_done_callback(lambda _: slot.release())
+    try:
+        return job.result(timeout=wait_seconds)
+    except FutureTimeout:
+        return [], False

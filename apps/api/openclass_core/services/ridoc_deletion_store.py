@@ -10,25 +10,32 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from .course_summary_cache import SCHEMA as SUMMARY_SCHEMA
 from openclass_core.models import now_iso
 from openclass_core.services.ridoc_v3 import RidocV3ConflictError, RidocV3Error
 
 class RidocDeletedTurnError(RidocV3Error):
     """A consumed input cannot recreate a deliberately deleted exchange."""
 
-def advance_history_context(conn: sqlite3.Connection, owner: str, scope: str, lesson: str) -> None:
+def advance_history_context(conn: sqlite3.Connection, owner: str, scope: str, lesson: str, *, keep_order_prefixes=False) -> None:
     """Invalidate runtime context in the caller's completed-edit transaction."""
     conn.execute('INSERT INTO ridoc_context_epochs VALUES (?,?,?,1) ON CONFLICT(owner_id,scope_id,lesson_id) DO UPDATE SET epoch=epoch+1', (owner, scope, lesson))
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    for table in ('ridoc_lesson_runtime', 'ridoc_runtime_turns'):
+    if keep_order_prefixes and "pi_course_checkpoints" in tables:
+        conn.execute("""UPDATE pi_course_checkpoints SET epoch=(SELECT epoch FROM ridoc_context_epochs
+                        WHERE owner_id=? AND scope_id=? AND lesson_id=?) WHERE owner_user_id=? AND package_id=?
+                        AND lesson_id=? AND kind='summary_fragment'""", (owner, scope, lesson) * 2)
+    for table in ('ridoc_lesson_runtime', 'ridoc_runtime_turns', 'pi_course_checkpoints'):
         if table in tables:
-            conn.execute(f'DELETE FROM {table} WHERE owner_user_id=? AND package_id=? AND lesson_id=?', (owner, scope, lesson))
+            keep = " AND kind!='summary_fragment'" if table == 'pi_course_checkpoints' and keep_order_prefixes else ''
+            conn.execute(f'DELETE FROM {table} WHERE owner_user_id=? AND package_id=? AND lesson_id=?{keep}', (owner, scope, lesson))
 
 class RidocDeletionJournal:
 
     def __init__(self, database_path: Path) -> None:
         self.database_path = database_path
         with self.connect() as conn:
+            conn.execute(SUMMARY_SCHEMA)
             conn.executescript('\n                CREATE TABLE IF NOT EXISTS ridoc_deletions (\n                    owner_id TEXT NOT NULL, scope_id TEXT NOT NULL,\n                    mutation_id TEXT NOT NULL, lesson_id TEXT NOT NULL,\n                    node_id TEXT NOT NULL, transaction_id TEXT NOT NULL,\n                    old_revision TEXT NOT NULL, new_revision TEXT NOT NULL,\n                    state TEXT NOT NULL, result_json TEXT NOT NULL,\n                    created_at TEXT NOT NULL,\n                    PRIMARY KEY(owner_id, scope_id, mutation_id)\n                );\n                CREATE TABLE IF NOT EXISTS ridoc_deleted_turns (\n                    owner_id TEXT NOT NULL, scope_id TEXT NOT NULL,\n                    lesson_id TEXT NOT NULL, transaction_id TEXT NOT NULL,\n                    PRIMARY KEY(owner_id, scope_id, lesson_id, transaction_id)\n                );\n                CREATE TABLE IF NOT EXISTS ridoc_turn_input_identities (\n                    owner_id TEXT NOT NULL, scope_id TEXT NOT NULL,\n                    lesson_id TEXT NOT NULL, transaction_id TEXT NOT NULL,\n                    session_id TEXT NOT NULL, input_event_id TEXT NOT NULL,\n                    PRIMARY KEY(owner_id, scope_id, lesson_id, transaction_id),\n                    UNIQUE(owner_id, scope_id, session_id, input_event_id)\n                );\n                CREATE TABLE IF NOT EXISTS ridoc_context_epochs (\n                    owner_id TEXT NOT NULL, scope_id TEXT NOT NULL,\n                    lesson_id TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,\n                    PRIMARY KEY(owner_id, scope_id, lesson_id)\n                );\n            ')
 
     @contextmanager

@@ -12,6 +12,7 @@ from openclass_core.services.ridoc_v3 import RidocMessageNode
 
 from .classroom import identity, initialize_zone, private_classroom, record
 from .models import Input
+from .plan_scope import active_slot, selected_slot
 from .store import connection, digest, lock, stamp
 
 log = logging.getLogger(__name__)
@@ -222,6 +223,9 @@ def matching_exchange(owner, lesson, request, response):
         for node_id in reversed(ids[:-1]):
             m = archive.nodes[f"{lesson}/{node_id}"]
             if isinstance(m, RidocMessageNode):
+                from ..course_memory import attribution
+                if attribution(m, owner) != "self":
+                    continue
                 pairs.append((m.id, m.user_message, m.assistant_message, m.created_at))
                 if len(pairs) == 8:
                     break
@@ -351,7 +355,7 @@ def capture(owner, lesson, request, response):
                     """SELECT g.id,g.title FROM learner_plans p
                 JOIN learner_plan_goals b ON b.plan_id=p.id JOIN learner_goals g ON g.id=b.goal_id AND g.owner_user_id=p.owner_user_id
                 WHERE p.owner_user_id=? AND p.lesson_id=? AND p.ready=1 AND g.retained=1""",
-                    (owner, lesson),
+                    (owner, selected_slot(conn, owner, lesson, active_slot(owner, lesson))),
                 )
             }
         exchange = matching_exchange(owner, lesson, request, response)

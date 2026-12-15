@@ -7,6 +7,12 @@ be embedded in the hosted OpenClass platform.
 
 Studio reads RIDOC 3.8 courses with independent History changes, named chart series and cross-table calculations. Editing a source cell updates its declared dependents in calculation order. Pending reviews show the affected explanation or question and the current readings; each confirmation binds to those readings. Earlier RIDOC courses remain readable.
 
+## Course references and branches
+
+In the chat composer, a selected passage or History node can be a quotation, a premise or a replacement. Expand **Course references** under a reply to see its sources and board versions. A missing or changed source is marked unavailable. Saved pointers use the original text version and Unicode range, so they continue to identify the selected passage after reordering and transfer.
+
+Studio restores the selected Lesson path, keeps original question context and the current board distinct, and reads relevant passages from that path. Long conversations are summarized with the selected model connection. Verified prefix summaries stay in local runtime storage. Reading and inspecting an imported course works offline.
+
 ## Run locally
 
 Follow a review-course link to practise from saved passages, assess an answer, search earlier learning or open a new review course for the same goals. Practice is private to this local profile. Saved-passage recall works offline; new AI questions use the selected model connection.
@@ -113,3 +119,9 @@ These counts describe reviewed teaching steps. Measure learner progress independ
 ### Course investigation and revision
 
 In a saved multi-lesson course, ask for a comparison across lessons or send `/course` followed by the question. Use `/course-edit` followed by the requested corrections for a reviewable preview of supported text and formula changes. Confirm with the displayed `/apply` command or use `/discard`. If the course changes, request a fresh preview. Batch edits never span separate course packages. Local operation uses the selected model with structured decisions and the existing RIDOC save boundary. Model access remains optional. Temporary draft checkpoints are scoped to the course and expire after 24 hours.
+
+## 课程节点记忆与前提复核
+
+重新生成按所选问答在当前学习路径上的位置截取前文，旧答案和后面的问答留在原路径。回读会区分生成时的前文、当前顺序及文档版本。打开回答下的「课程依据」可以查看出处、定位本路径上的原文。选择聊天片段时可以指定「引用」「作为前提」或「替代原结论」。替代关系涉及已使用的同一范围时，使用该前提的结论及间接依赖它的推导会提示复核。原答案会保留。单纯引用或检索不会建立推导依赖。
+
+回读仅在获准的课节和路径内按编号、轮次、记录日期和用词查找。已准备本地向量模型 multilingual-e5-small 时可以补充语义候选，模型不可用时沿用文字检索。跨分支只交付本轮明确选择的片段。历史板书交给获准的板书角色。本课的历史和学习目标分开保存。继承的其他作者发言标成课程材料，未知来源不作为当前学生的自述。在已有课节绑定的复习目标按分支隔离，单独创建的复习课程保留原有共享大纲。旧课程无需迁移。

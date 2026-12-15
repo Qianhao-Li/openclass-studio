@@ -5,6 +5,7 @@ from contextvars import ContextVar
 from contextlib import contextmanager
 
 from .classroom import identity, private_classroom
+from .plan_scope import active_slot, selected_slot
 from .store import attempts, connection, digest, new_key, owned, preferences, stamp
 from .policy import project
 
@@ -64,7 +65,9 @@ def prior_answers(conn, owner, goal_id, limit=4):
 def lesson_context(owner, lesson):
     if not private_classroom():
         return None
+    slot = active_slot(owner, lesson)
     with connection() as conn:
+        lesson = selected_slot(conn, owner, lesson, slot)
         goals = conn.execute(
             """SELECT g.id,g.title FROM learner_plans p JOIN learner_plan_goals b ON p.id=b.plan_id
              JOIN learner_goals g ON g.id=b.goal_id AND p.owner_user_id=g.owner_user_id
@@ -109,6 +112,9 @@ def bind_goals(owner, lesson, title, ids):
     if not private_classroom():
         raise missing()
     owned_lesson(owner, lesson)
+    slot = active_slot(owner, lesson)
+    if slot is None:
+        return []
     with connection(True, owner=owner) as conn:
         ids = list(dict.fromkeys(ids))[: preferences(conn, owner)["daily_limit"]]
         for gid in ids:
@@ -117,7 +123,7 @@ def bind_goals(owner, lesson, title, ids):
             return []
         plan = conn.execute(
             "SELECT id FROM learner_plans WHERE owner_user_id=? AND lesson_id=? AND ready=1",
-            (owner, lesson),
+            (owner, slot),
         ).fetchone()
         key = plan["id"] if plan else new_key("plan")
         if not plan:
@@ -126,12 +132,12 @@ def bind_goals(owner, lesson, title, ids):
                 (
                     key,
                     owner,
-                    identity("review-here", lesson),
-                    digest([lesson]),
+                    identity("review-here", slot),
+                    digest([slot]),
                     title[:240],
-                    lesson,
+                    slot,
                     "",
-                    "existing",
+                    "existing" if slot == lesson else "branch",
                     1,
                     stamp(),
                 ),

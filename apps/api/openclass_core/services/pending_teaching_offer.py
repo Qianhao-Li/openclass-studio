@@ -1,4 +1,6 @@
 from __future__ import annotations
+from openclass_core.services.course_context_projection import role_conversation
+
 import hashlib
 import json
 from collections.abc import Callable
@@ -98,7 +100,7 @@ def pending_teaching_offer_from_runtime_state(runtime_state: LessonRuntimeState 
     return PendingTeachingOffer(offer_id=f'teachingoffer_{legacy_identity}', invitation=invitation.strip(), requirement_run_id=_metadata_text(metadata, 'requirement_run_id'), requirement_version_id=_metadata_text(metadata, 'requirement_version_id'))
 
 def decide_pending_teaching_offer(*, adapter: AIExecutionAdapter, request: ChatRequest, offer: PendingTeachingOffer, on_activity: Callable[[AgentActivityEvent], None] | None=None) -> PendingTeachingOfferDecisionResult:
-    response = adapter.parse_structured(system_prompt=PENDING_TEACHING_OFFER_DECISION_INSTRUCTIONS, user_prompt=json.dumps({'current_message': request.message, 'recent_conversation': [turn.model_dump(mode='json') for turn in request.conversation[-12:]], 'pending_invitation': offer.invitation, 'invitation_kind': offer.kind, 'response_contract': PendingTeachingOfferDecision.model_json_schema()}, ensure_ascii=False, separators=(',', ':')), schema=PendingTeachingOfferDecision, on_activity=on_activity)
+    response = adapter.parse_structured(system_prompt=PENDING_TEACHING_OFFER_DECISION_INSTRUCTIONS, user_prompt=json.dumps({'current_message': request.message, 'recent_conversation': [turn.model_dump(mode='json') for turn in role_conversation(request.conversation)], 'pending_invitation': offer.invitation, 'invitation_kind': offer.kind, 'response_contract': PendingTeachingOfferDecision.model_json_schema()}, ensure_ascii=False, separators=(',', ':')), schema=PendingTeachingOfferDecision, on_activity=on_activity)
     decision = PendingTeachingOfferDecision.model_validate(response.output_parsed)
     if not decision.reason.strip():
         raise CodexAppServerError('The pending teaching invitation decision completed without a reason')
