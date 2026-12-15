@@ -608,6 +608,13 @@ select {
   outline: 2px solid rgba(15, 23, 42, 0.2);
 }
 
+/* ProseMirror can park the selection on the last atom before the reader
+   has focused the board. Only paint a selection during interaction. */
+.word-editor__content:not(:focus-within)
+  :is(.word-editor__image, .word-editor__resource-visual, .word-editor__interactive-visual).ProseMirror-selectednode {
+  outline: none;
+}
+
 .word-editor__teaching-focus-highlight {
   border-radius: 5px;
   background: rgba(252, 211, 77, 0.24);
@@ -1654,7 +1661,7 @@ select {
   font: 14px/1.5 system-ui, sans-serif;
 }
 @media (hover: hover) and (pointer: fine) {
-  .word-editor__interactive-visual:not(:hover, :focus-within, .is-expanded, .ProseMirror-selectednode) > .oc-figure-tools {
+  .word-editor__interactive-visual:not(:hover, :focus-within, .is-expanded) > .oc-figure-tools {
     opacity: 0;
   }
 }
