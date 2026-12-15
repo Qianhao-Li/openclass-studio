@@ -1244,8 +1244,25 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       method: "POST", body: JSON.stringify({ ids }),
     });
   },
-  pendingSourceImports(packageId: string) {
-    return request<{ items: SourceReceipt[] }>(`/api/packages/${packageId}/source-imports`);
+  async pendingSourceImports(packageId: string, signal?: AbortSignal) {
+    const path = `/api/packages/${encodeURIComponent(packageId)}/source-imports`;
+    const seen = new Set<string>();
+    const items: SourceReceipt[] = [];
+    let suffix = "";
+    do {
+      const page = await request<{items: SourceReceipt[]; next_before?: number | null; next_before_id?: string}>(
+        path + suffix, { signal }
+      );
+      if (!Array.isArray(page?.items)) break;
+      items.push(...page.items);
+      if (page.next_before == null) break;
+      suffix = "?" + new URLSearchParams({
+        before: String(page.next_before), before_id: page.next_before_id ?? "",
+      });
+      if (seen.has(suffix)) throw new Error("Invalid import cursor");
+      seen.add(suffix);
+    } while (!signal?.aborted);
+    return { items };
   },
   resumeSourceImport(packageId: string, item: SourceReceipt, signal: AbortSignal) {
     return resolveImport(item, item.import_request_id, id => request<SourceReceipt>(
@@ -1876,7 +1893,8 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
   cancelChatOnLesson(
     lessonId: string,
     payload: { session_id: string; input_event_id: string },
-    repositoryId?: string | null
+    repositoryId?: string | null,
+    signal?: AbortSignal
   ) {
     const path = repositoryId
       ? `/api/repositories/${encodeURIComponent(repositoryId)}/studio/lessons/${encodeURIComponent(lessonId)}/chat/cancel`
@@ -1884,7 +1902,7 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
     return request<{ status: "cancel_requested"; active: boolean }>(
       path,
       {
-        method: "POST",
+        method: "POST", signal,
         body: JSON.stringify(payload),
       }
     );
@@ -1892,14 +1910,15 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
   getChatTurnStatus(
     lessonId: string,
     payload: { session_id: string; input_event_id: string; turn_id?: string },
-    repositoryId?: string | null
+    repositoryId?: string | null,
+    signal?: AbortSignal
   ) {
     const query = new URLSearchParams(payload);
     const path = repositoryId
       ? `/api/repositories/${encodeURIComponent(repositoryId)}/studio/lessons/${encodeURIComponent(lessonId)}/chat/status?${query.toString()}`
       : `/api/lessons/${encodeURIComponent(lessonId)}/chat/status?${query.toString()}`;
     return request<{ status: "running" | "finished" } | { status: "failed"; message: string; board_validation?: BoardValidationFailure }>(
-      path
+      path, { signal }
     );
   },
   connectRealtime(lessonId: string, payload: RealtimeConnectPayload, repositoryId?: string | null) {

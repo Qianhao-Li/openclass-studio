@@ -1,5 +1,6 @@
 "use client";
 
+import { ApiRequestError } from "../../lib/api";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useWorkspacePrincipal } from "../../contexts/studio-host-context";
 import { useStudioApi } from "../../contexts/studio-api-context";
@@ -145,7 +146,7 @@ export function useSourceImports(
     const queue = queueRef.current;
     if (!queue || disabled || !packageId) return;
     let disposed = false;
-    void api.pendingSourceImports(packageId).then((result) => {
+    void api.pendingSourceImports(packageId, queue.controller.signal).then((result) => {
       if (disposed || queue !== queueRef.current || !Array.isArray(result?.items)) return;
       for (const item of result.items) {
         if (queue.local.has(item.import_request_id) || !["running", "queued", "needs_check"].includes(item.state)) continue;
@@ -165,7 +166,14 @@ export function useSourceImports(
             r.id === id ? { id, label, status: "failed", restored: true, error: error.message } : r) }));
         });
       }
-    }).catch(() => { /* The persisted source list still works on older hosts. */ });
+    }).catch((error: unknown) => {
+      if (disposed || queue !== queueRef.current || queue.controller.signal.aborted) return;
+      // Old servers do not implement the recovery endpoint.
+      if (error instanceof ApiRequestError && [404, 405].includes(error.status)) return;
+      const id = ++nextId.current;
+      setState(current => ({scope, requests: [...(current.scope === scope ? current.requests : []),
+        {id, label: "Sources", status: "failed", restored: true, error: "Unable to check pending imports. Refresh to check again."}]}));
+    });
     return () => { disposed = true; };
   }, [api, disabled, packageId, scope]);
 

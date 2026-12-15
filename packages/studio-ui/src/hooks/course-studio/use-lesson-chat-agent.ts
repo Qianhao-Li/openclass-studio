@@ -180,6 +180,7 @@ export function useLessonChatAgent({
   const currentNeedPending = false;
   const [latestBoardDecision, setLatestBoardDecision] = useState<BoardDecision | null>(null);
   const activeLessonIdRef = useRef<string | null>(activeLesson?.id ?? null);
+  const stopCheck = useRef<{lessonId: string; eventId: string} | null>(null);
   const activeChatTurnsRef = useRef<Map<string, ActiveChatTurn>>(new Map());
   const [chatBusyByLesson, setChatBusyByLesson] = useState<Record<string, ChatTurnBusyAction>>({});
   const textChatSessionIdsRef = useRef<Map<string, string>>(new Map());
@@ -659,6 +660,9 @@ export function useLessonChatAgent({
       }
     }
 
+    if (stopCheck.current?.lessonId === lessonId) {
+      stopCheck.current = null;
+    }
     activeChatTurnsRef.current.set(lessonId, activeTurn);
     setChatBusyByLesson((current) => ({ ...current, [lessonId]: busyActionName }));
     setBusyAction(busyActionName);
@@ -1184,13 +1188,29 @@ export function useLessonChatAgent({
     }
     activeTurn.abortRequested = true;
     const activeCancellation = activeTurn.cancellation;
-    if (activeCancellation) {
-      void api
-        .cancelChatOnLesson(activeCancellation.lessonId, {
-          session_id: activeCancellation.sessionId,
-          input_event_id: activeCancellation.inputEventId,
-        }, repositoryId)
-        .catch(() => undefined);
+    if (activeCancellation && lessonId) {
+      const identity = {
+        session_id: activeCancellation.sessionId,
+        input_event_id: activeCancellation.inputEventId,
+      };
+      const current = () => activeLessonIdRef.current === lessonId && stopCheck.current?.eventId === identity.input_event_id;
+      stopCheck.current = {lessonId, eventId: identity.input_event_id};
+      void (async () => {
+        const signal = AbortSignal.timeout(10_000);
+        await api.cancelChatOnLesson(lessonId, identity, repositoryId, signal);
+        for (const delay of [150, 400, 900, 1800, 3000]) {
+          await new Promise(resolve => window.setTimeout(resolve, delay));
+          if (!current()) return;
+          const result = await api.getChatTurnStatus(lessonId, identity, repositoryId, signal);
+          if (result.status === "finished" || result.status === "failed") {
+            return;
+          }
+        }
+        throw new Error("Cancellation pending");
+      })().catch(() => {
+        if (!current()) return;
+        setError("Could not confirm that the task stopped. Check the latest course history.");
+      });
     }
     activeTurn.abortController.abort();
   }

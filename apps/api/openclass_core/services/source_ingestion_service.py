@@ -431,7 +431,7 @@ class SourceIngestionService:
         if not use_directory_catalog:
             return create_source()
         with _source_content_processing_slot(database_path=self.store.path, owner_user_id=owner_user_id, package_id=package.id, content_identity=content_hash):
-            existing = next((candidate for candidate in self.store.list_sources(owner_user_id=owner_user_id, package_id=package.id) if candidate.source_type == source_type and str(candidate.metadata.get('content_hash') or '') == content_hash), None)
+            existing = next((candidate for candidate in self.store.matching_content(owner_user_id, content_hash) if candidate.source_type == source_type and str(candidate.metadata.get('content_hash') or '') == content_hash), None)
             if existing is None:
                 return create_source()
             ai_usage_logger.log_event('source_ingestion_dedupe_hit', owner_user_id=owner_user_id, package_id=package.id, source_ingestion_id=existing.id, existing_status=existing.status, source_type=source_type)

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from time import perf_counter
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
+from openclass_core.services.lesson_access import authorize_lesson
 from openclass_core.models import AgentActivityEvent, ChatCancellationRequest, ChatRequest, ChatResponse, UserView, new_id, now_iso
 from openclass_core.studio_dependencies import current_user
 from openclass_core.services import workspace_state
@@ -251,8 +252,7 @@ def chat_on_lesson(lesson_id: str, request: ChatRequest, user: UserView=Depends(
 
 @router.get('/api/lessons/{lesson_id}/model-run-history')
 def model_run_history(lesson_id: str, limit: int=Query(default=500, ge=1, le=2000), after: str | None=Query(default=None), user: UserView=Depends(current_user)) -> dict[str, object]:
-    workspace = workspace_state.load_workspace_for_user(user.id)
-    workspace_state.find_lesson_package(workspace, lesson_id)
+    authorize_lesson(user.id, lesson_id)
     history = ai_usage_logger.read_lesson_events(lesson_id=lesson_id, limit=limit, after_event_id=after)
     return {'lesson_id': lesson_id, **history}
 
@@ -262,21 +262,18 @@ def stream_chat_on_lesson(lesson_id: str, request: ChatRequest, user: UserView=D
 
 @router.post('/api/lessons/{lesson_id}/chat/cancel')
 def cancel_stream_chat_on_lesson(lesson_id: str, request: ChatCancellationRequest, user: UserView=Depends(current_user)) -> dict[str, object]:
-    workspace = workspace_state.load_workspace_for_user(user.id)
-    workspace_state.find_lesson_package(workspace, lesson_id)
+    authorize_lesson(user.id, lesson_id)
     active = chat_stream_cancellation_registry.cancel(user_id=user.id, lesson_id=lesson_id, session_id=request.session_id, input_event_id=request.input_event_id)
     ai_usage_logger.log_event('chat_stream_explicit_cancel_requested', lesson_id=lesson_id, user_id=user.id, session_id=request.session_id, input_event_id=request.input_event_id, active=active)
     return {'status': 'cancel_requested', 'active': active}
 
 @router.get('/api/lessons/{lesson_id}/chat/status')
 def stream_chat_status_on_lesson(lesson_id: str, session_id: str=Query(min_length=1, max_length=160), input_event_id: str=Query(min_length=1, max_length=200), user: UserView=Depends(current_user), turn_id: str | None = None) -> dict[str, object]:
-    workspace = workspace_state.load_workspace_for_user(user.id)
-    workspace_state.find_lesson_package(workspace, lesson_id)
+    package_id = authorize_lesson(user.id, lesson_id)
     if chat_stream_cancellation_registry.is_active(user_id=user.id, lesson_id=lesson_id, session_id=session_id, input_event_id=input_event_id):
         return {"status": "running"}
-    if turn_id and workspace_state.is_ridoc_lesson_for_user(user.id, lesson_id):
+    if turn_id and package_id is not None:
         store = workspace_state.get_ridoc_workspace_store()
-        package_id = store.package_id_for_lesson(user.id, lesson_id)
         row = store.runtime_turn(owner_user_id=user.id, package_id=package_id, lesson_id=lesson_id, turn_id=turn_id) if package_id else None
         if row and row["state"] == "failed":
             payload = row["payload"]
