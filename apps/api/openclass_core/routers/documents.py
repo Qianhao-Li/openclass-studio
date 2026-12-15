@@ -34,14 +34,18 @@ _BOARD_ASSET_CACHE_CONTROL = 'private, max-age=86400, immutable'
 def get_ridoc_history_nodes(lesson_id: str, response: Response, branch: str | None=None, scope: Literal['branch', 'all']=Query('branch'), cursor: str | None=None, limit: int=Query(100, ge=1, le=300), q: str='', user: UserView=Depends(current_user), include_replay_documents: bool=True) -> RidocHistoryPageView:
     if not is_ridoc_lesson_for_user(user.id, lesson_id):
         raise HTTPException(status_code=404, detail='RIDOC lesson not found')
-    from openclass_core.services.ridoc_lock import ridoc_file_lock
+    from openclass_core.services.ridoc_history import project_lesson_history
     store = get_ridoc_workspace_store()
     package_id = store.package_id_for_lesson(user.id, lesson_id)
-    assert package_id is not None
+    if package_id is None:
+        raise HTTPException(status_code=404, detail='RIDOC lesson not found')
+
+    def project(archive):
+        return history_page(archive, lesson_id, branch_name=branch, scope=scope, cursor=cursor,
+                            limit=limit, query=q, store=store, owner_user_id=user.id,
+                            include_replay_documents=include_replay_documents)
     try:
-        with store._lock, ridoc_file_lock(store.package_path(user.id, package_id)):
-            archive = store.load_archive(user.id, lesson_id=lesson_id)
-            result = history_page(archive, lesson_id, branch_name=branch, scope=scope, cursor=cursor, limit=limit, query=q, store=store, owner_user_id=user.id, include_replay_documents=include_replay_documents)
+        result = project_lesson_history(store, user.id, package_id, lesson_id, project)
     except RidocV3Error as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     response.headers['Cache-Control'] = 'no-store'
@@ -131,7 +135,8 @@ def _legacy_document_package(user_id: str, lesson_id: str) -> CoursePackageView:
 
 def _save_document_request(lesson_id: str, request: DocumentSaveRequest, user_id: str, *, response_mode: Literal['full', 'delta']='full') -> CoursePackageView | DocumentSaveDelta:
     from openclass_core.services.board_change_review import BoardValidationError, board_format_review, document_review_adapter
-    with board_format_review(document_review_adapter(request.format_review_model, user_id)):
+    from openclass_core.services.ridoc_save_reads import document_save_reads
+    with board_format_review(document_review_adapter(request.format_review_model, user_id)), document_save_reads():
         try:
             return _commit_document_request(lesson_id, request, user_id, response_mode=response_mode)
         except BoardValidationError as exc:
@@ -150,7 +155,7 @@ def _commit_document_request(lesson_id: str, request: DocumentSaveRequest, user_
         if package_id is None:
             raise HTTPException(status_code=404, detail=f'Unknown lesson {lesson_id}')
         try:
-            before = store.load_package(user_id, package_id=package_id)
+            before = store.load_package(user_id, package_id=package_id, only_lesson_id=lesson_id)
             _package, before_lesson = find_lesson_package(WorkspaceState(packages=[before], active_package_id=package_id), lesson_id)
             base_document = before_lesson.board_document
             branch_action = request.history_branch_action
@@ -166,10 +171,17 @@ def _commit_document_request(lesson_id: str, request: DocumentSaveRequest, user_
             raise
         except RidocV3Error as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        package = store.load_package(user_id, package_id=package_id)
+        package = store.load_package(user_id, package_id=package_id,
+                                     only_lesson_id=lesson_id if response_mode == 'delta' else None)
+        if package.ridoc_revision != record.revision:
+            raise HTTPException(status_code=409, detail="The course changed after this save. Reload the current board.")
         _package, lesson = find_lesson_package(WorkspaceState(packages=[package], active_package_id=package_id), lesson_id)
         _clear_transient_ai_state(lesson)
-        store.save_lesson_runtime(owner_user_id=user_id, package_id=package_id, lesson=lesson)
+        try:
+            store.save_lesson_runtime(owner_user_id=user_id, package_id=package_id,
+                                      lesson=lesson, expected_revision=record.revision)
+        except RidocV3ConflictError as exc:
+            raise HTTPException(status_code=409, detail="The course changed after this save. Reload the current board.") from exc
         if response_mode == 'delta':
             head = current_head_commit(lesson)
             branch = lesson.history_graph.branches[lesson.history_graph.current_branch]

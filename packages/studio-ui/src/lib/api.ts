@@ -1089,6 +1089,10 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       }
     );
   },
+  sourceLibraryRevision(packageId: string) {
+    return request<{ revision: string }>(`/api/packages/${encodeURIComponent(packageId)}/source-library-revision`,
+      { cache: "no-store" });
+  },
   listPackageSources(packageId: string) {
     return request<SourceIngestionRecord[]>(`/api/packages/${packageId}/sources`);
   },

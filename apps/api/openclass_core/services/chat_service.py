@@ -1,4 +1,5 @@
 from __future__ import annotations
+from openclass_core.services.lesson_access import lesson_workspace, selected_lesson
 from openclass_core.services.learner import continuity as learner_continuity
 from openclass_core.services.learner.conversation import continue_after_hint, retain_committed_answer
 import hashlib
@@ -346,8 +347,7 @@ def _apply_empty_board_source_learning_policy(lesson_id: str, request: ChatReque
         return (without_write_controls(request), gate)
     if gate.decision.learning_flow == 'none':
         return (request, gate)
-    workspace = workspace_state.load_workspace_for_user(user_id)
-    _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
+    lesson = selected_lesson(user_id, lesson_id)
     if lesson.board_document.content_text.strip():
         return (request, gate)
     post_generation_action = 'auto_explain' if gate.decision.learning_flow == 'teach' else 'stop_after_generation'
@@ -418,7 +418,7 @@ def _readonly_source_question_plan(lesson_id, request, *, user_id, adapter, is_c
     from openclass_core.services.source_retrieval_preferences import auto_source_retrieval_enabled
     if not auto_source_retrieval_enabled(user_id, workspace_state.get_store().path):
         return None
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     if not lesson.board_document.content_text.strip():
         return None
@@ -444,8 +444,7 @@ def _should_use_bounded_existing_board_workflow(lesson_id: str, request: ChatReq
     references = [*([request.selection] if request.selection is not None else []), *request.selections]
     if any((reference.kind == 'source' for reference in references)):
         return False
-    workspace = workspace_state.load_workspace_for_user(user_id)
-    _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
+    lesson = selected_lesson(user_id, lesson_id)
     if not lesson.board_document.content_text.strip():
         return False
     has_board_selection = any((reference.kind == 'board' for reference in references))

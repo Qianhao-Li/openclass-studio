@@ -75,11 +75,11 @@ def bind_ridoc_turn_workspace(owner_user_id: str, lesson_id: str, *, expected_re
     package_id = store.package_id_for_lesson(owner_user_id, lesson_id)
     if package_id is None:
         raise HTTPException(status_code=404, detail='RIDOC lesson not found')
-    archive = store.load_archive(owner_user_id, package_id=package_id)
-    actual = archive.revision.value if archive.revision else ''
-    if actual != expected_revision:
-        raise HTTPException(status_code=409, detail='RIDOC revision changed; reload before continuing')
+    # Validate the same snapshot that will be edited. A second load could race a save.
     package = store.load_package(owner_user_id, package_id=package_id)
+    if package.ridoc_revision != expected_revision:
+        raise HTTPException(status_code=409, detail="RIDOC revision changed; reload before continuing")
+    get_lesson(package, lesson_id)
     scope = RidocTurnWorkspaceScope(owner_user_id=owner_user_id, package_id=package_id, expected_revision=expected_revision, workspace=WorkspaceState(packages=[package], active_package_id=package_id))
     token = _RIDOC_TURN_WORKSPACE_SCOPE.set(scope)
     try:

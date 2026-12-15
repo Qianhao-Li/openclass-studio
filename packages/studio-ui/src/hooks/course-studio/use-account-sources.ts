@@ -33,6 +33,8 @@ export function useAccountSources(packageId: string, disabled: boolean, onError:
   const [state, setState] = useState<{ scopeKey: string; sources: SourceIngestionRecord[] }>({ scopeKey, sources: [] });
   const [isLoading, setIsLoading] = useState(false);
   const busy = useRef(false);
+  const checking = useRef(false);
+  const synced = useRef<{epoch: number; revision: string; at: number} | null>(null);
   const sequence = useRef(0);
   const lifecycle = useRef(0);
   const sources = state.scopeKey === scopeKey ? state.sources : [];
@@ -42,12 +44,15 @@ export function useAccountSources(packageId: string, disabled: boolean, onError:
   }, [scopeKey]);
 
   useEffect(() => {
+    checking.current = false;
+    synced.current = null;
     busy.current = false;
     return () => { lifecycle.current += 1; sequence.current += 1; };
   }, [api, scopeKey]);
 
   const refreshSources = useCallback(async (): Promise<SourceIngestionRecord[] | null> => {
     if (disabled || !packageId || busy.current) return null;
+    synced.current = null;
     busy.current = true;
     const lifetime = lifecycle.current;
     setIsLoading(true);
@@ -76,12 +81,31 @@ export function useAccountSources(packageId: string, disabled: boolean, onError:
     sequence.current += 1;
     return refreshSources();
   }, [refreshSources]);
-  const notify = useSourceLibrarySync(disabled, refreshAfterInvalidation);
-  const libraryChanged = useCallback(() => { sequence.current += 1; notify(); }, [notify]);
+  const checkRevision = useCallback(async () => {
+    if (!packageId || busy.current || disabled || checking.current) return;
+    const lifetime = lifecycle.current;
+    const epoch = lifetime;
+    const requestSequence = sequence.current;
+    const active = () => lifetime === lifecycle.current && requestSequence === sequence.current;
+    checking.current = true;
+    try {
+      const { revision } = await api.sourceLibraryRevision(packageId);
+      if (!active()) return;
+      const prior = synced.current;
+      if (revision && prior?.epoch === epoch && prior.revision === revision && Date.now() - prior.at < 300_000) return;
+      if (await refreshSources() && active()) synced.current = { epoch, revision, at: Date.now() };
+    } catch {
+      if (active()) await refreshSources();
+    } finally {
+      if (lifetime === lifecycle.current) checking.current = false;
+    }
+  }, [api, disabled, packageId, refreshSources]);
+  const notify = useSourceLibrarySync(disabled, refreshAfterInvalidation, checkRevision);
+  const libraryChanged = useCallback(() => { synced.current = null; sequence.current += 1; notify(); }, [notify]);
   const refreshLibraryAfterChange = useCallback(async () => { libraryChanged(); await refreshSources(); }, [libraryChanged, refreshSources]);
   const pollActive = useCallback(async () => {
     const ids = sources.filter(sourceNeedsRefresh).map(source => source.id);
-    if (sources.length < 50 || !ids.length) return refreshSources();
+    if (!ids.length) return refreshSources();
     if (busy.current || disabled) return null;
     const lifetime = lifecycle.current;
     const generation = sequence.current;

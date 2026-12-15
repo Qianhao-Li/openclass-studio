@@ -92,6 +92,13 @@ def accept_file(ledger, request_id, retry_attempt, content_hash, *, service, man
     return response(linked(ticket, owner, package.id))
 
 
+@router.get("/api/packages/{package_id}/source-library-revision")
+def library_revision(package_id: str, user: UserView = Depends(current_user)):
+    require_source_package(user.id, package_id)
+    stamp = source_ingestion_service.store.library_revision(user.id)
+    return JSONResponse({"revision": stamp}, headers=HEADERS)
+
+
 class StatusBatch(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=100)
 

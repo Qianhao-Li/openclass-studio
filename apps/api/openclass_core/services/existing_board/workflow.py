@@ -2,6 +2,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from typing import Literal
+from openclass_core.services.lesson_access import lesson_workspace
 from openclass_core.models import AgentActivityEvent, AIModelSelection, BoardDecision, BoardDocument, BoardFocusRef, BoardTaskRequirementSheet, BoardTaskRunStatus, ChatRequest, ChatResponse, DecisionTrace, LearningClarificationStatus, Lesson, SelectionRef, new_id
 from openclass_core.services import workspace_state
 from openclass_core.services.ai_execution_adapter import AIExecutionAdapter
@@ -33,7 +34,7 @@ class ExistingBoardAnswerThenOfferReroute(RuntimeError):
         self.topic = topic or request.message
 
 def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, accepted_expansion=None, user_id: str, adapter: AIExecutionAdapter, selected_model: AIModelSelection, board_write_opt_out: bool | None=None, explicit_teaching_request: bool | None=None, on_delta: Callable[[str], None] | None=None, on_board_task_update: Callable[[dict[str, object]], None] | None=None, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None, is_cancelled: Callable[[], bool] | None=None) -> ChatResponse:
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     if not lesson.board_document.content_text.strip():
         raise ExistingBoardWorkflowError('Existing-board workflow requires a non-empty board')
@@ -297,7 +298,7 @@ def _request_task_input(*, lesson, task, request, user_id, adapter, selected_mod
     _persist_task_phase(lesson, user_id=user_id, expected_branch=branch_name, expected_head=base_head_id, task=task, phase=phase, run_id=run_id, version_id=version_id, request=request, chatbot_message=chatbot_message, selected_model=selected_model, decision=decision, trace=trace, roles=roles)
     _publish_task_update(on_board_task_update, task, run_id, version_id, phase)
     _publish_delta(on_delta, chatbot_message)
-    return _build_response(lesson_id=lesson_id, user_id=user_id, task=task, active_task=task, phase=phase, run_id=run_id, version_id=version_id, chatbot_message=chatbot_message, activity=activity, decision_reason=decision.reason, needs_clarification=needs_clarification)
+    return _build_response(lesson_id=lesson.id, user_id=user_id, task=task, active_task=task, phase=phase, run_id=run_id, version_id=version_id, chatbot_message=chatbot_message, activity=activity, decision_reason=decision.reason, needs_clarification=needs_clarification)
 
 def _process_active_task_confirmation(*, lesson_id: str, lesson: Lesson, request: ChatRequest, user_id: str, adapter: AIExecutionAdapter, selected_model: AIModelSelection, active_task: BoardTaskRequirementSheet | None, branch_name: str, base_head_id: str, base_metadata: dict[str, object], on_delta: Callable[[str], None] | None, on_board_task_update: Callable[[dict[str, object]], None] | None, on_agent_activity: Callable[[AgentActivityEvent], None] | None, is_cancelled: Callable[[], bool] | None) -> ChatResponse:
     if active_task is None or active_task.confirmation_status != 'awaiting':
@@ -547,13 +548,13 @@ def _persist_mutation(lesson: Lesson, *, user_id: str, expected_branch: str, exp
     return current_head_commit(lesson).id
 
 def _build_response(*, lesson_id: str, user_id: str, task: BoardTaskRequirementSheet, active_task: BoardTaskRequirementSheet | None, phase: BoardTaskRunStatus, run_id: str, version_id: str, chatbot_message: str, activity: list[AgentActivityEvent], decision_reason: str, needs_clarification: bool, document_changed: bool=False, document_operation_status: Literal['none', 'succeeded', 'failed']='none') -> ChatResponse:
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     clarification = _neutral_clarification(chatbot_message if needs_clarification else '')
     return ChatResponse(chatbot_message=chatbot_message, decision_trace=DecisionTrace(intent_signals=[f"board_task:{task.requested_action or 'unresolved'}"], matched_rules=['existing_board_bounded_workflow'], selected_action='learning_need', target_resolver='FocusResolver', role_executed='chatbot', board_access='bounded_board_role', requirement_effect='updated', document_changed=document_changed, reason=decision_reason), agent_activity=activity, learning_requirement_sheet=build_requirements(lesson.title), active_requirement_sheet=None, learning_clarification=clarification, board_task_sheet=task, active_board_task_sheet=active_task, board_task_run_id=run_id, board_task_version_id=version_id, board_task_phase=phase, board_task_questions=[chatbot_message] if needs_clarification else [], board_decision=BoardDecision(action='edit_board' if document_changed else 'no_change', reason=decision_reason), needs_clarification=needs_clarification, clarification_questions=[chatbot_message] if needs_clarification else [], requirement_cleared=False, board_document_operation_status=document_operation_status, course_package=workspace_state.package_view_for_lesson(workspace, package, lesson.id))
 
 def _load_expected_lesson(lesson_id: str, *, user_id: str, branch_name: str, head_commit_id: str):
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     if lesson.history_graph.current_branch != branch_name or current_head_commit(lesson).id != head_commit_id:
         raise ExistingBoardWorkflowError('The lesson changed while the existing-board workflow was working')
