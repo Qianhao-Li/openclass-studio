@@ -1,3 +1,5 @@
+import "./board-layout.css";
+import type { BoardLayout } from "../../hooks/course-studio/use-studio-layout";
 import { Extension, Node, type Editor as TiptapEditor } from "@tiptap/core";
 import Color from "@tiptap/extension-color";
 import Highlight from "@tiptap/extension-highlight";
@@ -91,6 +93,7 @@ import {
   RibbonActionButton,
   RibbonTabButton,
   ToolbarButton,
+  AutoLayoutButton,
   WordPageZoomControls,
 } from "./word-editor-toolbar";
 import {
@@ -736,6 +739,7 @@ export function WordBoardEditor({
   allowReadOnlyFigureReference = false,
   teachingFocus,
   toolbarCollapsed,
+  layout,
   onDocumentChange,
   onStructureRemovalIntent,
   onSelectionChange,
@@ -755,6 +759,7 @@ export function WordBoardEditor({
   allowReadOnlyFigureReference?: boolean;
   teachingFocus?: BoardFocusRef | null;
   toolbarCollapsed: boolean;
+  layout?: BoardLayout;
   onDocumentChange: (document: BoardDocument) => void;
   onStructureRemovalIntent: () => void;
   onSelectionChange: (selection: WordBoardSelectionPayload | null) => void;
@@ -786,7 +791,10 @@ export function WordBoardEditor({
   const [tableCols, setTableCols] = useState(3);
   const [tableHasHeaderRow, setTableHasHeaderRow] = useState(true);
   const [isTableActive, setIsTableActive] = useState(false);
-  const [pageZoom, setPageZoom] = useState(PAGE_ZOOM_DEFAULT);
+  const [localZoom, setLocalZoom] = useState(PAGE_ZOOM_DEFAULT);
+  const pageZoom = layout?.zoom ?? localZoom;
+  const setPageZoom = layout?.setZoom ?? setLocalZoom;
+  useLayoutEffect(() => { pageZoomRef.current = pageZoom; }, [pageZoom]);
   const [activeFormulaSelection, setActiveFormulaSelection] = useState<ActiveFormulaSelection | null>(null);
   const [plotEquation, setPlotEquation] = useState<BaseEquation | null>(null);
   // Chromium can collapse the native selection when focus returns from a
@@ -823,8 +831,8 @@ export function WordBoardEditor({
   const pageMetrics = pagePreviewMetrics(pageSettings);
   const pageZoomScale = pageZoom / 100;
   const pageStyle = {
-    "--page-padding-x": `${pageMetrics.paddingX}px`,
-    "--page-padding-y": `${pageMetrics.paddingY}px`,
+    "--page-padding-x": layout ? `min(${pageMetrics.paddingX}px, max(26px, 5.5cqw))` : `${pageMetrics.paddingX}px`,
+    "--page-padding-y": layout ? `min(${pageMetrics.paddingY}px, 4.5cqw)` : `${pageMetrics.paddingY}px`,
     "--page-content-min-height": `${pageMetrics.contentMinHeight}px`,
     "--word-page-preview-height": `${pageMetrics.height}px`,
     "--word-page-zoom": pageZoomScale.toString(),
@@ -1084,7 +1092,7 @@ export function WordBoardEditor({
     const nextZoom = normalizePageZoom(value);
     pageZoomRef.current = nextZoom;
     setPageZoom(nextZoom);
-  }, []);
+  }, [setPageZoom]);
 
   const fitPageToWidth = useCallback(() => {
     const viewportWidth = pageScrollRef.current?.clientWidth ?? 0;
@@ -1965,6 +1973,7 @@ export function WordBoardEditor({
 
             <div className="ml-auto flex items-center gap-2">
               <WordPageZoomControls
+                layout={layout}
                 value={pageZoom}
                 onChange={updatePageZoom}
                 onFitToWidth={fitPageToWidth}
@@ -2037,10 +2046,16 @@ export function WordBoardEditor({
       </div>
 
       <div className="relative min-h-0 flex-1" data-board-viewport="true">
+        {toolbarCollapsed && layout && !layout.automatic && (
+          <div className="word-editor__restore-layout absolute right-3 bottom-3 z-30 print:hidden">
+            <AutoLayoutButton layout={layout} />
+          </div>
+        )}
         <BoardDocumentOutline key={document.id} editor={editor} scrollContainerRef={pageScrollRef} />
         <div
           ref={pageScrollRef}
           data-board-scroll-container="true"
+          data-board-layout={layout && (layout.automatic ? "auto" : "manual")}
           className="word-editor__canvas h-full overflow-auto bg-[radial-gradient(circle_at_top,#f7f5ef,transparent_28%),linear-gradient(180deg,#f3f0e7_0%,#eef2f8_100%)]"
         >
           <div className="mx-auto flex w-max min-w-full justify-center px-6 py-10 md:px-10">

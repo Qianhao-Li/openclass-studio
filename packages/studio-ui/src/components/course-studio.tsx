@@ -123,10 +123,10 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(studioContext.kind === "review");
   const {
-    mobile, topCollapsed, setTopCollapsed, chatCollapsed, setChatCollapsed,
+    mobile, topCollapsed, setTopCollapsed, chatCollapsed, setChatCollapsed, layout,
     chatPanelWidth, isChatPanelResizing, chatPanelResizeHandleProps,
     rightSidebarWidth, isRightSidebarResizing, rightSidebarResizeHandleProps,
-  } = useStudioPanels(activeLesson?.id);
+  } = useStudioPanels(activeLesson?.id, rightSidebarOpen);
   const inlineChat = !mobile && !chatCollapsed;
   const [sidebarTab, setSidebarTab] = useState<CourseStudioSidebarTab>("history");
   function clearPendingHistoricalForkState(lessonId: string) {
@@ -771,9 +771,8 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           } as CSSProperties
         }
         className={clsx(
-          "relative grid min-h-0 flex-1 overflow-hidden transition-[grid-template-columns]",
+          "relative grid min-h-0 flex-1 overflow-hidden",
           inlineChat ? "grid-cols-[var(--chat-panel-width)_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]",
-          isChatPanelResizing || isRightSidebarResizing ? "duration-0" : "duration-300",
           rightSidebarOpen && (inlineChat
             ? "xl:grid-cols-[var(--chat-panel-width)_minmax(0,1fr)_var(--right-sidebar-width)]"
             : "xl:grid-cols-[minmax(0,1fr)_var(--right-sidebar-width)]")
@@ -862,6 +861,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
         />
 
         <BoardEditorPanel
+          layout={layout}
           covered={mobile && !chatCollapsed}
           packageId={sourcePackageId}
           readOnly={readOnly || reviewOperationBusy || historyOrder.lockOfficialWrites || Boolean(lessonMerge.session?.event_plan) || historicalForkTransitioning || Boolean(historyDeletion.preview) || historyDeletion.phase !== "idle" || Boolean(busyAction?.startsWith("document-history-"))}
