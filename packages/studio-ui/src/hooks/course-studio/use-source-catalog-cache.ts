@@ -161,7 +161,13 @@ export function useSourceCatalogCache(): SourceCatalogCacheController {
   const prefetchedPackageIdsRef = useRef(new Set<string>());
   const packageRequestsRef = useRef(new Map<string, Promise<void>>());
   const sourceRequestsRef = useRef(new Map<string, Promise<SourceCatalogView | null>>());
-  const ensuredSourceVersionsRef = useRef(new Set<string>());
+  // Use new list records as fresh signals. Re-rendering the same stale catalog
+  // must not schedule another pair of reads.
+  const ensuredSourceVersionsRef = useRef(new Map<string, {
+    version: string;
+    running: boolean;
+    attempted: WeakSet<SourceIngestionRecord>;
+  }>());
   const currentSourceIdentityByIdRef = useRef(new Map<string, SourceCatalogIdentity>());
 
   const replaceCache = useCallback((next: CatalogCacheState) => {
@@ -231,7 +237,7 @@ export function useSourceCatalogCache(): SourceCatalogCacheController {
           byKey.delete(activeKey);
         }
         activeKeyBySourceId.delete(sourceId);
-        ensuredSourceVersionsRef.current.forEach((identity) => {
+        ensuredSourceVersionsRef.current.forEach((_, identity) => {
           if (identity.startsWith(`${sourceId}:`)) {
             ensuredSourceVersionsRef.current.delete(identity);
           }
@@ -340,7 +346,7 @@ export function useSourceCatalogCache(): SourceCatalogCacheController {
         previousIdentity.catalogVersion !== sourceIdentity.catalogVersion
       ) {
         currentSourceIdentityByIdRef.current.set(source.id, sourceIdentity);
-        ensuredSourceVersionsRef.current.forEach((identity) => {
+        ensuredSourceVersionsRef.current.forEach((_, identity) => {
           if (identity.startsWith(`${source.id}:`)) {
             ensuredSourceVersionsRef.current.delete(identity);
           }
@@ -360,25 +366,20 @@ export function useSourceCatalogCache(): SourceCatalogCacheController {
       const sourceVersionIdentity = `${advertisedUpdatedAt || source.updated_at}:${
         advertisedContentHash || "unknown-content"
       }:${sourceIdentity.catalogVersion}`;
-      const ensureIdentity = `${source.id}:${sourceVersionIdentity}`;
-      if (ensuredSourceVersionsRef.current.has(ensureIdentity)) {
-        return;
-      }
-      ensuredSourceVersionsRef.current.add(ensureIdentity);
+      const ensureIdentity = `${source.id}:${packageId}`;
+      const previous = ensuredSourceVersionsRef.current.get(ensureIdentity);
+      if (previous?.version === sourceVersionIdentity && (previous.running || previous.attempted.has(source))) return;
+      const run = { version: sourceVersionIdentity, running: true, attempted: new WeakSet([source]) };
+      ensuredSourceVersionsRef.current.set(ensureIdentity, run);
       try {
         for (let attempt = 0; attempt < MAX_SOURCE_CATALOG_ENSURE_ATTEMPTS; attempt += 1) {
-          if (attempt > 0) {
-            await waitForCatalogRetry();
-          }
+          if (attempt > 0) await waitForCatalogRetry();
+          if (ensuredSourceVersionsRef.current.get(ensureIdentity) !== run) return;
           const refreshedCatalog = await refreshSource(packageId, source.id);
-          if (catalogSatisfiesSourceIdentity(refreshedCatalog, sourceIdentity)) {
-            return;
-          }
+          if (catalogSatisfiesSourceIdentity(refreshedCatalog, sourceIdentity)) return;
         }
-        ensuredSourceVersionsRef.current.delete(ensureIdentity);
-      } catch (error) {
-        ensuredSourceVersionsRef.current.delete(ensureIdentity);
-        throw error;
+      } finally {
+        run.running = false;
       }
     },
     [invalidateSource, refreshSource]

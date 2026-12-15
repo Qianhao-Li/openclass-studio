@@ -932,7 +932,8 @@ export function CourseStudioChatSidebar({
                 {composerSelections.map((selection, index) => (
                   <div
                     key={`${selection.document_id ?? selection.source_ingestion_id ?? selection.kind}:${selection.segment_id ?? selection.text_hash ?? selection.excerpt}:${index}`}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-gray-50 px-2.5 py-1.5"
+                    data-testid="composer-quote"
+                    className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-0.5 rounded-xl bg-gray-50 px-2.5 py-1.5"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       {composerMode === "direct_edit" ? (
@@ -940,13 +941,10 @@ export function CourseStudioChatSidebar({
                       ) : (
                         <TextQuote className="h-4 w-4 shrink-0 text-gray-500" />
                       )}
-                      <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">
+                      <span className="min-w-0 truncate rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">
 
                         Quote {index + 1} · {composerSelectionLabel(selection)}
                       </span>
-                      <p className="min-w-0 truncate text-xs leading-5 text-gray-700">
-                        “{selection.excerpt.replace(/\s+/g, " ").slice(0, 160)}”
-                      </p>
                     </div>
                     <ReferenceRole selection={selection} onChange={course_relation => onUpdateComposerState(current => {
                       const next = (current.composerSelections ?? []).map((item, offset) =>
@@ -974,6 +972,9 @@ export function CourseStudioChatSidebar({
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
+                    <p className="col-span-full min-w-0 truncate text-xs leading-5 text-gray-700" title={selection.excerpt.slice(0, 160)}>
+                      “{selection.excerpt.replace(/\s+/g, " ").slice(0, 160)}”
+                    </p>
                   </div>
                 ))}
               </div>
