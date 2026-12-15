@@ -130,11 +130,24 @@ test("a redrawn source chart can be read and reopened in the offline course", as
     execFileSync(path.join(root, ".venv/bin/python"),
       [path.join(root, "apps/api/tests/test_studio_source_figure.py"), fixture],
       { cwd: root, env: { ...process.env, PYTHONPATH: path.join(root, "apps/api") } });
+    let continueFigure!: () => void;
+    const delayedFigure = new Promise<void>(resolve => { continueFigure = resolve; });
+    await page.route("**/interactive-artifacts/*", async route => {
+      await delayedFigure;
+      await route.fallback();
+    });
     await page.goto("/studio");
     await openLocalCourses(page);
     await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
     const editor = page.locator(".ProseMirror").first();
     const figure = editor.locator('[data-type="interactive-visual-block"]');
+    try {
+      await expect(figure.getByRole("status")).toContainText("Loading");
+      const reserved = await figure.locator("iframe").evaluate(el => el.getBoundingClientRect().height);
+      expect(reserved).toBeGreaterThanOrEqual(120);
+    } finally {
+      continueFigure();
+    }
     const chart = figure.frameLocator("iframe").frameLocator("iframe").locator('[role="img"]');
     await expect(chart).toHaveAccessibleName(/Work/);
     await expect(chart.locator("svg")).toContainText("Work (J)");
@@ -660,6 +673,12 @@ test("local Studio recalculates cross-table data and confirms individual reviews
   const panels = editor.locator("details.oc-data-review");
   await expect(panels).toHaveCount(2);
   const quiz=panels.filter({hasText:"Choose the combined April reading."});
+  // Wait for the two sandboxed views to finish measuring before using
+  // the review controls immediately below them.
+  for (const figure of await editor.locator('[data-type="interactive-visual-block"]').all()) {
+    await figure.scrollIntoViewIfNeeded();
+    await expect(figure).toHaveAttribute("data-visual-ready", "true");
+  }
   await quiz.locator("summary").click();
   await expect(quiz).toContainText("Question 1");
   await expect(quiz).not.toContainText("Choose the March flow.");

@@ -1723,6 +1723,13 @@ select {
   border: 0;
 }
 .word-editor__interactive-visual img { max-inline-size: 100%; }
+.word-editor__interactive-visual:not(.is-expanded) { position: relative; }
+.word-editor__interactive-visual .oc-figure-loading {
+  position: absolute;
+  inset: 50% 0 auto;
+  text-align: center;
+  pointer-events: none;
+}
 .word-editor__interactive-visual [role="status"]:empty { display:none; }
 @media print {
   .word-editor__interactive-visual .oc-figure-tools button { display:none; }

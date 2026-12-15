@@ -86,13 +86,16 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
 
       const frame = document.createElement("iframe");
       frame.title = node.attrs.title;
-      frame.hidden = true;
+      // Reserve the saved figure height before starting the request. Inserting
+      // an iframe at response time can move the reader's next click target.
+      frame.style.visibility = "hidden";
       frame.setAttribute("sandbox", "allow-scripts");
       frame.referrerPolicy = "no-referrer";
       frame.style.height = Math.max(120, Math.min(1000, Number(node.attrs.height) || 560)) + "px";
       const status = document.createElement("p");
       status.setAttribute("role", "status");
       status.textContent = "Loading interactive figure…";
+      status.className = "oc-figure-loading";
       const preview = document.createElement("img");
       preview.alt = node.attrs.title;
       preview.hidden = true;
@@ -112,6 +115,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
       function fallback() {
         clearTimeout(readyTimeout);
         frame.hidden = true;
+        status.classList.remove("oc-figure-loading");
         preview.hidden = !view?.preview_png;
         copy.disabled = true;
         status.textContent = preview.hidden ? "Interactive figure unavailable." : "Showing the saved preview.";
@@ -123,6 +127,9 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         }
         if (event.data.type === "ready") {
           clearTimeout(readyTimeout);
+          frame.hidden = false;
+          frame.style.removeProperty("visibility");
+          status.classList.remove("oc-figure-loading");
           status.textContent = "";
           copy.disabled = false;
           dom.dataset.visualReady = "true";
@@ -170,7 +177,6 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
           const sheet = editor.isEditable && client === api && classroomQuiz(frame,result.spec,result.channel,controller.signal,
             quizTransport(client.request, lessonId, String(node.attrs.artifactHash), String(node.attrs.componentId), () => !controller.signal.aborted && editor.isEditable));
           frame.srcdoc = sheet || result.srcdoc;
-          frame.hidden = false;
           readyTimeout = setTimeout(fallback, 15000);
         }).catch(() => {
           if (!controller.signal.aborted) fallback();
