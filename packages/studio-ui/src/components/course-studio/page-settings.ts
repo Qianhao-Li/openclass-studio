@@ -68,10 +68,11 @@ export function pagePreviewMetrics(settings: DocumentPageSettings) {
   };
 }
 
-// Both the visible document and the read-only history reference must wrap at the same margins.
-export function pagePreviewPadding(metrics: ReturnType<typeof pagePreviewMetrics>, adaptive: boolean) {
+// Fixed paper coordinates keep text, figures and history anchors aligned during scaling.
+export function pagePreviewPadding(metrics: ReturnType<typeof pagePreviewMetrics>) {
   return {
-    "--page-padding-x": adaptive ? `min(${metrics.paddingX}px, max(26px, 5.5cqw))` : `${metrics.paddingX}px`,
-    "--page-padding-y": adaptive ? `min(${metrics.paddingY}px, 4.5cqw)` : `${metrics.paddingY}px`,
+    "--board-paper-pixels": String(metrics.width),
+    "--page-padding-x": `${metrics.paddingX}px`,
+    "--page-padding-y": `${metrics.paddingY}px`,
   };
 }

@@ -5,8 +5,6 @@ import type { CSSProperties, ReactNode } from "react";
 
 import {
   PAGE_ZOOM_DEFAULT,
-  PAGE_ZOOM_MAX,
-  PAGE_ZOOM_MIN,
   PAGE_ZOOM_SLIDER_STEP,
   PAGE_ZOOM_STEP,
 } from "./page-settings";
@@ -136,16 +134,20 @@ export function AutoLayoutButton({ layout }: { layout: BoardLayout }) {
 
 export function WordPageZoomControls({
   value,
+  min,
+  max,
   onChange,
   onFitToWidth,
   layout,
 }: {
   value: number;
+  min: number;
+  max: number;
   onChange: (value: number) => void;
   onFitToWidth: () => void;
   layout?: BoardLayout;
 }) {
-  const zoomProgress = ((value - PAGE_ZOOM_MIN) / (PAGE_ZOOM_MAX - PAGE_ZOOM_MIN)) * 100;
+  const zoomProgress = max > min ? ((value - min) / (max - min)) * 100 : 0;
 
   return (
     <div className="word-editor__zoom-controls flex h-10 items-center gap-1 rounded-full border border-gray-200 bg-gradient-to-b from-white to-gray-50 px-1.5 text-gray-600 shadow-[0_1px_3px_rgba(15,23,42,0.08)]">
@@ -164,7 +166,7 @@ export function WordPageZoomControls({
       )}
       <button
         type="button"
-        title="Reset zoom to 100%"
+        title={max < PAGE_ZOOM_DEFAULT ? "Adapt to page width" : "Reset zoom to 100%"}
         onClick={() => onChange(PAGE_ZOOM_DEFAULT)}
         className="mx-0.5 flex h-7 min-w-14 items-center justify-center rounded-full border border-gray-200 bg-white px-2 text-[12px] font-semibold tabular-nums text-gray-800 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] transition hover:border-gray-300 hover:text-black"
       >
@@ -176,7 +178,7 @@ export function WordPageZoomControls({
         type="button"
         title="Reduce page"
         aria-label="Reduce page"
-        disabled={value <= PAGE_ZOOM_MIN}
+        disabled={value <= min}
         onClick={() => onChange(value - PAGE_ZOOM_STEP)}
         className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-white hover:text-black hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:shadow-none"
       >
@@ -184,9 +186,14 @@ export function WordPageZoomControls({
       </button>
       <input
         type="range"
-        min={PAGE_ZOOM_MIN}
-        max={PAGE_ZOOM_MAX}
-        step={PAGE_ZOOM_SLIDER_STEP}
+        min={min}
+        max={max}
+        step={layout ? 0.1 : PAGE_ZOOM_SLIDER_STEP}
+        onKeyDown={layout ? event => {
+          if (!["ArrowLeft", "ArrowDown", "ArrowRight", "ArrowUp"].includes(event.key)) return;
+          event.preventDefault();
+          onChange(value + (event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 1));
+        } : undefined}
         value={value}
         aria-label="Page zoom"
         onChange={(event) => onChange(Number(event.target.value))}
@@ -197,7 +204,7 @@ export function WordPageZoomControls({
         type="button"
         title="Enlarge page"
         aria-label="Enlarge page"
-        disabled={value >= PAGE_ZOOM_MAX}
+        disabled={value >= max}
         onClick={() => onChange(value + PAGE_ZOOM_STEP)}
         className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-white hover:text-black hover:shadow-sm disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:shadow-none"
       >
