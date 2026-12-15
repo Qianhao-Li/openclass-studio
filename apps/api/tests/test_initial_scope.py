@@ -147,3 +147,18 @@ def test_follow_up_after_a_level_must_offer_actual_content():
     assert len(calls) == 1
     assert pending_choice(corrected)["items"] == ["用条件式礼貌点餐", "用过去时讲述昨天发生的事"]
     assert corrected.guidance.selection_target == "learning_content"
+
+
+@pytest.mark.parametrize("verb", ["好", "确认", "yes", "go ahead", "生成", "oui"])
+def test_plain_agreement_needs_one_specific_pending_proposal(verb):
+    proposal = choices()
+    accepted = observation(requested_action="select_content", scope_quote=verb, choice_index=1)
+    assert not route(verb, "choice", accepted, proposal).ready_for_board
+    assert not route(verb, "concrete", accepted.model_copy(update={"requested_action":"generate_board"})).ready_for_board
+    assert route(verb, "choice", accepted, {**proposal, "items": ["语序"]}).ready_for_board
+
+
+def test_unrequested_plan_does_not_become_pending_authority():
+    blocked = observation(product="study_plan", requested_action="generate_board", scope_quote="我零基础")
+    assert not route("我零基础", "background", blocked).ready_for_board
+    assert not route("我零基础", "unspecified", blocked).ready_for_board

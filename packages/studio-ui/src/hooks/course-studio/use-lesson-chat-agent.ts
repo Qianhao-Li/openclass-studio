@@ -814,7 +814,7 @@ export function useLessonChatAgent({
               sawReadyForBoardRequirementUpdate = true;
               updatePendingAssistant(lessonId, pendingAssistantMessage.id, {
                 statusLabel:
-                  payload.requirement_phase === "frozen" ? "Generating board content" : "Learning needs confirmed",
+                  payload.requirement_phase === "frozen" ? "Generating board content" : "Content selected",
               });
             }
             if (isRequestLessonActive()) {

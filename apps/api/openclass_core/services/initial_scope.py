@@ -93,8 +93,6 @@ def pending_choice(decision):
     guidance = decision.guidance
     target = guidance.selection_target
     items = [item.title.strip() for item in guidance.entry_point_options]
-    if not items and not decision.next_question and decision.content_is_specific:
-        return None
     if not items and not decision.next_question and not decision.chatbot_message.strip():
         return None
     visible = _normalized(decision.chatbot_message)
@@ -148,6 +146,10 @@ def bind_scope(decision, request, active, turn):
     product = decision.product
     has_quote = bool(quote and quote in message)
     ordinal = _ordinal(message)
+    assent = message.strip(" !。.！") in {
+        "yes", "ok", "okay", "go ahead", "start", "generate", "oui", "d’accord", "d'accord",
+        "好", "好的", "可以", "是", "确认", "同意", "生成", "开始", "开始生成", "确认生成", "就这个",
+    }
     blocked = blocks_generation(turn)
     choice_allowed = prior.get("target") == "learning_content"
     scope = decision.learning_content.strip()
@@ -155,12 +157,13 @@ def bind_scope(decision, request, active, turn):
 
     if action == "retry" and active.phase == "frozen" and has_quote and not blocked:
         return decision
-    if action == "generate_board" and signal == "choice" and (decision.choice_index or ordinal):
+    if action in {"generate_board", "specify"} and (ordinal or assent or (signal == "choice" and decision.choice_index)):
         action = "select_content"
     if action == "select_content" and choice_allowed:
         options = prior["items"]
         index = decision.choice_index or ordinal or (1 if len(options) == 1 else 0)
-        if 1 <= index <= len(options) and (ordinal is None or ordinal == index):
+        if (1 <= index <= len(options) and (ordinal is None or ordinal == index)
+                and (not assent or len(options) == 1)):
             scope = options[index - 1]
             product = prior["product"]
             allowed = True
@@ -168,6 +171,10 @@ def bind_scope(decision, request, active, turn):
         allowed = bool(prior["requested"] or prior["items"]) and product == prior["product"]
     elif action == "generate_board" and ordinal is None and signal != "choice":
         allowed = True
+    elif action == "generate_board" and signal == "choice" and choice_allowed:
+        # The writer may repeat the imperative when specifying the missing subtype.
+        allowed = (prior["requested"] and product == prior["product"] and
+                   scope != (active.requirement.learning_content if active.requirement else ""))
 
     if product == "study_plan":
         allowed = allowed and (signal == "study_plan" or
@@ -182,6 +189,7 @@ def bind_scope(decision, request, active, turn):
                    not decision.content_is_specific and has_quote and
                    (product != "study_plan" or signal == "study_plan"))
         return decision.model_copy(update={
+            "product": "lesson" if product == "study_plan" and signal != "study_plan" else product,
             "requested_action": "generate_board" if pending else "none",
             "content_is_specific": False, "teaching_plan": "",
             "choice_index": 0,
