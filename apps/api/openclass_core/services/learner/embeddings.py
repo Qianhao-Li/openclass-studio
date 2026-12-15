@@ -41,12 +41,12 @@ def _stop():
 atexit.register(_stop)
 
 
-def _call(payload):
+def _call(payload, timeout=40):
     _worker.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode())
     _worker.stdin.flush()
     with selectors.DefaultSelector() as readable:
         readable.register(_worker.stdout, selectors.EVENT_READ)
-        if not readable.select(40):
+        if not readable.select(timeout):
             raise TimeoutError("Local embedding time budget reached")
     return json.loads(_worker.stdout.readline())
 
@@ -65,7 +65,7 @@ def _scope(owner):
     return hashlib.sha256(owner.encode()).hexdigest()
 
 
-def dense_ranks(query, passages, *, owner):
+def dense_ranks(query, passages, *, owner, timeout=40):
     global _worker, _model
     path = _directory()
     if not path or not passages or not _guard.acquire(timeout=0.75):
@@ -85,7 +85,7 @@ def dense_ranks(query, passages, *, owner):
                 },
             )
             _model = path
-        ranking = _call({"query": query, "passages": passages, "scope": _scope(owner)})
+        ranking = _call({"query": query, "passages": passages, "scope": _scope(owner)}, timeout)
         if not isinstance(ranking, list) or any(
             type(i) is not int or not 0 <= i < len(passages) for i in ranking
         ):

@@ -8,6 +8,7 @@ from pydantic import Field, StrictBool
 
 
 from .models import Identifier, Input
+from .plan_scope import active_slot, selected_slot
 from .store import conflict, connection, digest, encode, missing, new_key, stamp
 
 
@@ -218,7 +219,7 @@ def linked_objective(conn, owner, lesson, question):
         """SELECT g.id FROM learner_plans p JOIN learner_plan_goals b ON p.id=b.plan_id
        JOIN learner_goals g ON g.id=b.goal_id AND g.owner_user_id=p.owner_user_id WHERE p.owner_user_id=?
        AND p.lesson_id=? AND p.ready=1 AND g.retained=1 AND g.title=? LIMIT 2""",
-        (owner, lesson, objective.strip()),
+        (owner, selected_slot(conn, owner, lesson, active_slot(owner, lesson)), objective.strip()),
     ).fetchall()
     return matches[0]["id"] if len(matches) == 1 else None
 

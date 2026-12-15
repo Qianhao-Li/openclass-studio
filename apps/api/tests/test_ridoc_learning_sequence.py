@@ -108,7 +108,7 @@ def test_manual_m_order_keeps_c_fixed_and_playback_changes_only_on_c(tmp_path):
         if archive.nodes[f"{course.lesson.id}/{identity}"].kind == "M":
             assert replay["document_refs"][identity] == replay["document_refs"][reordered[index - 1]]
     assert archive.nodes[f"{course.lesson.id}/{main[-1]}"].document_ref != replay["document_refs"][main[-1]]
-    assert [turn.content for turn in authoritative_conversation(archive, course.lesson.id) if turn.role == "user"] == ["3", "4", "5", "6"]
+    assert [turn.content for turn in authoritative_conversation(archive, course.lesson.id) if turn.role == "user"] == ["1", "2", "3.1", "3.2", "3.3", "3", "4", "5", "6"]
 
 
 def test_stale_same_object_blocks_whole_merge_and_cannot_be_overridden(tmp_path):

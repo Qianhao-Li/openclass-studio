@@ -41,9 +41,40 @@ def branch_sequence(archive: RidocArchiveV3, lesson_id: str, branch_name: str | 
     reachable = causal_ids(archive, lesson_id, [branch.head_node_id])
     return [identity for identity in graph.node_order if identity in reachable]
 
+def branch_at(archive, lesson_id, identity):
+    graph = archive.package.lessons[lesson_id]
+    current = graph.current_branch
+    if identity is None or identity in branch_sequence(archive, lesson_id, current):
+        return current
+    node = _node(archive, lesson_id, identity)
+    candidates = dict.fromkeys([node.branch_name, *graph.branches])
+    return next((name for name in candidates if name in graph.branches and
+                 identity in branch_sequence(archive, lesson_id, name)), current)
+
+
+def conversation_prefix(archive, lesson_id, source_id, kind, parent_id):
+    """Resolve the selected occurrence before reading its parent, which may be shared."""
+    name = branch_at(archive, lesson_id, source_id)
+    path = branch_sequence(archive, lesson_id, name)
+    if source_id not in path:
+        raise RidocV3Error("The selected exchange has no live learning path")
+    at = path.index(source_id)
+    if kind == "regenerate":
+        prefix = path[:at]
+    else:
+        prefix = path[:at + 1]
+        # Fork includes the paired document action when still on the selected path.
+        # A reordered question must not pull in later unrelated exchanges on the way to that C.
+        if parent_id in path and parent_id not in prefix:
+            prefix.append(parent_id)
+    if not prefix:
+        raise RidocV3Error("The selected exchange has no live parent state")
+    return name, prefix
+
+
 def sequence_at_node(archive: RidocArchiveV3, lesson_id: str, node_id: str) -> list[str]:
     graph = archive.package.lessons[lesson_id]
-    current = branch_sequence(archive, lesson_id)
+    current = branch_sequence(archive, lesson_id, branch_at(archive, lesson_id, node_id))
     if node_id in current:
         return current[:current.index(node_id) + 1]
     reachable = causal_ids(archive, lesson_id, [node_id])

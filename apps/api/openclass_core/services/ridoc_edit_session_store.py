@@ -150,8 +150,17 @@ def complete_submission(store: Any, record: dict[str, Any]) -> None:
             connection.execute("INSERT OR IGNORE INTO ridoc_deleted_actions(owner_id,scope_id,lesson_id,transaction_id,action_id) SELECT owner_id,scope_id,lesson_id,transaction_id,action_id FROM ridoc_edit_deleted_items WHERE owner_id=? AND scope_id=? AND mutation_id=? AND kind='C'", (record['owner_id'], record['scope_id'], record['mutation_id']))
             if record['changed']:
                 lessons = json.loads(record.get('affected_lesson_ids_json', '[]')) or [record['lesson_id']]
+                draft = connection.execute(
+                    "SELECT operations_json FROM ridoc_edit_sessions WHERE owner_id=? AND scope_id=? AND session_id=?",
+                    (record["owner_id"], record["scope_id"], record["session_id"]),
+                ).fetchone()
+                operations = json.loads(draft[0]) if draft else []
+                only_order = bool(operations) and all(
+                    isinstance(entry, dict) and isinstance(entry.get("operation", entry), dict) and
+                    entry.get("operation", entry).get("kind") in ("reorder_messages", "move_message", "checkout_branch")
+                    for entry in operations)
                 for lesson in set(lessons):
-                    advance_history_context(connection, record['owner_id'], record['scope_id'], lesson)
+                    advance_history_context(connection, record['owner_id'], record['scope_id'], lesson, keep_order_prefixes=only_order)
             connection.execute("UPDATE ridoc_edit_sessions SET state='committed', operations_json='[]',pending=0,editing_enabled=0 WHERE owner_id=? AND scope_id=? AND session_id=?", (record['owner_id'], record['scope_id'], record['session_id']))
     cleanup_snapshot(store, record)
 

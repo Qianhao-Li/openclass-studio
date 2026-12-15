@@ -1,12 +1,14 @@
 from __future__ import annotations
+from openclass_core.services.course_context_projection import role_conversation
+
 from typing import Literal
 from openclass_core.models import ChatRequest, ConversationTurn, SelectionRef
 from openclass_core.services.turn_intent import BoardWriteDecision, board_write_policy_prompt
 BoardState = Literal['empty', 'non_empty']
 
 def conversation_context(conversation: list[ConversationTurn]) -> str:
-    lines = [f'{turn.role}: {turn.content.strip()}' for turn in conversation[-12:] if turn.content.strip()]
-    return '\n'.join(lines)[-12000:]
+    lines = [f'{turn.role}: {turn.content.strip()}' for turn in role_conversation(conversation, selected=True) if turn.content.strip()]
+    return '\n'.join(lines)
 
 def selection_context(selection: SelectionRef | None) -> str:
     if selection is None or selection.kind == 'source':

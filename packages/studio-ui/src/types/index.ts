@@ -1456,6 +1456,8 @@ export interface CodexLoginStatusResponse {
 
 export interface SelectionRef {
   pdf_context?: "nearby" | "strict";
+  course_part?: "question" | "answer";
+  course_relation?: "quotes" | "uses" | "replaces";
   kind: "chat" | "board" | "source";
   excerpt: string;
   location_kind?: BoardTaskLocationKind | null;
@@ -1646,6 +1648,7 @@ export interface ChatRequestPayload {
   expected_ridoc_revision?: string | null;
   history_branch_action?: {
     kind: "regenerate" | "fork";
+    expected_branch?: string;
     source_node_id: string;
   } | null;
   channel?: "text" | "realtime";
