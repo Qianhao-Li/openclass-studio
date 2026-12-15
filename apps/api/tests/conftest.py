@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
-import tempfile
 import socket
 import signal
 import json
@@ -11,8 +9,11 @@ from pathlib import Path
 
 import pytest
 
+from isolated_source_models import TestStorage as _TestStorage
 
-_TEST_RUNTIME_ROOT = Path(tempfile.mkdtemp(prefix="openclass-pytest-"))
+
+_TEST_STORAGE = _TestStorage()
+_TEST_RUNTIME_ROOT = _TEST_STORAGE.root
 os.environ["OPENCLASS_TEST_RUNTIME_ROOT"] = str(_TEST_RUNTIME_ROOT)
 os.environ["OPENCLASS_DATABASE_PATH"] = str(_TEST_RUNTIME_ROOT / "openclass.sqlite3")
 os.environ["AI_USAGE_LOG_PATH"] = str(_TEST_RUNTIME_ROOT / "logs" / "ai-usage.jsonl")
@@ -41,4 +42,4 @@ def isolated_test_runtime() -> None:
             if str(script) in command:
                 try:os.kill(child['pid'],signal.SIGTERM)
                 except ProcessLookupError:pass
-    shutil.rmtree(_TEST_RUNTIME_ROOT, ignore_errors=True)
+    _TEST_STORAGE.close()
