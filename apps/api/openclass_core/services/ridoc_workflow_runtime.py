@@ -3,7 +3,8 @@ from __future__ import annotations
 from copy import deepcopy
 from openclass_core.models import Lesson, LessonRuntimeSnapshot
 from openclass_core.services.history import current_head_commit
-WORKFLOW_METADATA_KEYS = frozenset({'pending_teaching_offer', 'pending_teaching_offer_transition', 'pending_board_write_offer_after', 'pending_board_write_offer_transition', 'requirement_run_id', 'requirement_version_id', 'requirement_ready_version_id', 'requirement_parent_version_id', 'active_requirement_version_id', 'requirement_phase', 'requirement_change_kind', 'requirement_cleared', 'frozen_requirement_payload', 'active_requirement_sheet_after', 'learning_clarification_after', 'active_requirement_assistant_message', 'teaching_plan', 'board_task_run_id', 'board_task_version_id', 'board_task_phase', 'board_task_decision', 'board_task_cleared', 'active_board_task_sheet_after'})
+WORKFLOW_METADATA_KEYS = frozenset({
+    "initial_content_choice",'pending_teaching_offer', 'pending_teaching_offer_transition', 'pending_board_write_offer_after', 'pending_board_write_offer_transition', 'requirement_run_id', 'requirement_version_id', 'requirement_ready_version_id', 'requirement_parent_version_id', 'active_requirement_version_id', 'requirement_phase', 'requirement_change_kind', 'requirement_cleared', 'frozen_requirement_payload', 'active_requirement_sheet_after', 'learning_clarification_after', 'active_requirement_assistant_message', 'teaching_plan', 'board_task_run_id', 'board_task_version_id', 'board_task_phase', 'board_task_decision', 'board_task_cleared', 'active_board_task_sheet_after'})
 RUNTIME_FIELDS = ('learning_requirements', 'board_task_requirements', 'board_teaching_guide', 'board_teaching_progress')
 
 def workflow_metadata(lesson: Lesson) -> dict:

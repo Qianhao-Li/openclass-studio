@@ -1850,6 +1850,9 @@ class PassageInstruction(BaseModel):
 
 
 class TurnDecision(BaseModel):
+    initial_scope: Literal["unspecified", "background", "broad", "concrete", "choice", "study_plan"] = Field(
+        default="unspecified", exclude=True, description="Current user contribution to a new learning or authoring task.")
+
     course_operation: Literal["none","course","course-edit"] = Field(default="none",exclude=True)
     course_evidence: str = Field(default="",max_length=180,exclude=True)
     course_goal: str = Field(default="",max_length=1600,exclude=True)

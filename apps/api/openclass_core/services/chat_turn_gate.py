@@ -1,4 +1,5 @@
 from __future__ import annotations
+from openclass_core.services.initial_scope import ROUTER_SCOPE
 from openclass_core.services.course_context_projection import role_conversation
 
 import json
@@ -63,6 +64,9 @@ Use consult_lesson for an explicit request to check another passage or previous 
 saved board. Include the exact short instruction from the user. This read never grants another write.
 Use restrict_reading when the user limits what may be read. Never turn read access into edit access.
 """
+
+TURN_DECISION_INSTRUCTIONS += ROUTER_SCOPE
+
 
 @dataclass(frozen=True)
 class TurnGateResult:
