@@ -11,13 +11,19 @@
   [data-board-layout] > div {
     width: 100%;
     min-width: 0;
-    justify-content: flex-start;
-    padding: clamp(10px, 2.5cqw, 32px) 12px;
+    --board-gutter: clamp(10px, 2.5cqw, 32px);
+    padding: var(--board-gutter) 12px;
+    height: calc(var(--board-fit-height, 0px) + 2 * var(--board-gutter));
+    justify-content: center;
+    align-items: flex-start;
+    overflow: clip;
   }
 
   [data-board-layout] .word-editor__page {
-    margin-inline: auto;
-    zoom: calc(var(--board-fit-pixels, var(--board-paper-pixels)) / var(--board-paper-pixels));
+    /* Preserve the CSS viewport and pixel ratio of embedded interactive figures.
+       Changing CSS zoom on the parent can restart layout inside nested frames. */
+    transform-origin: center top;
+    transform: scale(calc(var(--board-fit-pixels, var(--board-paper-pixels)) / var(--board-paper-pixels)));
   }
 
   :is(.word-editor__zoom-controls, .word-editor__restore-layout) .word-editor__auto-layout {

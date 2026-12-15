@@ -20,13 +20,14 @@ export function useBoardZoom(
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     const frame = scroll?.firstElementChild;
-    if (!scroll || !(frame instanceof HTMLElement) || scale === undefined) {
+    const paper = frame?.firstElementChild;
+    if (!scroll || !(frame instanceof HTMLElement) || !(paper instanceof HTMLElement) || scale === undefined) {
       previous.current = null;
       return;
     }
 
-    // Observe the fixed viewport. Scaling the document changes the wrapper's height,
-    // so observing the wrapper itself would trigger a second resize in the same frame.
+    // Transforms leave layout dimensions unchanged. Size the scroll track to the
+    // painted sheet, including after fonts, images or the editor change its height.
     const style = getComputedStyle(frame);
     const gutters = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
     const fit = () => {
@@ -35,11 +36,13 @@ export function useBoardZoom(
       const pixels = Math.floor(width * scale * 100) / 100;
       const next = pixels / paperWidth;
       const prior = previous.current;
+      const height = Math.ceil(paper.offsetHeight * next);
       const top = scroll.scrollTop;
       const anchor = pointer.current ?? 0;
       pointer.current = null;
       previous.current = next;
       scroll.style.setProperty("--board-fit-pixels", String(pixels));
+      scroll.style.setProperty("--board-fit-height", `${height}px`);
       if (prior && prior !== next && (top || anchor)) {
         scroll.scrollTop = (top + anchor) * next / prior - anchor;
       }
@@ -49,9 +52,11 @@ export function useBoardZoom(
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(scroll);
+    observer.observe(paper, { box: "border-box" });
     return () => {
       observer.disconnect();
       scroll.style.removeProperty("--board-fit-pixels");
+      scroll.style.removeProperty("--board-fit-height");
     };
   }, [scrollRef, paperWidth, scale]);
 

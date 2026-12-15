@@ -161,10 +161,14 @@ test("a redrawn source chart can be read and reopened in the offline course", as
       el.dispatchEvent(new Event("openclass-read-view"));
       return el.getAttribute("data-oc-outline");
     });
-    await series.click();
-    await expect.poll(currentReading).not.toContain("5, 15");
-    await series.click();
-    await expect.poll(currentReading).toContain("5, 15");
+    for (const width of [1280, 1042, 1440]) {
+      await page.setViewportSize({ width, height: 820 });
+      await expect(series).toBeVisible();
+      await series.click();
+      await expect.poll(currentReading).not.toContain("5, 15");
+      await series.click();
+      await expect.poll(currentReading).toContain("5, 15");
+    }
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
@@ -851,7 +855,7 @@ test("course layout fits automatically, keeps explicit sizes and restores both o
       const sheet = el.querySelector(".word-editor__page")!;
       return Math.abs(el.clientWidth - 24 - sheet.getBoundingClientRect().width) < 1 && el.scrollWidth <= el.clientWidth + 1;
     })).toBe(true);
-    return board.locator(".word-editor__page").first().evaluate(el => Number(getComputedStyle(el).zoom));
+    return board.locator(".word-editor__page").first().evaluate(el => el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth);
   };
   const initial = await fitted();
   expect(initial).toBeGreaterThan(1);

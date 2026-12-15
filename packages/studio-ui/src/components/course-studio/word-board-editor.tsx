@@ -1979,6 +1979,23 @@ export function WordBoardEditor({
         </div>
       </div>
 
+      {/* Selection coordinates are viewport-relative. Keep popovers outside the scaled paper. */}
+      {activeFormulaSelection && onFormulaInkSubmit ? (
+        <FormulaInkPopover
+          position={activeFormulaSelection.position}
+          sourceLatex={activeFormulaSelection.latex}
+          disabled={readOnly}
+          onReference={() => onFormulaReference?.(activeFormulaSelection)}
+          onGeometryReference={() => onFormulaGeometryReference?.(activeFormulaSelection)}
+          onSubmit={(payload) =>
+            onFormulaInkSubmit({
+              ...payload,
+              selection: activeFormulaSelection,
+            })
+          }
+        />
+      ) : null}
+      {plotEquation && <FormulaPlotPreview equation={plotEquation} onClose={() => setPlotEquation(null)} />}
       <div className="relative min-h-0 flex-1" data-board-viewport="true">
         {toolbarCollapsed && layout && !layout.automatic && (
           <div className="word-editor__restore-layout absolute right-3 bottom-3 z-30 print:hidden">
@@ -2023,21 +2040,6 @@ export function WordBoardEditor({
                 />
               </div>
               <div className="flex-1" style={contentStyle}>
-                {activeFormulaSelection && onFormulaInkSubmit ? (
-                  <FormulaInkPopover
-                    position={activeFormulaSelection.position}
-                    sourceLatex={activeFormulaSelection.latex}
-                    disabled={readOnly}
-                    onReference={() => onFormulaReference?.(activeFormulaSelection)}
-                    onGeometryReference={() => onFormulaGeometryReference?.(activeFormulaSelection)}
-                    onSubmit={(payload) =>
-                      onFormulaInkSubmit({
-                        ...payload,
-                        selection: activeFormulaSelection,
-                      })
-                    }
-                  />
-                ) : null}
                 <EditorContent
                   editor={editor}
                   onPointerDownCapture={(event) => {
@@ -2049,7 +2051,6 @@ export function WordBoardEditor({
                     if (event.key !== "Tab") setPlotTarget(null);
                   }}
                 />
-                {plotEquation && <FormulaPlotPreview equation={plotEquation} onClose={() => setPlotEquation(null)} />}
               </div>
               {pageSettings.footer_text || currentPageNumberLabel ? (
                 <div className="word-editor__chrome word-editor__chrome--footer" style={pageChromeStyle}>
