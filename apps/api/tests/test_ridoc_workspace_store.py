@@ -600,3 +600,66 @@ def test_materialized_compatibility_view_contains_only_c0_m_and_c(tmp_path: Path
     kinds = [commit.metadata["history_node_kind"] for commit in projected.lessons[0].history_graph.commits]
     assert kinds == ["document", "chat"]
     assert all(commit.runtime_snapshot is None for commit in projected.lessons[0].history_graph.commits)
+
+
+def test_workspace_navigation_rejects_partial_updates(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from openclass_core.services import workspace_state as state
+    store = _store(tmp_path)
+    TEST_USER = SimpleNamespace(id="native-owner")
+    monkeypatch.setenv("OPENCLASS_COURSE_STORE_MODE", "ridoc_required")
+    monkeypatch.setattr(state, "RIDOC_WORKSPACE_STORE", store)
+    ids = []
+    for title in ("First", "Second"):
+        group = [create_empty_lesson(title + str(i)) for i in range(2)]
+        pack = CoursePackage(title=title, summary="", lessons=group, active_lesson_id=group[0].id,
+                             open_lesson_ids=[group[0].id], workspace_tab_order=[group[0].id])
+        store.create_from_package(TEST_USER.id, pack)
+        ids.append(pack.id)
+    owner = TEST_USER.id
+    initial = [store._existing_index(owner, identity) for identity in ids]
+    active_before = store.active_package_id(owner)
+    draft, revision = state.load_workspace_for_user_with_revision(owner)
+    assert "_navigation_baseline" not in draft.model_dump()
+    assert "_navigation_baseline" not in draft.model_dump_json()
+    first, second = [state.get_package(draft, identity) for identity in ids]
+    draft.active_package_id = second.id if draft.active_package_id == first.id else first.id
+    first.active_lesson_id = first.lessons[1].id
+    first.open_lesson_ids.append(first.active_lesson_id)
+    first.workspace_tab_order.append(first.active_lesson_id)
+    old_title = second.title
+    second.title = "Cannot write course content through the UI path"
+    with pytest.raises(HTTPException) as error:
+        state.save_workspace_for_user_if_revision(owner, draft, expected_revision=revision)
+    assert error.value.status_code == 409
+    assert [store._existing_index(owner, identity) for identity in ids] == initial
+    assert store.active_package_id(owner) == active_before
+    second.title = old_title
+    second.ridoc_revision = "a" * 64
+    with pytest.raises(HTTPException) as conflict:
+        state.save_workspace_for_user_if_revision(owner, draft, expected_revision=revision)
+    assert conflict.value.status_code == 409
+    assert [store._existing_index(owner, identity) for identity in ids] == initial
+    assert store.active_package_id(owner) == active_before
+    second.ridoc_revision = initial[1].revision
+    first_change, last_change = sorted([first, second], key=lambda obj: obj.id)
+    second.active_lesson_id = second.lessons[1].id
+    second.open_lesson_ids.append(second.active_lesson_id)
+    second.workspace_tab_order.append(second.active_lesson_id)
+    with store._connect() as db:
+        db.execute("UPDATE ridoc_package_index SET revision=? WHERE package_id=?", ("b"*64, last_change.id))
+    with pytest.raises(HTTPException) as race:
+        state.save_workspace_for_user_if_revision(owner, draft, expected_revision=revision)
+    assert race.value.status_code == 409
+    assert store._existing_index(owner, first_change.id) == initial[ids.index(first_change.id)]
+    assert store.active_package_id(owner) == active_before
+    with store._connect() as db:
+        db.execute("UPDATE ridoc_package_index SET revision=? WHERE package_id=?", (last_change.ridoc_revision, last_change.id))
+    second.active_lesson_id = initial[1].active_lesson_id
+    second.open_lesson_ids = initial[1].open_lesson_ids
+    second.workspace_tab_order = initial[1].workspace_tab_order
+    state.save_workspace_for_user_if_revision(owner, draft, expected_revision=revision)
+    assert store._existing_index(owner, first.id).active_lesson_id == first.lessons[1].id
+    assert store._existing_index(owner, second.id) == initial[1]
+    assert store.active_package_id(owner) == draft.active_package_id
