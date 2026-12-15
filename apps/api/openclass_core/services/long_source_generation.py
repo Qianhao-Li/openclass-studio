@@ -181,8 +181,9 @@ def generate_original_board(*, adapter, delivery, requirement, teaching_plan, co
             item for item in visual_plan.items if item.visual_id in selected_ids))
             if visual_plan is not None else None)
         with bind_original_source_batch(prepared):
+            from .teaching_agent.tasks import generate_reviewed
             turn, content = (write_original_fragment(request, prepared) if write_original_fragment is not None
-                else adapter.generate_board(request, is_cancelled=is_cancelled, on_activity=on_activity))
+                else generate_reviewed(adapter, request, is_cancelled=is_cancelled, on_activity=on_activity))
         _cancelled(is_cancelled)
         if fragment_visual_plan is not None:
             content, skipped = retain_original_visual_positions(content, plan=fragment_visual_plan)

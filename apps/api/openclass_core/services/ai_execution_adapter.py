@@ -385,6 +385,7 @@ class DeepSeekAIExecutionAdapter:
         raise RuntimeError('The selected DeepSeek text model does not accept image inputs')
 
 class PiAIExecutionAdapter(DeepSeekAIExecutionAdapter):
+    teaching_agent = True
     """Pi implementation with OpenClass retaining workflow and write validation."""
     supports_live_web_search = False
     runtime_label = 'Pi'

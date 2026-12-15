@@ -316,7 +316,7 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
         source_answer_plan = None
         if not active_interaction and (gate.decision.board_write_opt_out or gate.decision.learning_flow == 'none'):
             source_answer_plan = _readonly_source_question_plan(lesson_id, effective_request, user_id=user_id, adapter=gate.adapter, is_cancelled=is_cancelled)
-        if active_interaction or (source_answer_plan is None and (bool(initial_lesson.board_document.content_text.strip()) and gate.decision.learning_flow == 'teach' and (effective_request.teaching_action is None) and (effective_request.board_generation_action is None) or _should_use_bounded_existing_board_workflow(lesson_id, effective_request, user_id=user_id))):
+        if active_interaction or (source_answer_plan is None and bool(initial_lesson.board_document.content_text.strip()) and (gate.decision.learning_flow == 'teach' and (effective_request.teaching_action is None) and (effective_request.board_generation_action is None) or _should_use_bounded_existing_board_workflow(lesson_id, effective_request, user_id=user_id))):
             try:
                 response = process_existing_board_workflow(lesson_id, effective_request, accepted_expansion=accepted_expansion, user_id=user_id, adapter=gate.adapter, selected_model=gate.envelope.selected_model, board_write_opt_out=gate.decision.board_write_opt_out, explicit_teaching_request=gate.decision.explicit_teaching_request, on_delta=on_delta, on_board_task_update=on_requirement_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
             except ExistingBoardInteractionReroute as reroute:

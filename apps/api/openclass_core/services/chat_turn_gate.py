@@ -49,6 +49,12 @@ A genuine answer or request for a hint belongs to the current learning exercise.
 ORDINARY_CHAT_INSTRUCTIONS = '\nThe backend has already classified this turn as ordinary conversation with no learning or work\nrequest. Reply naturally as the learner-facing OpenClass Chatbot. Use only the current message and\nrecent conversation in the supplied envelope. Do not mention, infer, summarize, quote, or modify a\nboard, board selection, course source, learning requirement, or board task. Generate the reply for\nthis exact conversation; do not use a canned response. Return only learner-facing text.\n'.strip()
 UNCLEAR_TURN_INSTRUCTIONS = "\nThe backend cannot yet confirm the learner's intended learning or work goal. Use only the current\nmessage and recent conversation in the supplied envelope. Offer a few context-relevant directions\nwhen useful and ask exactly one focused question that can establish the intended direction. Do not\nread, mention, summarize, quote, or modify a board, board selection, course source, learning\nrequirement, or board task. Do not generate substantive lesson or document content. Generate fresh\nwording for this exact conversation and return only learner-facing text.\n".strip()
 
+TURN_DECISION_INSTRUCTIONS += """
+Use consult_lesson for an explicit request to check another passage or previous definition on the same
+saved board. Include the exact short instruction from the user. This read never grants another write.
+Use restrict_reading when the user limits what may be read. Never turn read access into edit access.
+"""
+
 @dataclass(frozen=True)
 class TurnGateResult:
     envelope: TurnEnvelope
