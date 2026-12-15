@@ -1845,6 +1845,10 @@ class PassageInstruction(BaseModel):
 
 
 class TurnDecision(BaseModel):
+    consult_lesson: str = Field(default="", max_length=200, exclude=True,
+        description="Only when explicitly asked to look elsewhere in this lesson, quote the CURRENT words requesting that lookup exactly.")
+    restrict_reading: bool = Field(default=False, exclude=True,
+        description="True for an explicit restriction to the selection or current excerpt. Distinguish a write restriction from a reading restriction.")
     paragraph_edit: PassageInstruction | None = Field(default=None, exclude=True)
     teaching_request_phrase: str = Field(default="", max_length=160, exclude_if=lambda v: not v,
         description="Shortest verbatim instruction asking for a teaching session on a self-contained topic. Leave empty for a question.")

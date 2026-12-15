@@ -555,7 +555,8 @@ def _generate_blank_board_with_adapter(*, adapter: AIExecutionAdapter, user_id: 
     prepared_requirement, image_inputs = _prepare_source_generation_inputs(adapter=adapter, requirement=scoped_requirement, owner_user_id=user_id, is_cancelled=is_cancelled, on_activity=on_activity, include_raster_images=include_raster_images)
     insertion_plan = build_board_insertion_plan(prepared_requirement.source_grounding.frozen_visual_evidence, source_titles={reference.source_ingestion_id: reference.source_title for reference in prepared_requirement.source_grounding.confirmed_references})
     visual_manifest = _visual_manifest_payload(plan=insertion_plan, requirement=prepared_requirement, image_input_visual_ids=[item.visual_id for item in prepared_requirement.source_grounding.frozen_visual_evidence if not _is_structured_table_evidence(item)] if image_inputs else [])
-    turn, content = adapter.generate_board(BoardGenerationExecutionRequest(requirement=prepared_requirement, teaching_plan=teaching_plan, content_extent=content_extent, image_inputs=image_inputs, visual_manifest=visual_manifest, source_scope=source_scope, source_document_path=source_document_path, preserve_image_bytes=bool(image_inputs) and _uses_original_pdf_pages(prepared_requirement)), is_cancelled=is_cancelled, on_activity=on_activity)
+    from .teaching_agent.tasks import generate_reviewed
+    turn, content = generate_reviewed(adapter,BoardGenerationExecutionRequest(requirement=prepared_requirement, teaching_plan=teaching_plan, content_extent=content_extent, image_inputs=image_inputs, visual_manifest=visual_manifest, source_scope=source_scope, source_document_path=source_document_path, preserve_image_bytes=bool(image_inputs) and _uses_original_pdf_pages(prepared_requirement)), is_cancelled=is_cancelled, on_activity=on_activity)
     if is_cancelled is not None and is_cancelled():
         raise CodexTurnCancelledError('Board generation was cancelled')
     if not content.strip():

@@ -83,6 +83,10 @@ def _teach_section(*, compact_goal: str = '', owner_user_id: str, lesson_id: str
         from openclass_core.services.source_content_contract import source_context_image_kwargs
         original_context = first_teaching_original_context(section.board_excerpt, owner_user_id=owner_user_id)
         original_payload = {'original_source_context': str(original_context)} if original_context else {}
+        if not original_context:
+            from .teaching_agent.tasks import ordered_support
+            original_payload.update(ordered_support(adapter, lesson.board_document, focus, user_message,
+                cancelled=is_cancelled, activity=on_activity))
         directive_response = adapter.parse_structured(system_prompt=BOARD_DIRECTIVE_INSTRUCTIONS + ('\nFor this current source-referenced turn, verify factual support against the supplied original source inputs. The board excerpt defines only the bounded teaching target.' if original_context else ''), user_prompt=json.dumps({'target_focus': focus.model_dump(mode='json'), 'target_excerpt': section.board_excerpt, **({'single_sentence_goal': compact_goal} if compact_goal else {}), 'requested_action': 'explain', 'response_contract': BoardExplanationDirective.model_json_schema(), **original_payload}, ensure_ascii=False), schema=BoardExplanationDirective, on_activity=on_activity, **source_context_image_kwargs(original_context))
         activity.extend(directive_response.activity)
         directive = BoardExplanationDirective.model_validate(directive_response.output_parsed)

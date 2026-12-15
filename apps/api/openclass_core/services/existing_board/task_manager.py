@@ -90,7 +90,10 @@ TASK_MANAGER_INSTRUCTIONS += (
 )
 
 
+TASK_MANAGER_INSTRUCTIONS += '\nIf the learner explicitly asks to trace definitions, compare another passage or check effects elsewhere\non this saved lesson, copy a verbatim quote of that request into consult_lesson. It grants only supporting\nreading within this lesson. Keep the main target the requested edit or explanation, and describe the\ninvestigation in question_or_topic. If confined to a selection, or not requested, use an empty string.'
+
 class BoardTaskManagerDraft(BaseModel):
+    consult_lesson: str = Field(default="", max_length=200, exclude_if=lambda value: not value)
     linked_update_evidence: str = Field(default="", max_length=240)
     model_config = ConfigDict(extra='forbid')
     action: BoardTaskAction
