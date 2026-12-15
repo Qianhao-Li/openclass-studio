@@ -334,8 +334,11 @@ def load_workspace_for_user_with_revision(user_id: str) -> tuple[WorkspaceState,
         workspace = _repository_workspace(scope)
         return (workspace, scope.version)
     mode = course_store_mode()
-    if mode == 'ridoc_required':
-        return (_ridoc_workspace_for_user(user_id), 0)
+    if mode == "ridoc_required":
+        from openclass_core.services.navigation_commit import remember_navigation
+        workspace = _ridoc_workspace_for_user(user_id)
+        remember_navigation(workspace, user_id)
+        return workspace, 0
     legacy, revision = get_store().load_for_user_with_revision(user_id)
     if mode == 'ridoc_new_only':
         return (_combined_workspace(user_id, legacy), revision)
@@ -373,6 +376,10 @@ def save_workspace_for_user_if_revision(user_id: str, workspace: WorkspaceState,
         _save_repository_workspace(scope, workspace, expected_version=expected_revision)
         return
     mode = course_store_mode()
+    if mode == "ridoc_required":
+        from openclass_core.services.navigation_commit import commit_navigation
+        commit_navigation(get_ridoc_workspace_store(), workspace, user_id)
+        return
     if mode != 'legacy':
         ridoc_packages = [package for package in workspace.packages if package.storage_kind == 'ridoc']
         for package in ridoc_packages:
@@ -384,10 +391,6 @@ def save_workspace_for_user_if_revision(user_id: str, workspace: WorkspaceState,
         active_is_ridoc = any((package.id == workspace.active_package_id for package in ridoc_packages))
         get_ridoc_workspace_store().set_active_package_id(user_id, workspace.active_package_id if active_is_ridoc else None)
         legacy_packages = [package for package in workspace.packages if package.storage_kind != 'ridoc']
-        if mode == 'ridoc_required':
-            if legacy_packages:
-                raise HTTPException(status_code=409, detail='Legacy courses are disabled')
-            return
         legacy_workspace = WorkspaceState(packages=legacy_packages, active_package_id=workspace.active_package_id if any((package.id == workspace.active_package_id for package in legacy_packages)) else legacy_packages[0].id if legacy_packages else None)
         saved = get_store().save_for_user_if_revision(user_id, legacy_workspace, expected_revision=expected_revision)
     else:

@@ -2,7 +2,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import uuid4
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, SecretStr, StringConstraints, field_validator, model_validator
 from openclass_core.source_refinement_models import SourceCatalogRefinementView
 
 def now_iso() -> str:
@@ -1465,6 +1465,8 @@ class PublishedCoursePackageVersion(BaseModel):
     published_at: str = Field(default_factory=now_iso)
 
 class WorkspaceState(BaseModel):
+    # Server-only baseline for the compatibility navigation writer. Never on the wire.
+    _navigation_baseline: Any = PrivateAttr(default=None)
     packages: list[CoursePackage] = Field(default_factory=list)
     active_package_id: str | None = None
 
