@@ -28,18 +28,27 @@ export function LocalPlatformControls({ onNavigate, renderTrigger }: {
   const [prTitle, setPrTitle] = useState("");
   const operation = useRef<{ revision: string; id: string } | null>(null);
   const lessonId = params.get("lesson");
+  // In-flight reads can outlive a device grant or a disconnect.
+  const statusVersion = useRef(0);
   const refreshModels = () => window.dispatchEvent(new Event(MODEL_CREDENTIALS_CHANGED_EVENT));
   useEffect(() => {
     let active = true;
-    void studioPlatform.status().then(value => { if (active) setStatus(value); }).catch(() => {});
+    const version = statusVersion.current;
+    void studioPlatform.status().then(value => {
+      if (active && version === statusVersion.current) setStatus(value);
+    }).catch(() => {});
     return () => { active = false; };
   }, []);
   useEffect(() => {
     if (!open) return;
     let active = true;
-    void Promise.all([studioPlatform.status(), api.getCoursePackage(null, lessonId).catch(() => null)]).then(([value, local]) => {
-      if (!active) return;
-      setStatus(value); setCourse(local);
+    const version = statusVersion.current;
+    void api.getCoursePackage(null, lessonId).catch(() => null).then(local => {
+      if (active) setCourse(local);
+    });
+    void studioPlatform.status().then(value => {
+      if (!active || version !== statusVersion.current) return;
+      setStatus(value);
       if (value.connected && value.scopes?.includes("repositories.read")) void studioPlatform.courses().then(rows => { if (active) setRemote(rows); }).catch(error => { if (active) setMessage(error.message); });
     }).catch(error => { if (active) setMessage(error.message); });
     return () => { active = false; };
@@ -52,7 +61,15 @@ export function LocalPlatformControls({ onNavigate, renderTrigger }: {
       try {
         const result = await studioPlatform.poll(grant!.attempt_id);
         if (!active) return;
-        if (result.status === "connected") { setGrant(null); setStatus(await studioPlatform.status()); setMessage("OpenClass connected. Choose a model marked Platform quota to use it."); refreshModels(); }
+        if (result.status === "connected") {
+          const version = ++statusVersion.current;
+          const next = await studioPlatform.status();
+          if (!active || version !== statusVersion.current) return;
+          setGrant(null);
+          setStatus(next);
+          setMessage("OpenClass connected. Choose a model marked Platform quota to use it.");
+          refreshModels();
+        }
         else if (result.status === "pending") timer = setTimeout(poll, (result.interval || 5) * 1000);
         else { setGrant(null); setMessage(`Connection ${result.status}.`); }
       } catch (error) { if (active) setMessage(error instanceof Error ? error.message : "Unable to check platform connection."); }
@@ -107,7 +124,7 @@ export function LocalPlatformControls({ onNavigate, renderTrigger }: {
         <p className="text-sm">Connected account: {status.email || status.display_name || status.account_id}</p>
         {status.wallet ? <p className="text-sm">Available credits: <strong>{status.wallet.available_credits.toLocaleString()}</strong></p> : null}
         <p className="text-sm text-stone-600">Choose a model marked Platform quota to use your account credits.</p>
-        <button disabled={busy} className="rounded-lg border px-3 py-2" onClick={() => void run(async () => { const result = await studioPlatform.disconnect(); setStatus(await studioPlatform.status()); setRemote([]); refreshModels(); setMessage(result.message || "Disconnected. Local courses and personal model accounts remain available."); })}>Disconnect platform</button>
+        <button disabled={busy} className="rounded-lg border px-3 py-2" onClick={() => void run(async () => { const result = await studioPlatform.disconnect(); ++statusVersion.current; setStatus(await studioPlatform.status()); setRemote([]); refreshModels(); setMessage(result.message || "Disconnected. Local courses and personal model accounts remain available."); })}>Disconnect platform</button>
         {status.scopes?.includes("repositories.write") ? <div className="space-y-3 rounded-xl border p-4">
           <p className="text-sm">Saved course: {course?.title || "No active course"}</p>
           <button disabled={busy || !course?.ridoc_revision} className="rounded-lg bg-stone-900 px-3 py-2 text-white" onClick={() => void run(push)}>Push saved course</button>
