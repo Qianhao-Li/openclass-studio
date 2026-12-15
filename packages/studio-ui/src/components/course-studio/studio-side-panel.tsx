@@ -1,6 +1,6 @@
 import clsx from "clsx";
+import { PanelSeparator } from "./studio-panel-grid";
 import { X } from "lucide-react";
-import type { HTMLAttributes } from "react";
 import type { HistoryEditController as HistoryOrderController } from "../../hooks/course-studio/use-history-edit-session";
 import type { CoursePrStudioBinding } from "../../hooks/course-studio/use-course-pr-review";
 
@@ -36,8 +36,6 @@ type CourseStudioSidePanelProps = {
   historyInteractionLocked?: boolean;
   sourcesDisabled?: boolean;
   open: boolean;
-  resizeHandleProps: HTMLAttributes<HTMLDivElement>;
-  isResizing: boolean;
   sidebarTab: CourseStudioSidebarTab;
   onSidebarTabChange: (tab: CourseStudioSidebarTab) => void;
   onClose: () => void;
@@ -124,8 +122,6 @@ export function CourseStudioSidePanel({
   historyInteractionLocked = false,
   sourcesDisabled = false,
   open,
-  resizeHandleProps,
-  isResizing,
   sidebarTab,
   onSidebarTabChange,
   onClose,
@@ -218,20 +214,7 @@ export function CourseStudioSidePanel({
           : "hidden"
       )}
     >
-      <div
-        {...resizeHandleProps}
-        className={clsx(
-          "group absolute inset-y-0 left-[-6px] z-30 hidden w-3 cursor-col-resize items-center justify-center outline-none xl:flex",
-          isResizing && "bg-gray-100/60"
-        )}
-      >
-        <span
-          className={clsx(
-            "h-14 w-1 rounded-full bg-gray-200 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100",
-            isResizing && "bg-gray-400 opacity-100"
-          )}
-        />
-      </div>
+      <PanelSeparator panel="sidebar" />
 
       <div className="flex h-12 items-center justify-between border-b border-gray-200 bg-white px-5">
         <h4 className="text-[10px] font-bold uppercase tracking-widest text-gray-500">

@@ -1,6 +1,5 @@
 "use client";
 
-import type { BoardLayout } from "../../hooks/course-studio/use-studio-layout";
 import { WordBoardEditor, type FormulaInkEditorSubmitPayload } from "./word-board-editor";
 import type { SelectionPopoverPosition } from "./selection-utils";
 import type { PendingHistoricalFork } from "./history-utils";
@@ -27,7 +26,6 @@ type BoardEditorPanelProps = {
   isMergeMode: boolean;
   previewCommit: CommitRecord | null;
   toolbarCollapsed: boolean;
-  layout?: BoardLayout;
   transientTeachingFocus?: BoardFocusRef | null;
   onExitPreviewMode: () => void;
   onReturnToCurrentVersion: () => void;
@@ -127,7 +125,6 @@ export function BoardEditorPanel({
   isMergeMode,
   previewCommit,
   toolbarCollapsed,
-  layout,
   transientTeachingFocus,
   onExitPreviewMode,
   onReturnToCurrentVersion,
@@ -219,7 +216,6 @@ export function BoardEditorPanel({
         allowReadOnlyFigureReference={Boolean(historyFigureCommitId)}
         teachingFocus={teachingFocus}
         toolbarCollapsed={toolbarCollapsed}
-        layout={layout}
         onDocumentChange={onDocumentChange}
         onStructureRemovalIntent={onStructureRemovalIntent}
         onSelectionChange={(payload) => {

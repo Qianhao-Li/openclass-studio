@@ -1,17 +1,16 @@
 import clsx from "clsx";
+import { PanelSeparator } from "./studio-panel-grid";
 import { ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
 import { useInterfaceLanguage } from "../../contexts/interface-language-context";
-import { useId, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 export type ChatPanelProps = {
   mobile: boolean;
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
-  resizeHandleProps: HTMLAttributes<HTMLDivElement>;
-  isResizing: boolean;
 };
 
-export function ChatPanel({ mobile, collapsed, onCollapsedChange, resizeHandleProps, isResizing, children }:
+export function ChatPanel({ mobile, collapsed, onCollapsedChange, children }:
   ChatPanelProps & { children: ReactNode }) {
   const { texts } = useInterfaceLanguage();
   const id = useId();
@@ -55,19 +54,7 @@ export function ChatPanel({ mobile, collapsed, onCollapsedChange, resizeHandlePr
         collapsed && "invisible",
       )}
     >
-      {!mobile && <div
-        {...resizeHandleProps}
-        className={clsx(
-          "group absolute inset-y-0 z-30 flex w-3 cursor-col-resize items-center justify-center outline-none",
-          "-right-1.5",
-          isResizing && "bg-gray-100/60"
-        )}
-      >
-        <span className={clsx(
-          "h-14 w-1 rounded-full bg-gray-200 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100",
-          isResizing && "bg-gray-400 opacity-100"
-        )} />
-      </div>}
+      {!mobile && <PanelSeparator panel="chat" />}
       {children}
     </aside>
   </>;

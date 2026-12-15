@@ -1,5 +1,5 @@
 import "./board-layout.css";
-import type { BoardLayout } from "../../hooks/course-studio/use-studio-layout";
+import { useBoardLayout } from "./studio-panel-grid";
 import { Extension, Node, type Editor as TiptapEditor } from "@tiptap/core";
 import Color from "@tiptap/extension-color";
 import Highlight from "@tiptap/extension-highlight";
@@ -739,7 +739,6 @@ export function WordBoardEditor({
   allowReadOnlyFigureReference = false,
   teachingFocus,
   toolbarCollapsed,
-  layout,
   onDocumentChange,
   onStructureRemovalIntent,
   onSelectionChange,
@@ -759,7 +758,6 @@ export function WordBoardEditor({
   allowReadOnlyFigureReference?: boolean;
   teachingFocus?: BoardFocusRef | null;
   toolbarCollapsed: boolean;
-  layout?: BoardLayout;
   onDocumentChange: (document: BoardDocument) => void;
   onStructureRemovalIntent: () => void;
   onSelectionChange: (selection: WordBoardSelectionPayload | null) => void;
@@ -791,6 +789,7 @@ export function WordBoardEditor({
   const [tableCols, setTableCols] = useState(3);
   const [tableHasHeaderRow, setTableHasHeaderRow] = useState(true);
   const [isTableActive, setIsTableActive] = useState(false);
+  const layout = useBoardLayout();
   const [localZoom, setLocalZoom] = useState(PAGE_ZOOM_DEFAULT);
   const pageZoom = layout?.zoom ?? localZoom;
   const setPageZoom = layout?.setZoom ?? setLocalZoom;

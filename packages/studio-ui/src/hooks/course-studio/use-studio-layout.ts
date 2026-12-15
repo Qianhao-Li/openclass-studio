@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PAGE_ZOOM_DEFAULT, PAGE_ZOOM_MAX, PAGE_ZOOM_MIN } from "../../components/course-studio/page-settings";
 import { useResizablePanelWidth } from "../use-resizable-panel-width";
 
@@ -51,11 +51,11 @@ export function useStudioLayout({
   const width = desktopWidth ?? 0;
   // The tools overlay only occupies a grid column at the xl breakpoint.
   const available = width - (sidebarOpen && width >= 1280 ? DEFAULT_TOOLS : 0);
-  const current = manual ?? {
-    chat: Math.max(MIN_CHAT, Math.min(480, Math.round(available * 0.32))),
-    tools: DEFAULT_TOOLS,
-    zoom: PAGE_ZOOM_DEFAULT,
-  };
+  const autoChat = Math.max(MIN_CHAT, Math.min(480, Math.round(available * 0.32)));
+  const defaults = useMemo(() => ({
+    chat: autoChat, tools: DEFAULT_TOOLS, zoom: PAGE_ZOOM_DEFAULT,
+  }), [autoChat]);
+  const current = manual ?? defaults;
 
   const chat = useResizablePanelWidth({
     width: current.chat,
@@ -84,11 +84,15 @@ export function useStudioLayout({
     } catch { /* Keep the setting for this tab when storage is unavailable. */ }
   }, [dragging, manual]);
 
-  const layout: BoardLayout | undefined = desktopWidth === null ? undefined : {
-    automatic: !manual,
-    zoom: current.zoom,
+  // Moving a divider only needs to resize the grid. Keep the editor and lesson tree
+  // out of the drag loop while the mode and zoom stay the same.
+  const desktop = desktopWidth !== null;
+  const automatic = !manual;
+  const zoom = current.zoom;
+  const layout = useMemo<BoardLayout | undefined>(() => !desktop ? undefined : ({
+    automatic, zoom,
     setZoom: value => {
-      if (value !== current.zoom) setManual({ ...current, zoom: value });
+      if (value !== zoom) setManual(previous => ({ ...(previous ?? defaults), zoom: value }));
     },
     reset: () => {
       setManual(null);
@@ -96,7 +100,7 @@ export function useStudioLayout({
         for (const key of [CHAT_KEY, TOOLS_KEY, ZOOM_KEY]) localStorage.removeItem(key);
       } catch { /* The in-memory layout still resets. */ }
     },
-  };
+  }), [automatic, defaults, desktop, zoom]);
 
   return { chat, sidebar, layout };
 }
