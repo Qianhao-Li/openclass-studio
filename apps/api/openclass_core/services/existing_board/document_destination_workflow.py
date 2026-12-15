@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+from openclass_core.services.lesson_access import lesson_workspace
 from openclass_core.models import AgentActivityEvent, AIModelSelection, BoardTaskRequirementSheet, BoardDocument, Lesson
 from openclass_core.services import workspace_state
 from openclass_core.services.ai_execution_adapter import AIExecutionAdapter
@@ -131,7 +132,7 @@ def _run_whole_board_destination(*, user_id: str, source_lesson_id: str, user_me
     extent = board_task.content_extent or ''
     if extent != 'whole_board' or board_task.requested_action != 'edit':
         return _rejected(source_lesson_id, destination='current_lesson', extent=extent, reason='current_destination_requires_whole_board_edit')
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, source_lesson_id)
     _package, source_lesson = workspace_state.find_lesson_package(workspace, source_lesson_id)
     validation_error = _validate_source_identity(source_lesson, board_task, expected_source_head_commit_id=expected_source_head_commit_id)
     if validation_error:

@@ -61,6 +61,12 @@ def lesson_workspace(user_id: str, lesson_id: str) -> WorkspaceState:
     if bound is not None:
         state.find_lesson_package(bound, lesson_id)
         return bound.model_copy(deep=True)
+    scope = state._repository_scope_for_user(user_id)
+    if scope is not None:
+        # Preserve repository package aliases and the version used by later CAS.
+        workspace = state._repository_workspace(scope)
+        state.find_lesson_package(workspace, lesson_id)
+        return workspace
     package_id = _native_id(user_id, lesson_id)
     if package_id is None:
         return _compat(user_id)
@@ -71,4 +77,16 @@ def lesson_workspace(user_id: str, lesson_id: str) -> WorkspaceState:
 
 
 def selected_lesson(user_id: str, lesson_id: str):
-    return state.find_lesson_package(lesson_workspace(user_id, lesson_id), lesson_id)[1]
+    """Return a private editable lesson without cloning the rest of a staged turn."""
+    bound = _bound(user_id)
+    if bound is not None:
+        return state.find_lesson_package(bound, lesson_id)[1].model_copy(deep=True)
+    if state.current_repository_workspace_scope() is not None:
+        return state.find_lesson_package(lesson_workspace(user_id, lesson_id), lesson_id)[1]
+    package_id = _native_id(user_id, lesson_id)
+    if package_id is None:
+        return state.find_lesson_package(_compat(user_id), lesson_id)[1]
+    package = state.get_ridoc_workspace_store().load_package(
+        user_id, package_id=package_id, only_lesson_id=lesson_id,
+    )
+    return state.get_lesson(package, lesson_id)

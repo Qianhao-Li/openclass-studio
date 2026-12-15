@@ -98,6 +98,25 @@ class SourceEvidenceStore:
             return record
         return save_record() if connection is not None else self.coordinator.run_write(self.path, save_record)
 
+    def library_revision(self, owner_user_id: str) -> str:
+        """Idle synchronization hint only. Never substitutes for resource authorization."""
+        from hashlib import blake2s
+
+        fingerprint = blake2s()
+        with self._lock, self._connect() as conn:
+            conn.execute("BEGIN")
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for table in ("source_ingestions", "source_ingestion_jobs", "source_structures"):
+                if table not in tables:
+                    continue
+                # An older row can change while the newest timestamp stays fixed.
+                # Stream small scalar columns only, never task history or catalog JSON.
+                fingerprint.update(table.encode())
+                for row in conn.execute(f"""SELECT rowid, updated_at, status
+                    FROM {table} WHERE owner_user_id=? ORDER BY rowid""", (owner_user_id,)):
+                    fingerprint.update(repr(tuple(row)).encode())
+        return fingerprint.hexdigest()
+
     def matching_content(self, owner_user_id: str, digest: str) -> list[SourceIngestionRecord]:
         if not digest:
             return []

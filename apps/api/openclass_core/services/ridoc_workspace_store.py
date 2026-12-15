@@ -232,9 +232,10 @@ def current_branch_document(archive: RidocArchiveV3, lesson_id: str) -> BoardDoc
     return _document_at(archive, lesson_id, branch.head_node_id)
 
 
-def materialize_course_package(archive: RidocArchiveV3, *, index: RidocPackageIndexView | None=None) -> CoursePackage:
+def materialize_course_package(archive: RidocArchiveV3, *, index: RidocPackageIndexView | None=None,
+                               only_lesson_id: str | None=None) -> CoursePackage:
     lessons: list[Lesson] = []
-    for lesson_id in archive.package.lesson_order:
+    for lesson_id in ([only_lesson_id] if only_lesson_id else archive.package.lesson_order):
         graph = archive.package.lessons[lesson_id]
         commits: list[CommitRecord] = []
         from .course_context_refs import reference_views
@@ -467,7 +468,10 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             raise RidocV3Error('RIDOC package is unavailable')
         path = Path(row['ridoc_path'])
         with ridoc_file_lock(path):
-            archive = read_ridoc_v3(path)
+            from openclass_core.services.ridoc_save_reads import read_for_save
+            archive = read_for_save(path, owner_user_id, resolved, row["revision"])
+            if archive.package.id != resolved:
+                raise RidocV3Error("RIDOC package identity does not match its index")
             host_service('recover_workspace_pull', self, owner_user_id, path, archive)
             self._recover_deletions(owner_user_id, path, archive)
             index = self._existing_index(owner_user_id, resolved)
@@ -475,21 +479,26 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                 raise RidocV3Error('RIDOC index revision does not match the package')
             return archive
 
-    def load_package(self, owner_user_id: str, *, package_id: str | None=None, lesson_id: str | None=None) -> CoursePackage:
+    def load_package(self, owner_user_id: str, *, package_id: str | None=None, lesson_id: str | None=None, only_lesson_id: str | None=None) -> CoursePackage:
         resolved = package_id or self.package_id_for_lesson(owner_user_id, lesson_id or '')
         if not resolved:
             raise RidocV3Error('RIDOC package is unavailable')
         with ridoc_file_lock(self.package_path(owner_user_id, resolved)):
-            return self._load_package_under_lock(owner_user_id, package_id=resolved, lesson_id=lesson_id)
+            return self._load_package_under_lock(owner_user_id, package_id=resolved, lesson_id=lesson_id, only_lesson_id=only_lesson_id)
 
-    def _load_package_under_lock(self, owner_user_id: str, *, package_id: str | None=None, lesson_id: str | None=None) -> CoursePackage:
+    def _load_package_under_lock(self, owner_user_id: str, *, package_id: str | None=None, lesson_id: str | None=None, only_lesson_id: str | None=None) -> CoursePackage:
         archive = self.load_archive(owner_user_id, package_id=package_id, lesson_id=lesson_id)
         index = self._existing_index(owner_user_id, archive.package.id)
         if index is None:
             raise RidocV3Error('RIDOC package index is unavailable')
-        package = materialize_course_package(archive, index=index)
+        if only_lesson_id and only_lesson_id not in archive.package.lessons:
+            raise RidocV3Error("Lesson does not belong to the course package")
+        package = materialize_course_package(archive, index=index, only_lesson_id=only_lesson_id)
         with self._connect() as connection:
-            rows = connection.execute('\n                SELECT lesson_id, runtime_json FROM ridoc_lesson_runtime\n                WHERE owner_user_id = ? AND package_id = ?\n                ', (owner_user_id, archive.package.id)).fetchall()
+            rows = connection.execute(
+                "SELECT lesson_id, runtime_json FROM ridoc_lesson_runtime WHERE owner_user_id=? AND package_id=? "
+                "AND (? IS NULL OR lesson_id=?)", (owner_user_id, archive.package.id, only_lesson_id, only_lesson_id)
+            ).fetchall()
         runtime_by_lesson = {str(row['lesson_id']): json.loads(row['runtime_json']) for row in rows}
         for lesson_index, lesson in enumerate(package.lessons):
             runtime = runtime_by_lesson.get(lesson.id)
@@ -503,14 +512,15 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
         from openclass_core.services.ridoc_workflow_runtime import runtime_payload
         path = self.package_path(owner_user_id, package_id)
         with self._lock, ridoc_file_lock(path):
-            archive = read_ridoc_v3(path)
+            archive = self.load_archive(owner_user_id, package_id=package_id)
             revision = archive.revision.value if archive.revision else ''
             if expected_revision is not None and revision != expected_revision:
                 raise RidocV3ConflictError('The course changed before its frozen requirement checkpoint')
-            authoritative = materialize_course_package(archive, index=self._existing_index(owner_user_id, archive.package.id))
-            current_lesson = next((item for item in authoritative.lessons if item.id == lesson.id), None)
-            if current_lesson is None:
+            if lesson.id not in archive.package.lessons:
                 raise RidocV3Error('The runtime checkpoint lesson does not belong to this course')
+            authoritative = materialize_course_package(archive, index=self._existing_index(owner_user_id, archive.package.id),
+                                                       only_lesson_id=lesson.id)
+            current_lesson = authoritative.lessons[0]
             if expected_revision is not None and (lesson.history_graph.current_branch != current_lesson.history_graph.current_branch or document_changed(lesson.board_document, current_lesson.board_document)):
                 raise RidocV3ConflictError('A frozen requirement checkpoint cannot change the current board')
             payload = runtime_payload(lesson, current_lesson, revision)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from openclass_core.services.lesson_access import lesson_workspace
 from .course_context_projection import current_inputs, selected_board_context
 from openclass_core.services.learner.continuity import teaching_input
 import base64
@@ -483,7 +484,7 @@ def _prepare_existing_board_source_context(*, owner_user_id: str, lesson, select
     plan = resolve_source_grounded_board_plan(owner_user_id=owner_user_id, lesson=lesson, selection=selection, visual_adapter=adapter, visual_model_supports_images=include_raster_images, visual_model_identity=visual_model_identity, is_cancelled=is_cancelled, on_activity=on_activity)
     if plan is None:
         return None
-    workspace = workspace_state.load_workspace_for_user(owner_user_id)
+    workspace = lesson_workspace(owner_user_id, lesson.id)
     package, _current_lesson = workspace_state.find_lesson_package(workspace, lesson.id)
     scoped_requirement, _scope, _source_document_path, _excluded, _warnings = _load_registered_board_visual_scope(requirement=plan.requirement, owner_user_id=owner_user_id, package_id=package.id, supports_source_visual_tools=getattr(adapter, 'supports_source_visual_tools', False))
     from openclass_core.services.long_source_generation import prepare_single_original_input
@@ -725,7 +726,7 @@ def _process_source_qa_turn(*, lesson_id: str, request: ChatRequest, user_id: st
     except ValueError as exc:
         raise CodexAppServerError(str(exc)) from exc
     follow_up_suggestions = generate_follow_up_suggestions(adapter=adapter, user_message=request.message, assistant_message=chatbot_message, board_state=board_state_before, workflow_state='source_qa')
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     if lesson.history_graph.current_branch != branch_name or current_head_commit(lesson).id != base_commit_id:
         raise CodexAppServerError('The lesson changed while source QA was working')
@@ -743,7 +744,7 @@ def _process_source_qa_turn(*, lesson_id: str, request: ChatRequest, user_id: st
         raise CodexAppServerError('The lesson changed while source QA was working')
     if on_delta is not None:
         on_delta(chatbot_message)
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     from openclass_core.services.chat.preserved_state import preserved_learning_response_state
     return build_source_qa_response(lesson_title=lesson.title, course_package=workspace_state.package_view_for_lesson(workspace, package, lesson.id), chatbot_message=chatbot_message, citations=citations, follow_up_suggestions=follow_up_suggestions, agent_activity=response.activity, clarification=clarification, preserved_state=preserved_learning_response_state(lesson))
@@ -802,7 +803,7 @@ def _process_structured_existing_board_turn(*, lesson_id: str, request: ChatRequ
     changed = document_changed(current_document, next_document)
     follow_up_suggestions = generate_follow_up_suggestions(adapter=adapter, user_message=request.message, assistant_message=chatbot_message, board_state='non_empty', workflow_state='board_changed' if changed else 'conversation') if document_write_authorized else []
     pending_write_offer_after = build_pending_board_write_offer_after(board_write_decision, question=request.message, content=chatbot_message)
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     if lesson.history_graph.current_branch != branch_name or current_head_commit(lesson).id != base_commit_id:
         raise CodexAppServerError(f'The lesson changed while {execution_source} was working')
@@ -821,14 +822,14 @@ def _process_structured_existing_board_turn(*, lesson_id: str, request: ChatRequ
         remember_document_numbering(candidate_markdown)
     if on_delta is not None and (not chatbot_streamed):
         on_delta(chatbot_message)
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     return build_existing_board_response(lesson_title=lesson.title, course_package=workspace_state.package_view_for_lesson(workspace, package, lesson.id), chatbot_message=chatbot_message, follow_up_suggestions=follow_up_suggestions, agent_activity=response.activity, clarification=clarification, changed=changed, no_change_reason=board_write_decision.reason, changed_reason='The user authorized a board change and the selected agent changed the document.')
 
 def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str, on_delta: Callable[[str], None] | None=None, on_requirement_update: Callable[[dict[str, object]], None] | None=None, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None, on_document_commit: Callable[[str, str], None] | None=None, is_cancelled: Callable[[], bool] | None=None, prepared_source_access=None) -> ChatResponse:
     from openclass_core.services.teaching_policy import current_teaching_decision, default_board_teaching, learning_answer_mode
     with _turn_lock(user_id):
-        initial_workspace = workspace_state.load_workspace_for_user(user_id)
+        initial_workspace = lesson_workspace(user_id, lesson_id)
         initial_package, initial_lesson = workspace_state.find_lesson_package(initial_workspace, lesson_id)
         initial_package.active_lesson_id = initial_lesson.id
         branch_name = initial_lesson.history_graph.current_branch
@@ -921,7 +922,7 @@ def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_i
                     on_agent_activity(event)
             if teaching_result.chatbot_message and on_delta is not None and (not teaching_result.chatbot_streamed):
                 on_delta(teaching_result.chatbot_message)
-            workspace = workspace_state.load_workspace_for_user(user_id)
+            workspace = lesson_workspace(user_id, lesson_id)
             package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
             return ChatResponse(chatbot_message=teaching_result.chatbot_message, follow_up_suggestions=teaching_result.follow_up_suggestions, agent_activity=teaching_activity, learning_requirement_sheet=build_requirements(lesson.title), active_requirement_sheet=None, learning_clarification=_neutral_clarification(), board_task_sheet=teaching_result.board_task, active_board_task_sheet=None, board_task_run_id=teaching_result.board_task_run_id, board_task_version_id=teaching_result.board_task_version_id, board_task_phase='consumed' if teaching_result.status == 'succeeded' else 'not_executed', board_task_questions=[], board_decision=BoardDecision(action='no_change', reason='The Board AI authorized a bounded section explanation.'), requirement_cleared=True, board_document_operation_status='none', teaching_progress=teaching_result.progress, auto_teaching_operation_status=teaching_result.status, auto_teaching_operation_failure_reason=teaching_result.failure_reason, course_package=workspace_state.package_view_for_lesson(workspace, package, lesson.id))
         pending_write_offer = load_pending_board_write_offer(initial_lesson)
@@ -995,7 +996,7 @@ def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_i
             assert result is not None
             try:
                 codex_content = _read_validated_board(workspace_path)
-                workspace = workspace_state.load_workspace_for_user(user_id)
+                workspace = lesson_workspace(user_id, lesson_id)
                 package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
                 package.active_lesson_id = lesson.id
                 if lesson.history_graph.current_branch != branch_name:
@@ -1034,7 +1035,7 @@ def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_i
                 if changed:
                     from openclass_core.services.google_sources.turn_evidence import remember_document_numbering
                     remember_document_numbering(codex_content)
-                workspace = workspace_state.load_workspace_for_user(user_id)
+                workspace = lesson_workspace(user_id, lesson_id)
                 package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
                 return build_existing_board_response(lesson_title=lesson.title, course_package=workspace_state.package_view_for_lesson(workspace, package, lesson.id), chatbot_message=result.final_response, follow_up_suggestions=follow_up_suggestions, agent_activity=result.activity, clarification=clarification, changed=changed, no_change_reason=board_write_decision.reason, changed_reason='The user authorized a board change and Codex changed the document.')
             except Exception:
