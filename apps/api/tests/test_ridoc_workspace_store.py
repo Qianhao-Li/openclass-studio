@@ -733,3 +733,20 @@ def test_library_revision_tracks_a_non_latest_row_without_full_records(tmp_path,
         db.execute("UPDATE source_ingestions SET updated_at='2026-01-01' WHERE title='first'")
     assert store.library_revision("owner") != initial
     assert store.library_revision("other") == other
+
+
+def test_chat_can_start_before_workspace_or_router_initialization(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    # A normal suite imports the app first, masking cycles in individual services.
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+           "OPENCLASS_DATABASE_PATH": str(tmp_path / "index.db"),
+           "OPENCLASS_RIDOC_WORKSPACE_DIR": str(tmp_path / "courses"),
+           "OPENCLASS_RIDOC_REPOSITORY_DIR": str(tmp_path / "repositories")}
+    subprocess.run([sys.executable, "-B", "-c",
+                    "from openclass_core.services.chat_service import process_chat_on_lesson; "
+                    "from openclass_core.services.lesson_access import selected_lesson"],
+                   env=env, check=True)
