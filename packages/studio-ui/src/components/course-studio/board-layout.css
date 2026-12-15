@@ -1,21 +1,23 @@
 @media screen {
   .word-editor__canvas { position: relative; }
 
-  /* Keep text at its reading size and fit the paper to the space between the panels. */
+  /* Keep the document layout at its native paper width and scale the whole sheet. */
   [data-board-layout] {
     container-type: inline-size;
+    overflow-anchor: none;
+    scrollbar-gutter: stable;
   }
 
   [data-board-layout] > div {
     width: 100%;
     min-width: 0;
     justify-content: flex-start;
-    padding: clamp(10px, 2.5cqw, 32px);
+    padding: clamp(10px, 2.5cqw, 32px) 12px;
   }
 
   [data-board-layout] .word-editor__page {
     margin-inline: auto;
-    max-width: calc(100% * var(--word-page-zoom));
+    zoom: calc(var(--board-fit-pixels, var(--board-paper-pixels)) / var(--board-paper-pixels));
   }
 
   :is(.word-editor__zoom-controls, .word-editor__restore-layout) .word-editor__auto-layout {

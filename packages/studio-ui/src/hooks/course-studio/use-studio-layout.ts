@@ -1,37 +1,39 @@
-import { useEffect, useMemo, useState } from "react";
-import { PAGE_ZOOM_DEFAULT, PAGE_ZOOM_MAX, PAGE_ZOOM_MIN } from "../../components/course-studio/page-settings";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useResizablePanelWidth } from "../use-resizable-panel-width";
 
-const CHAT_KEY = "openclass:studio:chat-panel-width";
+const RATIO_KEY = "openclass:studio:chat-panel-ratio";
 const TOOLS_KEY = "openclass:studio:right-sidebar-width";
-const ZOOM_KEY = "openclass:studio:page-zoom";
-const LEGACY_CHAT = 380;
+const OLD_CHAT_KEY = "openclass:studio:chat-panel-width";
+const OLD_ZOOM_KEY = "openclass:studio:page-zoom";
+const DEFAULT_RATIO = 0.32;
 const DEFAULT_TOOLS = 360;
 const MIN_CHAT = 300;
 const MIN_TOOLS = 280;
 const MIN_BOARD = 280;
 
-type Layout = { chat: number; tools: number; zoom: number };
+type Layout = { ratio: number; tools: number; legacyWidth?: number; soloScale?: number };
 export type BoardLayout = {
   automatic: boolean;
-  zoom: number;
-  setZoom: (value: number) => void;
+  minWidth: number;
+  maxWidth: number;
+  scale: number;
+  resizeBoard: (width: number, inset: number) => void;
   reset: () => void;
 };
 
 function readManualLayout(): Layout | null {
   if (typeof window === "undefined") return null;
   try {
-    const read = (key: string, min: number, max: number) => {
-      const value = Number(localStorage.getItem(key));
-      return Number.isInteger(value) && value >= min && value <= max ? value : null;
-    };
-    const chat = read(CHAT_KEY, MIN_CHAT, 640) ?? LEGACY_CHAT;
-    const tools = read(TOOLS_KEY, MIN_TOOLS, 900) ?? DEFAULT_TOOLS;
-    const zoom = read(ZOOM_KEY, PAGE_ZOOM_MIN, PAGE_ZOOM_MAX);
-    // Older clients wrote both defaults on mount. Only an intentional adjustment now saves zoom.
-    if (!zoom && chat === LEGACY_CHAT && tools === DEFAULT_TOOLS) return null;
-    return { chat, tools, zoom: zoom ?? PAGE_ZOOM_DEFAULT };
+    const ratio = Number(localStorage.getItem(RATIO_KEY));
+    const savedTools = Number(localStorage.getItem(TOOLS_KEY));
+    const tools = savedTools >= MIN_TOOLS && savedTools <= 900 ? savedTools : DEFAULT_TOOLS;
+    if (ratio > 0 && ratio < 1) return { ratio, tools };
+    // Convert old pixel preferences once, when a desktop split is actually visible.
+    // Old clients stored 380/360 even on first load. Never restore their fixed zoom.
+    const chat = Number(localStorage.getItem(OLD_CHAT_KEY));
+    const legacyWidth = chat >= MIN_CHAT && chat <= 640 ? chat : undefined;
+    if ((!legacyWidth || legacyWidth === 380) && tools === DEFAULT_TOOLS && !localStorage.getItem(OLD_ZOOM_KEY)) return null;
+    return { ratio: DEFAULT_RATIO, tools, legacyWidth };
   } catch {
     return null;
   }
@@ -49,58 +51,71 @@ export function useStudioLayout({
 }) {
   const [manual, setManual] = useState(readManualLayout);
   const width = desktopWidth ?? 0;
-  // The tools overlay only occupies a grid column at the xl breakpoint.
-  const available = width - (sidebarOpen && width >= 1280 ? DEFAULT_TOOLS : 0);
-  const autoChat = Math.max(MIN_CHAT, Math.min(480, Math.round(available * 0.32)));
-  const defaults = useMemo(() => ({
-    chat: autoChat, tools: DEFAULT_TOOLS, zoom: PAGE_ZOOM_DEFAULT,
-  }), [autoChat]);
+  const defaults = { ratio: DEFAULT_RATIO, tools: DEFAULT_TOOLS };
   const current = manual ?? defaults;
-
-  const chat = useResizablePanelWidth({
-    width: current.chat,
-    minWidth: MIN_CHAT,
-    maxWidth: Math.max(MIN_CHAT, Math.min(640, width - MIN_BOARD)),
-    onChange: value => setManual({ ...current, chat: value }),
-    dragDirection: chatOnRight ? "grow-left" : "grow-right",
-    label: chatLabel,
-  });
   const sidebar = useResizablePanelWidth({
     width: current.tools,
     minWidth: MIN_TOOLS,
-    maxWidth: Math.max(MIN_TOOLS, Math.min(900, width - MIN_BOARD - (chatCollapsed ? 0 : chat.width))),
-    onChange: value => setManual({ ...current, tools: value }),
+    maxWidth: Math.max(MIN_TOOLS, Math.min(900, width - MIN_BOARD - (chatCollapsed ? 0 : MIN_CHAT))),
+    onChange: tools => setManual({ ...current, tools, soloScale: undefined }),
     dragDirection: chatOnRight ? "grow-right" : "grow-left",
     label: sidebarLabel,
   });
 
+  // Below xl the tools overlay the board. Only an inline tools column consumes split space.
+  const available = width - (sidebarOpen && width >= 1280 ? sidebar.width : 0);
+  const maxChat = Math.max(MIN_CHAT, available - MIN_BOARD);
+  if (manual?.legacyWidth && desktopWidth && !chatCollapsed) {
+    setManual({ ratio: Math.min(manual.legacyWidth, maxChat) / available, tools: manual.tools });
+  }
+
+  const setRatio = useCallback((chatWidth: number) => {
+    if (!available) return;
+    const ratio = Math.min(maxChat, Math.max(MIN_CHAT, Math.round(chatWidth))) / available;
+    setManual(previous => ({ ratio, tools: previous?.tools ?? DEFAULT_TOOLS }));
+  }, [available, maxChat]);
+
+  const chat = useResizablePanelWidth({
+    width: current.ratio * available,
+    minWidth: MIN_CHAT,
+    maxWidth: maxChat,
+    onChange: setRatio,
+    dragDirection: chatOnRight ? "grow-left" : "grow-right",
+    label: chatLabel,
+  });
+
   const dragging = chat.isResizing || sidebar.isResizing;
   useEffect(() => {
-    if (dragging || !manual) return;
+    if (dragging || !manual || manual.legacyWidth) return;
     try {
-      localStorage.setItem(CHAT_KEY, String(manual.chat));
+      localStorage.setItem(RATIO_KEY, String(manual.ratio));
       localStorage.setItem(TOOLS_KEY, String(manual.tools));
-      localStorage.setItem(ZOOM_KEY, String(manual.zoom));
-    } catch { /* Keep the setting for this tab when storage is unavailable. */ }
+      localStorage.removeItem(OLD_CHAT_KEY);
+      localStorage.removeItem(OLD_ZOOM_KEY);
+    } catch { /* Keep the split in this tab if storage is unavailable. */ }
   }, [dragging, manual]);
 
-  // Moving a divider only needs to resize the grid. Keep the editor and lesson tree
-  // out of the drag loop while the mode and zoom stay the same.
-  const desktop = desktopWidth !== null;
   const automatic = !manual;
-  const zoom = current.zoom;
+  const desktop = desktopWidth !== null;
+  const scale = chatCollapsed ? manual?.soloScale ?? 1 : 1;
   const layout = useMemo<BoardLayout | undefined>(() => !desktop ? undefined : ({
-    automatic, zoom,
-    setZoom: value => {
-      if (value !== zoom) setManual(previous => ({ ...(previous ?? defaults), zoom: value }));
+    automatic,
+    minWidth: MIN_BOARD,
+    maxWidth: available - (chatCollapsed ? 0 : MIN_CHAT),
+    scale,
+    resizeBoard: (target, inset) => {
+      if (!chatCollapsed) return setRatio(available - target);
+      // With chat hidden the reader can zoom out without reopening it.
+      const soloScale = (Math.min(available, Math.max(MIN_BOARD, target)) - inset) / (available - inset);
+      setManual(previous => ({ ratio: previous?.ratio ?? DEFAULT_RATIO, tools: previous?.tools ?? DEFAULT_TOOLS, soloScale }));
     },
     reset: () => {
       setManual(null);
       try {
-        for (const key of [CHAT_KEY, TOOLS_KEY, ZOOM_KEY]) localStorage.removeItem(key);
+        for (const key of [RATIO_KEY, TOOLS_KEY, OLD_CHAT_KEY, OLD_ZOOM_KEY]) localStorage.removeItem(key);
       } catch { /* The in-memory layout still resets. */ }
     },
-  }), [automatic, defaults, desktop, zoom]);
+  }), [automatic, available, chatCollapsed, desktop, scale, setRatio]);
 
   return { chat, sidebar, layout };
 }
