@@ -1,3 +1,4 @@
+import { useBoardZoom } from "../../hooks/course-studio/use-board-zoom";
 import "./board-layout.css";
 import { useBoardLayout } from "./studio-panel-grid";
 import { Extension, Node, type Editor as TiptapEditor } from "@tiptap/core";
@@ -72,10 +73,7 @@ import {
   PAGE_BACKGROUND_OPTIONS,
   PAGE_MARGIN_OPTIONS,
   PAGE_SIZE_OPTIONS,
-  PAGE_ZOOM_DEFAULT,
-  PAGE_ZOOM_WHEEL_SENSITIVITY,
   normalizePageSettings,
-  normalizePageZoom,
   pagePreviewMetrics,
   pagePreviewPadding,
 } from "./page-settings";
@@ -784,17 +782,12 @@ export function WordBoardEditor({
   const ridocImportRef = useRef<HTMLInputElement | null>(null);
   const imageUploadRef = useRef<HTMLInputElement | null>(null);
   const pageScrollRef = useRef<HTMLDivElement | null>(null);
-  const pageZoomRef = useRef(PAGE_ZOOM_DEFAULT);
   const [activeRibbonTab, setActiveRibbonTab] = useState<WordRibbonTab>("home");
   const [tableRows, setTableRows] = useState(3);
   const [tableCols, setTableCols] = useState(3);
   const [tableHasHeaderRow, setTableHasHeaderRow] = useState(true);
   const [isTableActive, setIsTableActive] = useState(false);
   const layout = useBoardLayout();
-  const [localZoom, setLocalZoom] = useState(PAGE_ZOOM_DEFAULT);
-  const pageZoom = layout?.zoom ?? localZoom;
-  const setPageZoom = layout?.setZoom ?? setLocalZoom;
-  useLayoutEffect(() => { pageZoomRef.current = pageZoom; }, [pageZoom]);
   const [activeFormulaSelection, setActiveFormulaSelection] = useState<ActiveFormulaSelection | null>(null);
   const [plotEquation, setPlotEquation] = useState<BaseEquation | null>(null);
   // Chromium can collapse the native selection when focus returns from a
@@ -829,12 +822,12 @@ export function WordBoardEditor({
 
   const pageSettings = normalizePageSettings(document.page_settings);
   const pageMetrics = pagePreviewMetrics(pageSettings);
-  const pageZoomScale = pageZoom / 100;
+  const pageZoom = useBoardZoom(pageScrollRef, pageMetrics.width, layout);
   const pageStyle = {
-    ...pagePreviewPadding(pageMetrics, Boolean(layout)),
+    ...pagePreviewPadding(pageMetrics),
     "--page-content-min-height": `${pageMetrics.contentMinHeight}px`,
     "--word-page-preview-height": `${pageMetrics.height}px`,
-    "--word-page-zoom": pageZoomScale.toString(),
+    "--word-page-zoom": layout ? undefined : String(pageZoom.zoom / 100),
     width: `${pageMetrics.width}px`,
     minHeight: `${pageMetrics.height}px`,
   } as CSSProperties;
@@ -1086,66 +1079,6 @@ export function WordBoardEditor({
     },
     [document, onDocumentChange, pageSettings, readOnly]
   );
-
-  const updatePageZoom = useCallback((value: number) => {
-    const nextZoom = normalizePageZoom(value);
-    pageZoomRef.current = nextZoom;
-    setPageZoom(nextZoom);
-  }, [setPageZoom]);
-
-  const fitPageToWidth = useCallback(() => {
-    const viewportWidth = pageScrollRef.current?.clientWidth ?? 0;
-    if (!viewportWidth) {
-      updatePageZoom(PAGE_ZOOM_DEFAULT);
-      return;
-    }
-    const horizontalBreathingRoom = viewportWidth >= 768 ? 96 : 48;
-    updatePageZoom(((viewportWidth - horizontalBreathingRoom) / pageMetrics.width) * 100);
-  }, [pageMetrics.width, updatePageZoom]);
-
-  const handlePageWheelZoom = useCallback(
-    (event: WheelEvent) => {
-      if (!event.ctrlKey) {
-        return;
-      }
-      const pageScroll = pageScrollRef.current;
-      if (!pageScroll) {
-        return;
-      }
-
-      event.preventDefault();
-      const currentZoom = pageZoomRef.current;
-      const nextZoom = normalizePageZoom(currentZoom - event.deltaY * PAGE_ZOOM_WHEEL_SENSITIVITY);
-      if (nextZoom === currentZoom) {
-        return;
-      }
-
-      const scrollRect = pageScroll.getBoundingClientRect();
-      const pointerX = event.clientX - scrollRect.left;
-      const pointerY = event.clientY - scrollRect.top;
-      const currentScale = currentZoom / 100;
-      const nextScale = nextZoom / 100;
-      const worldX = (pageScroll.scrollLeft + pointerX) / currentScale;
-      const worldY = (pageScroll.scrollTop + pointerY) / currentScale;
-
-      updatePageZoom(nextZoom);
-      window.requestAnimationFrame(() => {
-        pageScroll.scrollLeft = worldX * nextScale - pointerX;
-        pageScroll.scrollTop = worldY * nextScale - pointerY;
-      });
-    },
-    [updatePageZoom]
-  );
-
-  useEffect(() => {
-    const pageScroll = pageScrollRef.current;
-    if (!pageScroll) {
-      return;
-    }
-
-    pageScroll.addEventListener("wheel", handlePageWheelZoom, { capture: true, passive: false });
-    return () => pageScroll.removeEventListener("wheel", handlePageWheelZoom, { capture: true });
-  }, [handlePageWheelZoom]);
 
   const handleInsertBlankPage = useCallback(() => {
     if (!editor || readOnly) {
@@ -1973,9 +1906,11 @@ export function WordBoardEditor({
             <div className="ml-auto flex items-center gap-2">
               <WordPageZoomControls
                 layout={layout}
-                value={pageZoom}
-                onChange={updatePageZoom}
-                onFitToWidth={fitPageToWidth}
+                value={pageZoom.zoom}
+                min={pageZoom.min}
+                max={pageZoom.max}
+                onChange={pageZoom.change}
+                onFitToWidth={pageZoom.fitToWidth}
               />
               <input
                 ref={importRef}
@@ -2044,6 +1979,23 @@ export function WordBoardEditor({
         </div>
       </div>
 
+      {/* Selection coordinates are viewport-relative. Keep popovers outside the scaled paper. */}
+      {activeFormulaSelection && onFormulaInkSubmit ? (
+        <FormulaInkPopover
+          position={activeFormulaSelection.position}
+          sourceLatex={activeFormulaSelection.latex}
+          disabled={readOnly}
+          onReference={() => onFormulaReference?.(activeFormulaSelection)}
+          onGeometryReference={() => onFormulaGeometryReference?.(activeFormulaSelection)}
+          onSubmit={(payload) =>
+            onFormulaInkSubmit({
+              ...payload,
+              selection: activeFormulaSelection,
+            })
+          }
+        />
+      ) : null}
+      {plotEquation && <FormulaPlotPreview equation={plotEquation} onClose={() => setPlotEquation(null)} />}
       <div className="relative min-h-0 flex-1" data-board-viewport="true">
         {toolbarCollapsed && layout && !layout.automatic && (
           <div className="word-editor__restore-layout absolute right-3 bottom-3 z-30 print:hidden">
@@ -2088,21 +2040,6 @@ export function WordBoardEditor({
                 />
               </div>
               <div className="flex-1" style={contentStyle}>
-                {activeFormulaSelection && onFormulaInkSubmit ? (
-                  <FormulaInkPopover
-                    position={activeFormulaSelection.position}
-                    sourceLatex={activeFormulaSelection.latex}
-                    disabled={readOnly}
-                    onReference={() => onFormulaReference?.(activeFormulaSelection)}
-                    onGeometryReference={() => onFormulaGeometryReference?.(activeFormulaSelection)}
-                    onSubmit={(payload) =>
-                      onFormulaInkSubmit({
-                        ...payload,
-                        selection: activeFormulaSelection,
-                      })
-                    }
-                  />
-                ) : null}
                 <EditorContent
                   editor={editor}
                   onPointerDownCapture={(event) => {
@@ -2114,7 +2051,6 @@ export function WordBoardEditor({
                     if (event.key !== "Tab") setPlotTarget(null);
                   }}
                 />
-                {plotEquation && <FormulaPlotPreview equation={plotEquation} onClose={() => setPlotEquation(null)} />}
               </div>
               {pageSettings.footer_text || currentPageNumberLabel ? (
                 <div className="word-editor__chrome word-editor__chrome--footer" style={pageChromeStyle}>

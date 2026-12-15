@@ -13,12 +13,12 @@ from .workspace import Input, Workspace
 def enabled(adapter, task):
     if getattr(adapter, "teaching_agent", None) is not True:
         return False
-    configured = os.getenv("OPENCLASS_TEACHING_WORKSPACE", "read,edit,write")
+    configured = os.getenv("OPENCLASS_TEACHING_WORKSPACE", "read,edit,write,course")
     return task in {s.strip() for s in configured.split(",")}
 
 
 class Step(Input):
-    tool: Literal["inspect_lesson", "find_passages", "read_passage", "find_sources", "read_source",
+    tool: Literal["inspect_course","report_course","inspect_dependencies","propose_changes","create_outline", "create_section", "write_blocks", "move_blocks", "read_passages", "read_sources", "restore_draft", "apply_patches", "inspect_lesson", "find_passages", "read_passage", "find_sources", "read_source",
                   "calculate", "inspect_draft", "apply_patch", "check_draft", "deliver_candidate"]
     arguments_json: str = Field(max_length=50000, description="A JSON object with only the chosen tool's arguments.")
 
@@ -29,20 +29,23 @@ When the task references related passages, locate and read the actual passages, 
 assumptions and conclusions. Search results alone do not establish a fact. Only the draft is writable.
 Check the learner's stated goal, correctness and comprehensibility. Independently recompute numeric claims
 when possible. Look for missing steps and inconsistent examples. Do not add unrelated material.
-Use apply_patch for concrete defects only. Keep the language, original meaning, formatting, evidence,
+Batch independent reads with read_passages or read_sources. Use apply_patches for multiple changes
+against one draft. Use apply_patch for concrete defects only. Keep the language, original meaning, formatting, evidence,
 citation markers, visual resources and scope intact. Never invent a source or change a verified fact on a guess.
 After edits read back the actual difference. Inspect rendering when layout or formulas are at issue.
 If a check fails, use the observation to investigate or fix that exact problem and check again.
 When done call deliver_candidate with the current version (initially 0), passages actually read that matter,
 and any concrete related_findings outside the target in the learner's language, stating the heading and effect.
-For unresolved report only confirmed, uncorrected material errors with their location, otherwise leave it empty.
+For unresolved report only confirmed, uncorrected material errors with their location. Supply each exact failing passage in unresolved_excerpts. Leave both empty when correct.
 Use empty related_findings if there are no findings or no passages. Never claim persistence or broader access."""
 
 
-def run(adapter, work: Workspace, *, original_input=None, images=None, source_delivery=None):
+def _execute(adapter, work: Workspace, *, original_input=None, images=None, source_delivery=None):
     work.guard()
     payload = {"goal": work.goal, "target": work.target, "draft": work.base, "version": 0,
                "limits": {"model_calls": model_calls(), "tool_calls": tool_calls()}}
+    payload.update(work.context)
+    instructions = RULES + "\n" + work.instruction
     if original_input is not None:
         payload["verified_input"] = original_input
     options = {"is_cancelled": work.cancelled, "on_activity": work.activity}
@@ -54,7 +57,8 @@ def run(adapter, work: Workspace, *, original_input=None, images=None, source_de
     payload.update(tools=work.definitions(), observations=transcript)
     for _ in range(model_calls()):
         work.guard()
-        response = adapter.parse_structured(schema=Step, system_prompt=RULES +
+        work.provider_calls += 1
+        response = adapter.parse_structured(schema=Step, system_prompt=instructions +
             "\nChoose one available tool now. Encode its arguments in arguments_json. Use {} for no arguments.",
             user_prompt=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
             allow_live_web_search=False, **options)
@@ -67,7 +71,33 @@ def run(adapter, work: Workspace, *, original_input=None, images=None, source_de
         if work.submission or work.stalled:
             break
         transcript.append({"tool": step.tool, "result": result})
+        if len(transcript) > 8:
+            transcript.pop(0)
+        payload.update(work.context)
         if work.version != payload["version"]:
             payload.update(version=work.version, draft=work.text)
     work.guard()
     return work.submission
+
+
+def run(adapter, work: Workspace, **kwargs):
+    import logging
+    from time import monotonic
+    start = monotonic()
+    work.provider_calls = 0
+    from .checkpoints import current as active_turn
+    turn = active_turn()
+    if turn and work.base is not None:
+        turn.checkpoint(work, [type(work).__name__,work.context])
+    try:
+        return _execute(adapter, work, **kwargs)
+    finally:
+        logging.getLogger("uvicorn.error").info("%s", json.dumps({
+            "event": "openclass_teaching_task", "version": 1,
+            "assignment": type(work).__name__, "mode": "read" if work.base is None else "draft",
+            "elapsed_ms": round((monotonic() - start)*1000,2),
+            "tool_ms": work.runtime, "tool_count": len(work.calls), "first_preview_ms": work.first_preview_ms,
+            "model_calls": work.provider_calls, "revisions":work.version,
+            "submitted": work.submission is not None, "stalled":work.stalled,
+            "unresolved":bool(getattr(work.submission,"unresolved","")),
+        }))

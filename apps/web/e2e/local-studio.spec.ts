@@ -161,10 +161,14 @@ test("a redrawn source chart can be read and reopened in the offline course", as
       el.dispatchEvent(new Event("openclass-read-view"));
       return el.getAttribute("data-oc-outline");
     });
-    await series.click();
-    await expect.poll(currentReading).not.toContain("5, 15");
-    await series.click();
-    await expect.poll(currentReading).toContain("5, 15");
+    for (const width of [1280, 1042, 1440]) {
+      await page.setViewportSize({ width, height: 820 });
+      await expect(series).toBeVisible();
+      await series.click();
+      await expect.poll(currentReading).not.toContain("5, 15");
+      await series.click();
+      await expect.poll(currentReading).toContain("5, 15");
+    }
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
@@ -846,20 +850,35 @@ test("course layout fits automatically, keeps explicit sizes and restores both o
   const width = () => handle.evaluate(el => Number(el.getAttribute("aria-valuenow")));
   await expect(auto).toHaveAttribute("aria-pressed", "true");
   const wide = await width();
+  const fitted = async () => {
+    await expect.poll(() => board.evaluate(el => {
+      const sheet = el.querySelector(".word-editor__page")!;
+      return Math.abs(el.clientWidth - 24 - sheet.getBoundingClientRect().width) < 1 && el.scrollWidth <= el.clientWidth + 1;
+    })).toBe(true);
+    return board.locator(".word-editor__page").first().evaluate(el => el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth);
+  };
+  const initial = await fitted();
+  expect(initial).toBeGreaterThan(1);
   await page.setViewportSize({ width: 1042, height: 706 });
   await expect.poll(width).toBeLessThan(wide);
-  expect(await board.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const small = await fitted();
+  expect(small).toBeLessThan(1);
   const before = await width();
   await handle.press("ArrowRight");
   await expect(auto).toHaveAttribute("aria-pressed", "false");
+  const after = await fitted();
+  expect(after).toBeLessThan(small);
+  expect(await width()).toBe(before + 24);
   await zoom.press("ArrowRight");
+  expect(await fitted()).toBeGreaterThan(after);
+  const ratio = await width() / 1042;
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.reload();
-  await expect(handle).toHaveAttribute("aria-valuenow", String(before + 24));
-  await expect(zoom).toHaveValue("105");
+  await expect(handle).toHaveAttribute("aria-valuenow", String(Math.round(1440 * ratio)));
+  await fitted();
   await auto.press("Enter");
   await expect(auto).toHaveAttribute("aria-pressed", "true");
-  await expect(zoom).toHaveValue("100");
+  expect(await fitted()).toBe(initial);
   expect(await width()).toBe(wide);
   await page.reload();
   await expect(auto).toHaveAttribute("aria-pressed", "true");

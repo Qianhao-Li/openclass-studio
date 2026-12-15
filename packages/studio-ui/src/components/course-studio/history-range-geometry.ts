@@ -60,7 +60,7 @@ export function useHistoryRangeGeometry(editor: Editor | null, scroll: RefObject
     const syncPage = () => {
       if (!request || !shell || !page) return;
       const metrics = pagePreviewMetrics(normalizePageSettings(request.document.page_settings));
-      const padding = pagePreviewPadding(metrics, Boolean(scroll.current?.hasAttribute("data-board-layout")));
+      const padding = pagePreviewPadding(metrics);
       for (const [key, value] of Object.entries(padding)) shell.style.setProperty(key, value);
       shell.style.setProperty("--word-page-zoom", page.style.getPropertyValue("--word-page-zoom"));
       schedule();
