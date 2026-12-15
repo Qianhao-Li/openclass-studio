@@ -1,4 +1,6 @@
 from __future__ import annotations
+from openclass_core.services.course_context_projection import role_conversation
+
 import json
 import re
 from datetime import datetime, timezone
@@ -49,7 +51,7 @@ def disambiguated_lesson_title(base_title: str, existing_titles: list[str], *, c
     return f'{base_title} {timestamp}（第{len(matching_titles) + 1}个）'
 
 def _title_prompt(request: ChatRequest, response: ChatResponse) -> str:
-    turns = [{'role': turn.role, 'content': turn.content.strip()[:4000]} for turn in request.conversation[-12:] if turn.content.strip()]
+    turns = [{'role': turn.role, 'content': turn.content.strip()[:4000]} for turn in role_conversation(request.conversation) if turn.content.strip()]
     if request.message.strip():
         turns.append({'role': 'user', 'content': request.message.strip()[:4000]})
     if response.chatbot_message.strip():

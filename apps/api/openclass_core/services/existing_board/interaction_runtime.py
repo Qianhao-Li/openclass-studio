@@ -97,7 +97,8 @@ def run_existing_board_interaction(*, adapter: AIExecutionAdapter, board_task: B
         raise InteractionRuntimeError('interaction transition was not applied')
     if transition.should_reroute_original:
         return ExistingBoardInteractionResult(transition=transition, rule_built=rule_built, should_reroute_original=True, original_input_for_reroute=message, reroute_dispatch_key=transition.reroute_dispatch_key, activity=activity)
-    chatbot_response = adapter.complete_text(system_prompt=CHATBOT_EXIT_RESPONSE_INSTRUCTIONS if transition.route == 'exit_rule' else CHATBOT_RULE_RESPONSE_INSTRUCTIONS, user_prompt=_json_payload({'current_message': message, 'route_decision': decision.model_dump(mode='json'), 'interaction_rule': current_session.interaction_rule.model_dump(mode='json'), 'interaction_progress': transition.session.progress.model_dump(mode='json'), 'approved_target': _safe_focus_payload(safe_focus)}), is_cancelled=is_cancelled, on_activity=on_activity, on_text_delta=on_text_delta)
+    from ..course_summary import answering_history
+    chatbot_response = adapter.complete_text(system_prompt=CHATBOT_EXIT_RESPONSE_INSTRUCTIONS if transition.route == 'exit_rule' else CHATBOT_RULE_RESPONSE_INSTRUCTIONS, user_prompt=_json_payload({**answering_history(), 'current_message': message, 'route_decision': decision.model_dump(mode='json'), 'interaction_rule': current_session.interaction_rule.model_dump(mode='json'), 'interaction_progress': transition.session.progress.model_dump(mode='json'), 'approved_target': _safe_focus_payload(safe_focus)}), is_cancelled=is_cancelled, on_activity=on_activity, on_text_delta=on_text_delta)
     activity.extend(list(getattr(chatbot_response, 'activity', [])))
     chatbot_message = str(chatbot_response.output_text).strip()
     if not chatbot_message:

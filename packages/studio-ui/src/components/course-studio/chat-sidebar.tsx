@@ -1,3 +1,5 @@
+import { ReferenceRole, courseSources } from "./course-context-sources";
+import { useMemo } from "react";
 import clsx from "clsx";
 import {
   AudioLines,
@@ -556,6 +558,8 @@ export function CourseStudioChatSidebar({
   onAdjustComposerHeight,
   onError,
 }: CourseStudioChatSidebarProps) {
+  const courseBasis = useMemo(() => new Map(activeLesson.history_graph.commits.map(commit =>
+    [commit.id, courseSources(commit.metadata?.course_context_sources)])), [activeLesson.history_graph.commits]);
   const api = useStudioApi();
   const { area: chatAreaRef, end: chatEndRef } = useChatScroll(packageId, activeLesson.id, displayedMessages, isChatBusy);
   const modelControlsRef = useRef<HTMLDivElement | null>(null);
@@ -628,6 +632,8 @@ export function CourseStudioChatSidebar({
             {displayedMessages.map((message, index) => (
               <div
                 key={message.id}
+                data-course-message={message.commitId}
+                data-course-speaker={message.role}
                 onMouseUp={() => {
                   const excerpt = window.getSelection()?.toString().trim();
                   if (excerpt) {
@@ -635,6 +641,8 @@ export function CourseStudioChatSidebar({
                       {
                         kind: "chat",
                         lesson_id: activeLesson.id,
+                        source_commit_id: message.commitId ?? undefined,
+                        course_part: message.role === "assistant" ? "answer" : "question",
                         excerpt,
                       },
                       popoverPositionFromDomSelection()
@@ -643,6 +651,21 @@ export function CourseStudioChatSidebar({
                 }}
               >
                 <CourseChatMessage
+                  locateCourseSource={(node, question) => {
+                    const target = Array.from(chatAreaRef.current?.querySelectorAll<HTMLElement>("[data-course-message]") ?? [])
+                      .find(row => row.dataset.courseMessage === node && row.dataset.courseSpeaker === (question ? "user" : "assistant"));
+                    if (!target) return false;
+                    requestAnimationFrame(() => {
+                      if (!target.isConnected) return;
+                      target.scrollIntoView({ block: "center" });
+                      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                        target.animate([{ backgroundColor: "rgba(245, 179, 44, 0.32)" },
+                          { backgroundColor: "transparent" }], { duration: 1500 });
+                      }
+                    });
+                    return true;
+                  }}
+                  courseSources={message.commitId ? courseBasis.get(message.commitId) : undefined}
                   message={message}
                   speech={speech}
                   onRegenerate={
@@ -925,6 +948,11 @@ export function CourseStudioChatSidebar({
                         “{selection.excerpt.replace(/\s+/g, " ").slice(0, 160)}”
                       </p>
                     </div>
+                    <ReferenceRole selection={selection} onChange={course_relation => onUpdateComposerState(current => {
+                      const next = (current.composerSelections ?? []).map((item, offset) =>
+                        offset === index ? { ...item, course_relation } : item);
+                      return { ...current, composerSelections: next, composerSelection: next[next.length - 1] ?? null };
+                    })} />
                     <button
                       type="button"
                       onClick={() =>

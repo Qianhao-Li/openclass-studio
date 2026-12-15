@@ -1,4 +1,5 @@
 from __future__ import annotations
+from pydantic import PrivateAttr
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import uuid4
@@ -1478,6 +1479,8 @@ class WorkspaceState(BaseModel):
         return self
 
 class SelectionRef(BaseModel):
+    course_part: Literal["question", "answer"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    course_relation: Literal["quotes", "uses", "replaces"] = Field(default="quotes", exclude_if=lambda v: v == "quotes")
     kind: SelectionKind
     excerpt: str
     location_kind: BoardTaskLocationKind | None = None
@@ -1739,6 +1742,7 @@ class SectionTeachingProgressView(BaseModel):
     current_heading_path: list[str] = Field(default_factory=list)
 
 class HistoryBranchAction(BaseModel):
+    expected_branch: str | None = Field(default=None, min_length=1, max_length=256, exclude_if=lambda v: v is None)
     kind: Literal['regenerate', 'fork']
     source_node_id: str = Field(min_length=1, max_length=200)
 
@@ -1773,6 +1777,7 @@ class ExternalSourceReference(BaseModel):
         return self
 
 class ChatRequest(BaseModel):
+    _course_inputs: Any = PrivateAttr(default=None)
     board_visual_mode: Literal["proactive", "on_request"] | None = None
     learner_timezone: str | None = Field(default=None, max_length=100, exclude_if=lambda v: not v)
     message: str

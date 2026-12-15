@@ -1,4 +1,6 @@
 from __future__ import annotations
+from openclass_core.services.course_context_projection import role_conversation
+
 import json
 from collections.abc import Callable
 from typing import Literal
@@ -78,7 +80,7 @@ class ActiveBoardTaskSummary(BaseModel):
 class BoardTaskManagerInput(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
     message: str
-    conversation: list[ConversationTurn] = Field(default_factory=list, max_length=12)
+    conversation: list[ConversationTurn] = Field(default_factory=list)
     explicit_controls: BoardTaskExplicitControls = Field(default_factory=BoardTaskExplicitControls)
     references: list[BoardTaskReferenceIdentity] = Field(default_factory=list, max_length=8)
     active_task: ActiveBoardTaskSummary | None = None
@@ -132,7 +134,7 @@ class BoardTaskManagerResult(BaseModel):
     activity: list[AgentActivityEvent] = Field(default_factory=list)
 
 def build_task_manager_input(*, message: str, conversation: list[ConversationTurn] | None=None, explicit_controls: BoardTaskExplicitControls | None=None, references: list[SelectionRef] | None=None, active_task: ActiveBoardTaskSummary | None=None) -> BoardTaskManagerInput:
-    recent_conversation = [ConversationTurn.model_validate(turn.model_dump(mode='json')) for turn in (conversation or [])[-12:]]
+    recent_conversation = [ConversationTurn.model_validate(turn.model_dump(mode='json')) for turn in role_conversation(conversation or [])]
     frozen_references = [_reference_identity(reference) for reference in references or []]
     return BoardTaskManagerInput(message=message, conversation=recent_conversation, explicit_controls=(explicit_controls or BoardTaskExplicitControls()).model_copy(deep=True), references=frozen_references, active_task=active_task.model_copy(deep=True) if active_task is not None else None)
 

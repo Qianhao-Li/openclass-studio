@@ -14,6 +14,9 @@ from uuid import uuid4
 from openclass_core.models import AgentActivityEvent, AIModelSelection, BranchRef, ChatRequest, ChatResponse, ConversationTurn, DecisionTrace, SelectionRef
 from openclass_core.services import workspace_state
 from openclass_core.services.ai_model_catalog import resolve_text_model_selection
+from .course_context_projection import bind_inputs, learner_facts
+from .board_selection_location import selection_metadata
+from .course_summary import prepare as prepare_course_history
 from openclass_core.services.chat_turn_gate import TurnGateResult, build_turn_envelope, complete_non_learning_turn, evaluate_turn_gate
 from openclass_core.services.codex_chat import process_codex_chat_on_lesson
 from openclass_core.services.codex_app_server import CodexTurnCancelledError
@@ -28,7 +31,7 @@ from openclass_core.services.pending_teaching_offer import PENDING_TEACHING_OFFE
 from openclass_core.services.ridoc_chat_context import authoritative_routing_request, bind_ridoc_chat_context, create_ridoc_chat_context, current_context_epoch, current_context_scope, guard_cached_response, request_with_authoritative_conversation, ridoc_completion_guard
 from openclass_core.services.ridoc_turns import RidocTurnOutcome, commit_ridoc_turn_outcome
 from openclass_core.services.ridoc_v3 import RidocV3Error
-from openclass_core.services.ridoc_workspace_store import document_at_history_node, resolve_conversation_branch_parent
+from openclass_core.services.ridoc_workspace_store import resolve_conversation_branch_parent
 from openclass_core.services.teaching_agent_mode import native_pi_teaching_enabled
 from openclass_core.services.teaching_policy import assert_board_unchanged, bind_learning_answer, bind_teaching_decision, without_write_controls
 from openclass_core.services.teaching_attachments import bind_teaching_attachments, prepare_teaching_attachments
@@ -92,8 +95,10 @@ def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str
             source_node, branch_parent_id = resolve_conversation_branch_parent(archive, lesson_id, branch_action.kind, branch_action.source_node_id)
             if branch_action.kind == 'regenerate' and request.message.strip() != source_node.user_message:
                 raise RidocV3Error('RIDOC regenerated answers must reuse the original user message')
-            branch_document = document_at_history_node(archive, lesson_id, branch_parent_id)
-        request = request_with_authoritative_conversation(request, archive, lesson_id, parent_id=branch_parent_id)
+        request = request_with_authoritative_conversation(request, archive, lesson_id, parent_id=branch_parent_id, actor=getattr(store, "actor_user_id", user_id))
+        if branch_action:
+            branch_document = request._course_inputs.plan.historical_document(archive)
+        request._course_inputs.cancelled = is_cancelled
         historical_checkpoint = None
         if branch_action is not None:
             from openclass_core.services.ridoc_historical_requirement import HistoricalRequirementCheckpoint
@@ -105,7 +110,7 @@ def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str
         try:
             from openclass_core.services.google_sources.turn_evidence import capture_turn
             from openclass_core.services.staged_board_assets import stage_board_assets
-            with bind_ridoc_chat_context(context), workspace_state.bind_ridoc_turn_workspace(user_id, lesson_id, expected_revision=expected_revision) as scope, capture_turn(document_before=branch_document or workspace_state.find_lesson_package(scope.workspace, lesson_id)[1].board_document), historical_checkpoint.bind() if historical_checkpoint is not None else nullcontext(), stage_board_assets(owner_user_id=user_id, archive=archive) as staged_assets:
+            with bind_ridoc_chat_context(context), bind_inputs(request._course_inputs), workspace_state.bind_ridoc_turn_workspace(user_id, lesson_id, expected_revision=expected_revision) as scope, capture_turn(document_before=branch_document or workspace_state.find_lesson_package(scope.workspace, lesson_id)[1].board_document), historical_checkpoint.bind() if historical_checkpoint is not None else nullcontext(), stage_board_assets(owner_user_id=user_id, archive=archive) as staged_assets:
                 if branch_document is not None and branch_parent_id is not None:
                     _package, branch_lesson = workspace_state.find_lesson_package(scope.workspace, lesson_id)
                     pending_branch_name = '__pending_conversation_branch__'
@@ -114,8 +119,14 @@ def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str
                     branch_lesson.board_document = branch_document
                     historical_checkpoint.restore(branch_lesson)
                 before_lesson = workspace_state.find_lesson_package(scope.workspace, lesson_id)[1]
+                if branch_action is None:
+                    from .history import current_head_commit
+                    fields = before_lesson.learning_requirements or current_head_commit(before_lesson).metadata.get("frozen_requirement_payload")
+                    request._course_inputs.requirements = learner_facts(fields)
                 before_document = before_lesson.board_document.model_copy(deep=True)
                 before_lesson_title = before_lesson.title
+                if prepared_gate:
+                    prepare_course_history(request, prepared_gate.envelope.selected_model, prepared_gate.adapter, user_id)
                 response = process_chat_on_lesson(lesson_id, request, user_id=user_id, on_delta=on_delta, on_requirement_update=on_requirement_update, on_agent_activity=on_agent_activity, on_document_commit=None, is_cancelled=is_cancelled, commit_metadata=commit_metadata, prepared_gate=prepared_gate, _ridoc_scoped=True)
                 package, final_lesson = workspace_state.find_lesson_package(scope.workspace, lesson_id)
                 source_lesson = final_lesson
@@ -155,7 +166,7 @@ def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str
                 response.source_citations = frozen_citations
                 if response.turn_decision and response.turn_decision.board_write_opt_out:
                     assert_board_unchanged(before_document, final_lesson.board_document)
-                outcome = RidocTurnOutcome(refresh_bound_data=bool(response.board_task_sheet and response.board_task_sheet.refresh_bound_data), transaction_id=transaction_id, user_message=request.message, assistant_message=response.chatbot_message, assistant_source='openclass', document=final_lesson.board_document, new_lesson=new_lesson_seed, document_source='ai', document_label='AI document update', evidence_ids=list(source_evidence), resource_refs=list(source_assets), evidence_payloads=source_evidence, asset_payloads=source_assets, decision_metadata={**({'turn_decision': response.turn_decision.model_dump(mode='json')} if response.turn_decision is not None else {}), **({'source_citations': [citation.model_dump(mode='json') for citation in frozen_citations]} if frozen_citations else {})}, package_metadata={'title': package.title, 'summary': package.summary, 'tags': list(package.tags)}, lesson_metadata={'title': final_lesson.title, 'slug': final_lesson.slug, 'summary': final_lesson.summary, 'tags': list(final_lesson.tags)}, branch_action_kind=branch_action.kind if branch_action is not None else None, branch_source_node_id=branch_action.source_node_id if branch_action is not None else '')
+                outcome = RidocTurnOutcome(refresh_bound_data=bool(response.board_task_sheet and response.board_task_sheet.refresh_bound_data), transaction_id=transaction_id, user_message=request.message, assistant_message=response.chatbot_message, assistant_source='openclass', document=final_lesson.board_document, new_lesson=new_lesson_seed, document_source='ai', document_label='AI document update', evidence_ids=list(source_evidence), resource_refs=list(source_assets), evidence_payloads=source_evidence, asset_payloads=source_assets, decision_metadata={**(selection_metadata(lesson_id, before_document, request) if result_lesson_id == lesson_id else {}), **(request._course_inputs.metadata() if result_lesson_id == lesson_id else {}), **({'turn_decision': response.turn_decision.model_dump(mode='json')} if response.turn_decision is not None else {}), **({'source_citations': [citation.model_dump(mode='json') for citation in frozen_citations]} if frozen_citations else {})}, package_metadata={'title': package.title, 'summary': package.summary, 'tags': list(package.tags)}, lesson_metadata={'title': final_lesson.title, 'slug': final_lesson.slug, 'summary': final_lesson.summary, 'tags': list(final_lesson.tags)}, branch_action_kind=branch_action.kind if branch_action is not None else None, branch_source_node_id=branch_action.source_node_id if branch_action is not None else '')
                 with ridoc_completion_guard(context):
                     if is_cancelled is not None and is_cancelled():
                         raise CodexTurnCancelledError('Chat turn was cancelled before its final commit')
@@ -359,7 +370,8 @@ def route_chat_request(lesson_id: str, request: ChatRequest, *, user_id: str, on
     """Run the same authoritative, board-free Turn Router used by every chat transport."""
     request = authoritative_routing_request(lesson_id, request, user_id=user_id)
     request = bind_pending_task_reply(request, lesson_id=lesson_id, user_id=user_id)
-    gate = evaluate_turn_gate(request, lesson_id=lesson_id, user_id=user_id, on_agent_activity=on_agent_activity)
+    with bind_inputs(request._course_inputs):
+        gate = evaluate_turn_gate(request, lesson_id=lesson_id, user_id=user_id, on_agent_activity=on_agent_activity)
     if _active_interaction_owns_turn(lesson_id, user_id=user_id):
         return _gate_for_active_interaction(gate)
     return gate

@@ -864,3 +864,18 @@ test("course layout fits automatically, keeps explicit sizes and restores both o
   await page.reload();
   await expect(auto).toHaveAttribute("aria-pressed", "true");
 });
+
+test("inspect a course premise after importing and reopening its RIDOC", async ({ page }) => {
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await page.getByLabel("Import RIDOC file").setInputFiles(path.resolve(__dirname, "../../../apps/api/tests/fixtures/course-context.ridoc"));
+  const details = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: "Course references (" }) });
+  await expect(details).toBeVisible();
+  await details.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(details).toContainText("Δp = 17 Pa");
+  await expect(details).toContainText("Premise");
+  await page.reload();
+  await details.locator("summary").click();
+  await expect(details).toContainText("Δp = 17 Pa");
+});
