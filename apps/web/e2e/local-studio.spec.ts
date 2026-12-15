@@ -898,3 +898,71 @@ test("inspect a course premise after importing and reopening its RIDOC", async (
   await details.locator("summary").click();
   await expect(details).toContainText("Δp = 17 Pa");
 });
+
+
+test("a saved history quote keeps its own line beside the reference controls", async ({ page }) => {
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const saved = page.waitForResponse(response => response.url().includes("/document/save") &&
+    response.request().method() === "POST");
+  await page.locator(".ProseMirror").first().fill("Visible history quote");
+  expect((await saved).ok()).toBeTruthy();
+  const expand = page.getByRole("button", { name: /Expand right sidebar|Expand right column/ });
+  if (await expand.isVisible()) await expand.click();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  const row = page.locator("[data-history-node-id]").filter({ hasText: "Document edit" });
+  await row.getByRole("button", { name: "Reference to input box" }).click();
+  const excerpt = page.getByTestId("composer-quote").locator("p");
+  await expect(excerpt).toContainText("History node: Document edit");
+  const role = page.getByTestId("composer-quote").getByRole("combobox");
+  await expect(role).toBeVisible();
+  await role.selectOption("uses");
+  await expect(role).toHaveValue("uses");
+  await expect.poll(() => excerpt.evaluate(node => {
+    const card = node.parentElement!;
+    const text = node.getBoundingClientRect();
+    const select = card.querySelector("select")!.getBoundingClientRect();
+    return text.width > card.clientWidth * 0.8 && text.top >= select.bottom &&
+      card.scrollWidth <= card.clientWidth + 1;
+  })).toBe(true);
+});
+
+
+test("a stale local catalog stops after two reads and refresh adopts the new version", async ({ page }) => {
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const published = "2026-01-02T00:00:00Z";
+  const source = {
+    id: "local-test-source", title: "Local notes", file_name: "notes.pdf", source_type: "local_file",
+    mime_type: "application/pdf", size_bytes: 100, status: "ready", structure_status: "ready",
+    structure_strategy: "native_directory_v1", structure_updated_at: published,
+    created_at: published, updated_at: published, metadata: { content_hash: "a".repeat(64), catalog_version: 2 },
+  };
+  const catalog = (version: number) => ({
+    source, status: "ready", strategy: "native_directory_v1", catalog_version: version,
+    catalog_updated_at: version === 2 ? published : "2026-01-01T00:00:00Z",
+    source_content_hash: source.metadata.content_hash, directory_status: "complete",
+    chapters: [], chapter_count: 0, warnings: [], directory_gaps: [], remaining_work: [], recent_tool_activity: [],
+  });
+  let version = 1;
+  let reads = 0;
+  await page.route("**/api/packages/*/sources", route => route.fulfill({ json: [source] }));
+  await page.route("**/api/packages/*/sources/catalogs", route => route.fulfill({ json: { catalogs: [catalog(1)] } }));
+  await page.route("**/api/packages/*/sources/local-test-source/catalog", route => {
+    reads += 1;
+    return route.fulfill({ json: catalog(version) });
+  });
+  const expand = page.getByRole("button", { name: /Expand right sidebar|Expand right column/ });
+  if (await expand.isVisible()) await expand.click();
+  await page.getByRole("button", { name: "Sources", exact: true }).click();
+  await expect.poll(() => reads).toBe(2);
+  await page.waitForTimeout(750);
+  expect(reads).toBe(2);
+  version = 2;
+  await page.getByRole("button", { name: "Refresh data status", exact: true }).click();
+  await expect.poll(() => reads).toBe(3);
+  await page.waitForTimeout(750);
+  expect(reads).toBe(3);
+});
