@@ -130,11 +130,24 @@ test("a redrawn source chart can be read and reopened in the offline course", as
     execFileSync(path.join(root, ".venv/bin/python"),
       [path.join(root, "apps/api/tests/test_studio_source_figure.py"), fixture],
       { cwd: root, env: { ...process.env, PYTHONPATH: path.join(root, "apps/api") } });
+    let continueFigure!: () => void;
+    const delayedFigure = new Promise<void>(resolve => { continueFigure = resolve; });
+    await page.route("**/interactive-artifacts/*", async route => {
+      await delayedFigure;
+      await route.fallback();
+    });
     await page.goto("/studio");
     await openLocalCourses(page);
     await page.getByLabel("Import RIDOC file").setInputFiles(fixture);
     const editor = page.locator(".ProseMirror").first();
     const figure = editor.locator('[data-type="interactive-visual-block"]');
+    try {
+      await expect(figure.getByRole("status")).toContainText("Loading");
+      const reserved = await figure.locator("iframe").evaluate(el => el.getBoundingClientRect().height);
+      expect(reserved).toBeGreaterThanOrEqual(120);
+    } finally {
+      continueFigure();
+    }
     const chart = figure.frameLocator("iframe").frameLocator("iframe").locator('[role="img"]');
     await expect(chart).toHaveAccessibleName(/Work/);
     await expect(chart.locator("svg")).toContainText("Work (J)");
@@ -281,6 +294,12 @@ test("a portable RIDOC renders its embedded image and equation without the autho
     const image = page.locator('.ProseMirror img[alt="Portable image"]').first();
     await expect(image).toBeVisible();
     await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(1);
+    await image.press("Enter");
+    const modal = page.locator("dialog.oc-board-image-preview");
+    await expect(modal).toBeVisible();
+    await expect(modal).toContainText("Portable image");
+    await page.keyboard.press("Escape");
+    await expect(modal).toHaveCount(0);
     const editor = page.locator(".ProseMirror").first();
     await expect(editor.locator(".katex")).toHaveCount(2);
     const roman = editor.locator('[data-type="block-math"]').filter({ has: page.locator(".katex") });
@@ -591,7 +610,11 @@ test("reviewed OpenUI records follow a native edit offline and after reopening",
   }
   await toolbar.getByRole("button", {name:"Reference", exact:true}).click();
   await expect(page.getByRole("button", {name:"Reference to input box", exact:true})).toBeVisible();
+  await expect(toolbar.locator("strong")).toBeHidden();
+  await expect(figure.locator(".oc-figure-description")).toBeHidden();
+  await expect(figure).toHaveCSS("border-top-width", "0px");
   await toolbar.getByRole("button", {name:"Expand", exact:true}).click();
+  await expect(toolbar.locator("strong")).toBeVisible();
   await expect(figure).toHaveClass(/is-expanded/);
   await toolbar.getByRole("button", {name:"Collapse", exact:true}).press("Escape");
   await expect(toolbar.getByRole("button", {name:"Expand", exact:true})).toBeFocused();
@@ -650,6 +673,12 @@ test("local Studio recalculates cross-table data and confirms individual reviews
   const panels = editor.locator("details.oc-data-review");
   await expect(panels).toHaveCount(2);
   const quiz=panels.filter({hasText:"Choose the combined April reading."});
+  // Wait for the two sandboxed views to finish measuring before using
+  // the review controls immediately below them.
+  for (const figure of await editor.locator('[data-type="interactive-visual-block"]').all()) {
+    await figure.scrollIntoViewIfNeeded();
+    await expect(figure).toHaveAttribute("data-visual-ready", "true");
+  }
   await quiz.locator("summary").click();
   await expect(quiz).toContainText("Question 1");
   await expect(quiz).not.toContainText("Choose the March flow.");

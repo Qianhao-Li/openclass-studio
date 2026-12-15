@@ -148,12 +148,6 @@
           color: rgb(232 234 237 / 8%);
         }
 
-        .word-editor__resource-visual,
-        .word-editor__resource-visual-media {
-          background: var(--background, #111315);
-          border-color: var(--border, #363c45);
-        }
-
         .word-editor__resource-visual-status--error {
           color: #fbbc04;
         }
