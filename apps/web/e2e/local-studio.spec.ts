@@ -635,7 +635,6 @@ test("reviewed OpenUI records follow a native edit offline and after reopening",
 });
 
 test("saved chat renders plain fractions and signed variables without marking code or dates", async ({ page }) => {
-  const { markdownToChatHtml } = await import("../../../packages/studio-ui/src/lib/markdown");
   await page.setContent(markdownToChatHtml("f(x)=1/(x-1)\n\nA signed variable \\(-t\\).\n\n2026/10/21 and \x60f(x)=1/x\x60"));
   await expect(page.locator(".katex-display")).toHaveCount(1);
   await expect(page.locator(".katex")).toHaveCount(2);
