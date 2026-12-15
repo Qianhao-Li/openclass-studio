@@ -71,10 +71,14 @@ def lesson_context(owner, lesson):
              WHERE p.owner_user_id=? AND p.lesson_id=? AND p.ready=1 AND g.retained=1 ORDER BY b.position""",
             (owner, lesson),
         ).fetchall()
-        if not goals:
+        from .adaptive import path_for_lesson
+        prefs = preferences(conn, owner)
+        path = path_for_lesson(conn, owner, lesson, goals, prefs)
+        if not goals and not path:
             return None
         result = {"review_goals": [g["title"] for g in goals]}
-        prefs = preferences(conn, owner)
+        if path:
+            result["learning_path"] = path
         if prefs["personalize"]:
             observations = []
             for g in goals[:6]:
@@ -186,9 +190,10 @@ def for_turn(owner, lesson, request, decision, model):
 
 
 def teaching_input():
+    from .adaptive import GUIDE
     value = _teaching.get()
     payload = (
-        {"personal_review": value, "teaching_guidance": INSTRUCTION} if value else {}
+        {"personal_review": value, "teaching_guidance": INSTRUCTION + ("\n"+GUIDE if value.get("learning_path") else "")} if value else {}
     )
     if _practice.get():
         payload["current_practice_guidance"] = _practice.get()

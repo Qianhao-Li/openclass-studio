@@ -13,6 +13,7 @@ from time import monotonic, sleep
 from uuid import uuid4
 from openclass_core.models import AgentActivityEvent, AIModelSelection, BranchRef, ChatRequest, ChatResponse, ConversationTurn, DecisionTrace, SelectionRef
 from openclass_core.services import workspace_state
+from .teaching_agent.checkpoints import bind_turn as bind_teaching_turn
 from openclass_core.services.ai_model_catalog import resolve_text_model_selection
 from openclass_core.services.chat_turn_gate import TurnGateResult, build_turn_envelope, complete_non_learning_turn, evaluate_turn_gate
 from openclass_core.services.codex_chat import process_codex_chat_on_lesson
@@ -105,7 +106,7 @@ def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str
         try:
             from openclass_core.services.google_sources.turn_evidence import capture_turn
             from openclass_core.services.staged_board_assets import stage_board_assets
-            with bind_ridoc_chat_context(context), workspace_state.bind_ridoc_turn_workspace(user_id, lesson_id, expected_revision=expected_revision) as scope, capture_turn(document_before=branch_document or workspace_state.find_lesson_package(scope.workspace, lesson_id)[1].board_document), historical_checkpoint.bind() if historical_checkpoint is not None else nullcontext(), stage_board_assets(owner_user_id=user_id, archive=archive) as staged_assets:
+            with bind_ridoc_chat_context(context), bind_teaching_turn(context, archive, request) as teaching_turn, workspace_state.bind_ridoc_turn_workspace(user_id, lesson_id, expected_revision=expected_revision) as scope, capture_turn(document_before=branch_document or workspace_state.find_lesson_package(scope.workspace, lesson_id)[1].board_document), historical_checkpoint.bind() if historical_checkpoint is not None else nullcontext(), stage_board_assets(owner_user_id=user_id, archive=archive) as staged_assets:
                 if branch_document is not None and branch_parent_id is not None:
                     _package, branch_lesson = workspace_state.find_lesson_package(scope.workspace, lesson_id)
                     pending_branch_name = '__pending_conversation_branch__'
@@ -159,7 +160,9 @@ def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str
                 with ridoc_completion_guard(context):
                     if is_cancelled is not None and is_cancelled():
                         raise CodexTurnCancelledError('Chat turn was cancelled before its final commit')
-                    commit_ridoc_turn_outcome(store, owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id, expected_revision=expected_revision, outcome=outcome)
+                    teaching_commit = commit_ridoc_turn_outcome(store, owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id, expected_revision=expected_revision, outcome=outcome)
+                    if teaching_commit is not None:
+                        teaching_turn.saved(teaching_commit.revision)
                     store.save_lesson_runtime(owner_user_id=user_id, package_id=package_id, lesson=final_lesson)
                     if new_lesson_seed is not None:
                         store.save_lesson_runtime(owner_user_id=user_id, package_id=package_id, lesson=source_lesson)
@@ -309,6 +312,11 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
     from openclass_core.services.board_change_review import board_format_review
     with board_format_review(lambda: gate.adapter, cancelled=is_cancelled, authored=True), \
         bind_teaching_decision(gate.decision), learner_continuity.for_turn(user_id, lesson_id, effective_request, gate.decision, gate.envelope.selected_model), bind_teaching_attachments(attachment_context), bind_commit_metadata({**(commit_metadata or {}), **_chat_edit_metadata(effective_request), **pending_offer_metadata}):
+        from .teaching_agent.course_turn import execute as execute_course_assignment
+        course_result = execute_course_assignment(effective_request, gate, active_interaction=active_interaction,
+            activity=on_agent_activity, cancelled=is_cancelled)
+        if course_result is not None:
+            return course_result
         if gate.decision.intent in {'ordinary_chat', 'unclear'}:
             return complete_non_learning_turn(lesson_id, effective_request, gate, user_id=user_id, on_delta=on_delta, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
         effective_request, gate = _apply_empty_board_source_learning_policy(lesson_id, effective_request, gate, user_id=user_id)

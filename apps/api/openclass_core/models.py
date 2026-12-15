@@ -1845,6 +1845,9 @@ class PassageInstruction(BaseModel):
 
 
 class TurnDecision(BaseModel):
+    course_operation: Literal["none","course","course-edit"] = Field(default="none",exclude=True)
+    course_evidence: str = Field(default="",max_length=180,exclude=True)
+    course_goal: str = Field(default="",max_length=1600,exclude=True)
     consult_lesson: str = Field(default="", max_length=200, exclude=True,
         description="Only when explicitly asked to look elsewhere in this lesson, quote the CURRENT words requesting that lookup exactly.")
     restrict_reading: bool = Field(default=False, exclude=True,

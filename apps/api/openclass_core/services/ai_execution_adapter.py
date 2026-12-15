@@ -386,6 +386,7 @@ class DeepSeekAIExecutionAdapter:
 
 class PiAIExecutionAdapter(DeepSeekAIExecutionAdapter):
     teaching_agent = True
+    author_workspace = True
     """Pi implementation with OpenClass retaining workflow and write validation."""
     supports_live_web_search = False
     runtime_label = 'Pi'

@@ -7,7 +7,7 @@ from openclass_core.services.board_segment_index import build_board_segment_inde
 from openclass_core.services.interface_locale import current_interface_locale
 from openclass_core.services.original_source_delivery import current_original_source_batch
 from .runner import enabled, run
-from .workspace import Workspace
+from .workspace import Workspace, protected
 
 
 def consultation(decision, message):
@@ -39,7 +39,7 @@ def _handoff(work):
     if not result:
         return {}
     # Neither generated citations nor search previews become board evidence.
-    return {"passages": [work.read[i] for i in dict.fromkeys(result.passages)],
+    return {"passages": work.evidence(result.passages),
             "observation": result.related_findings, "unresolved": result.unresolved}
 
 
@@ -108,19 +108,48 @@ def review_writing(adapter, request, produced, *, activity, cancelled):
                      originals=originals, activity=activity, cancelled=cancelled,
                      validate=batch.validate_current if batch is not None else None)
     result = run(adapter, work, original_input=original_input, images=request.image_inputs, source_delivery=batch)
-    if not result or result.unresolved:
-        # Do not include an unverified revised passage or expose model diagnostics.
-        return turn, _notice() + "\n\n" + text
-    return (turn, work.text) if result and work.version else produced
+    return turn, reviewed_text(work, result)
+
+
+def reviewed_text(work, result):
+    """Keep completed repairs. Mask only unambiguously located bad text."""
+    if result and not result.unresolved:
+        return work.text
+    text = work.text
+    note = _notice()
+    excerpts = list(dict.fromkeys(result.unresolved_excerpts)) if result else []
+    unresolved = not excerpts
+    for quote in sorted(excerpts, key=len, reverse=True):
+        if not quote.strip() or text.count(quote) != 1 or protected(quote):
+            unresolved = True
+            continue
+        proposed = text.replace(quote, note, 1)
+        if protected(proposed) != protected(text):
+            unresolved = True
+            continue
+        if proposed.replace(note, "").strip():
+            text = proposed
+        else:
+            unresolved = True
+    return note + "\n\n" + text if unresolved else text
 
 
 def generate_reviewed(adapter, request, *, on_activity, is_cancelled):
     from openclass_core.services.teaching_policy import current_teaching_decision
     from openclass_core.services.codex_app_server import CodexTurnCancelledError
-    produced = adapter.generate_board(request, is_cancelled=is_cancelled, on_activity=on_activity)
     if is_cancelled and is_cancelled():
         raise CodexTurnCancelledError("Board generation was cancelled")
     decision = current_teaching_decision()
-    if decision is None or decision.board_write_opt_out or decision.intent != "learning_need":
+    prepared = decision and not decision.board_write_opt_out and decision.intent == "learning_need"
+    section_task = False
+    if (prepared and enabled(adapter, "write") and getattr(adapter, "author_workspace", False) is True
+            and not request.source_document_path):
+        from .author import compose
+        return compose(adapter, request, cancelled=is_cancelled, activity=on_activity,
+                       batch=current_original_source_batch())
+    produced = adapter.generate_board(request, is_cancelled=is_cancelled, on_activity=on_activity)
+    if is_cancelled and is_cancelled():
+        raise CodexTurnCancelledError("Board generation was cancelled")
+    if not prepared or section_task:
         return produced
     return review_writing(adapter, request, produced, activity=on_activity, cancelled=is_cancelled)

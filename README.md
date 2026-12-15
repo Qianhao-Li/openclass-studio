@@ -109,3 +109,7 @@ read-only check against the affected observations. Run
 `python3 scripts/score-board-presentations.py < batch.jsonl` on authorized, prefiltered review
 events to compare initial and final readings. Missing assessments are counted separately.
 These counts describe reviewed teaching steps. Measure learner progress independently.
+
+### Course investigation and revision
+
+In a saved multi-lesson course, ask for a comparison across lessons or send `/course` followed by the question. Use `/course-edit` followed by the requested corrections for a reviewable preview of supported text and formula changes. Confirm with the displayed `/apply` command or use `/discard`. If the course changes, request a fresh preview. Batch edits never span separate course packages. Local operation uses the selected model with structured decisions and the existing RIDOC save boundary. Model access remains optional. Temporary draft checkpoints are scoped to the course and expire after 24 hours.

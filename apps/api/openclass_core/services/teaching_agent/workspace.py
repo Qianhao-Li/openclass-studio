@@ -13,6 +13,7 @@ import json
 import operator
 import re
 from threading import RLock
+from time import monotonic
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -41,6 +42,10 @@ class Read(Input):
     offset: int = Field(ge=0, default=0)
 
 
+class Reads(Input):
+    items: list[Read] = Field(min_length=1, max_length=12)
+
+
 class Calculate(Input):
     expression: str = Field(min_length=1, max_length=160)
 
@@ -51,9 +56,25 @@ class Patch(Input):
     after: str = Field(max_length=24000)
 
 
-class Submit(Input):
+class Change(Input):
+    before: str = Field(min_length=1, max_length=16000)
+    after: str = Field(max_length=24000)
+
+
+class MultiPatch(Input):
     version: int = Field(ge=0)
-    passages: list[int] = Field(default_factory=list, max_length=5)
+    changes: list[Change] = Field(min_length=1, max_length=16)
+
+
+class Restore(Input):
+    version: int = Field(ge=0)
+    previous: int = Field(ge=0)
+
+
+class Submit(Input):
+    unresolved_excerpts: list[str] = Field(default_factory=list, max_length=16)
+    version: int = Field(ge=0)
+    passages: list[int] = Field(default_factory=list, max_length=12)
     related_findings: str = Field(default="", max_length=850)
     unresolved: str = Field(default="", max_length=500)
 
@@ -115,6 +136,14 @@ class Workspace:
         self.version = 0
         self.calls = []
         self.read = {}
+        self.revisions = {0: draft}
+        self.instruction = ""
+        self.context = {}
+        self.runtime = {}
+        self.observer = None
+        self.preview = None
+        self.started = monotonic()
+        self.first_preview_ms = None
         self.submission = None
         self.checked = {}
         self.stalled = False
@@ -127,17 +156,21 @@ class Workspace:
             self.tools.update({
                 "inspect_lesson": (Browse, "Browse numbered saved passages in reading order; follow next_start."),
                 "find_passages": (Search, "Search this authorized lesson for a literal term or symbol."),
+                "read_passages": (Reads, "Read up to 12 passages or continuation offsets in one call. Prefer batching independent reads."),
                 "read_passage": (Read, "Read one saved passage using its number. Follow next_offset as needed."),
             })
         if self.originals:
             self.tools.update({
                 "find_sources": (Browse, "List the authorized original text units delivered to this writer."),
+                "read_sources": (Reads, "Read delivered original ranges together."),
                 "read_source": (Read, "Reopen a delivered original text unit. Do not cite by this internal number."),
             })
         if draft is not None:
             self.tools.update({
                 "inspect_draft": (Browse, "Inspect draft from 1-based character start and see changes from initial draft."),
                 "apply_patch": (Patch, "Replace an exact unique excerpt in the current draft, preserving citations and resources."),
+                "apply_patches": (MultiPatch, "Apply a batch of exact non-overlapping replacements to one version."),
+                "restore_draft": (Restore, "Restore an earlier temporary draft as a new version."),
                 "check_draft": (Input, "Measure the current draft's formula rendering and layout in an offline browser."),
             })
 
@@ -151,12 +184,12 @@ class Workspace:
         return [{"name": k, "label": k, "description": desc, "parameters": schema.model_json_schema()}
                 for k, (schema, desc) in self.tools.items()]
 
-    def emit(self, name):
+    def emit(self, name, elapsed_ms, success):
         if self.activity:
             self.activity(AgentActivityEvent(
                 turn_id=self.turn_id, stage="execute_role", role="BoardEditor" if self.base is not None else "BoardManager",
                 label=name, metadata={"kind": "teaching_tool", "tool": name, "draft_version": self.version,
-                                      "step": len(self.calls)}))
+                                      "step": len(self.calls), "duration_ms": elapsed_ms, "ok": success}))
 
     def act(self, name, args):
         with self.lock:
@@ -175,10 +208,24 @@ class Workspace:
             if self.seen[key] > 2:
                 self.stalled = True
                 return {"error": "no_progress"}
+            start = monotonic()
+            previous_version = self.version
             result = self.execute(name, data)
+            elapsed_ms = round((monotonic() - start) * 1000, 2)
+            self.runtime[name] = round(self.runtime.get(name, 0) + elapsed_ms, 2)
             self.guard()
-            self.emit(name)
+            if self.observer and not result.get("error"):
+                self.observer(self, name)
+            if self.preview and previous_version != self.version and self.text:
+                self.preview(self.text)
+                if self.first_preview_ms is None:
+                    self.first_preview_ms = round((monotonic() - self.started)*1000,2)
+            self.emit(name, elapsed_ms, "error" not in result)
             return {"version": self.version, **result}
+
+    def evidence(self, numbers):
+        return [windows[offset] for i in dict.fromkeys(numbers)
+                for windows in [self.read[i]] for offset in sorted(windows)]
 
     def execute(self, name, data):
         if name in ("inspect_lesson", "find_passages", "find_sources"):
@@ -194,6 +241,9 @@ class Workspace:
                 hits.append({"number": i + 1, "heading": heading[:180], "opening": body[:100]})
             return {"results": hits}
 
+        if name in ("read_passages", "read_sources"):
+            return {"items": [self.execute(name[:-1], item) for item in data.items]}
+
         if name in ("read_passage", "read_source"):
             rows = self.passages if name == "read_passage" else self.originals
             if data.number > len(rows):
@@ -205,7 +255,7 @@ class Workspace:
             item = {"number": data.number, "heading": heading[:250], "text": body[data.offset:end],
                     "offset": data.offset, "next_offset": end if end < len(body) else None}
             if name == "read_passage":
-                self.read[data.number] = item
+                self.read.setdefault(data.number, {})[data.offset] = item
             return item
 
         if name == "calculate":
@@ -227,24 +277,44 @@ class Workspace:
 
         if data.version != self.version:
             return {"error": "stale_draft"}
-        if name == "apply_patch":
-            if self.text.count(data.before) != 1:
-                return {"error": "ambiguous_or_missing", "hint": "Read again and include adjacent text."}
-            updated = self.text.replace(data.before, data.after, 1)
+        if name in ("apply_patch", "apply_patches", "restore_draft"):
+            if name == "restore_draft":
+                updated = self.revisions.get(data.previous)
+                if not updated:
+                    return {"error": "missing_draft"}
+            else:
+                changes = [data] if name == "apply_patch" else data.changes
+                spans = []
+                for change in changes:
+                    start = self.text.find(change.before)
+                    if start < 0 or self.text.find(change.before, start+1) >= 0:
+                        return {"error": "ambiguous_or_missing", "hint": "Read again and include adjacent text."}
+                    if looks_like_html_content(change.after):
+                        return {"error": "protected_content_or_format"}
+                    spans.append((start, start + len(change.before), change.after))
+                updated = self.text
+                limit = len(updated)
+                for start, end, after in sorted(spans, reverse=True):
+                    if end > limit:
+                        return {"error": "overlapping_patches"}
+                    updated = updated[:start] + after + updated[end:]
+                    limit = start
             if not updated.strip() or updated == self.text:
                 return {"error": "no_change_or_empty"}
-            if (len(updated) > len(self.base) + 24000 or looks_like_html_content(data.after)
-                    or protected(updated) != protected(self.base)
-                    or updated.count(chr(96)*3) != self.base.count(chr(96)*3)):
+            if (len(updated) > max(len(self.base),len(self.text)) + 24000
+                    or protected(updated) != protected(self.text)
+                    or updated.count(chr(96)*3) != self.text.count(chr(96)*3)):
                 return {"error": "protected_content_or_format"}
             if self.validate_patch:
                 problem = self.validate_patch(updated)
                 if problem:
                     return {"error": problem}
             self.version += 1
-            self.text = updated
+            self.text = self.revisions[self.version] = updated
             return {"changed": True, "length": len(updated), "recheck": True}
 
+        if data.unresolved_excerpts and not data.unresolved:
+            return {"error": "describe_unresolved_issue"}
         if any(i not in self.read for i in data.passages):
             return {"error": "unread_passage"}
         if self.passages and not self.read:

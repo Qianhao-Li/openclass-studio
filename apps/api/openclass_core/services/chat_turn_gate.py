@@ -50,6 +50,12 @@ ORDINARY_CHAT_INSTRUCTIONS = '\nThe backend has already classified this turn as 
 UNCLEAR_TURN_INSTRUCTIONS = "\nThe backend cannot yet confirm the learner's intended learning or work goal. Use only the current\nmessage and recent conversation in the supplied envelope. Offer a few context-relevant directions\nwhen useful and ask exactly one focused question that can establish the intended direction. Do not\nread, mention, summarize, quote, or modify a board, board selection, course source, learning\nrequirement, or board task. Do not generate substantive lesson or document content. Generate fresh\nwording for this exact conversation and return only learner-facing text.\n".strip()
 
 TURN_DECISION_INSTRUCTIONS += """
+For a request explicitly spanning MULTIPLE lessons within the CURRENT COURSE PACKAGE, set
+course_operation to course for reading, comparison, dependency analysis or checking only. For a
+request explicitly to edit multiple lessons set course-edit for preview. Put the exact current words
+specifying this scope in course_evidence and the precise structured assignment in course_goal.
+Use none for a single board, merely mentioning a course, future wishes or a reference to another file.
+A named section on this board is not a different lesson. Never infer write permission from a question.
 Use consult_lesson for an explicit request to check another passage or previous definition on the same
 saved board. Include the exact short instruction from the user. This read never grants another write.
 Use restrict_reading when the user limits what may be read. Never turn read access into edit access.
@@ -79,7 +85,14 @@ def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on
     adapter = build_ai_execution_adapter(selection, owner_user_id=user_id)
     explicit_signals = _explicit_learning_signals(envelope)
     from openclass_core.services.existing_board.confirmation import standalone_confirmation, requests_followup_explanation
-    if standalone_confirmation(request):
+    from .teaching_agent.course_turn import explicit_confirmation
+    if explicit_confirmation(request):
+        parsed_decision = TurnDecision(intent="learning_need", board_input_basis="saved_board",
+            learning_flow="none",reason="Validate the exact pending course transaction.")
+        activity = []
+        matched_rules = ["course_preview_control"]
+        intent_signals = ["explicit_action"]
+    elif standalone_confirmation(request):
         teach = requests_followup_explanation(request.message)
         parsed_decision = TurnDecision(
             intent="learning_need", board_input_basis="saved_board",

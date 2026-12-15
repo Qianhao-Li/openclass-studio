@@ -55,6 +55,15 @@ def run_existing_board_explanation(*, consult_lesson=False, supporting=None, edi
     if edited_positions and not source_context:
         directive = approved_replacement(board_document, safe_focus, edited_positions, safe_task,
                                          _target_reference(safe_focus))
+    if (directive is None and not source_context and not edited_positions and
+            not getattr(safe_focus,"image_refs",None) and getattr(adapter, "teaching_agent", False) is True
+            and safe_focus.excerpt.strip() and (getattr(safe_focus, "exact_selection", False)
+                or (supporting and supporting.get("passages") and not supporting.get("unresolved")))):
+        # The backend already bound the selection or read the exact supporting
+        # ranges. Never rephrase the excerpt through another model.
+        directive = BoardExplanationDirective(status="approved", target_reference=_target_reference(safe_focus),
+            teaching_instruction="Explain only the verified target. Use delivered evidence for connections. "
+                "State any missing prerequisite explicitly. " + safe_task.question_or_topic)
     if directive is None:
         extra = " Use any verified supporting_review passages for the requested connection without changing the target."
         directive_response = adapter.parse_structured(system_prompt=BOARD_MANAGER_DIRECTIVE_INSTRUCTIONS + extra, user_prompt=json.dumps(board_manager_payload, ensure_ascii=False, separators=(',', ':')), schema=BoardExplanationDirective, on_activity=on_activity, is_cancelled=is_cancelled, **source_context_image_kwargs(source_context))
