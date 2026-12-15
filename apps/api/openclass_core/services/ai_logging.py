@@ -6,7 +6,7 @@ import hashlib
 import os
 import re
 import threading
-from collections import deque
+from openclass_core.services.lesson_event_offsets import LessonEventOffsets
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -112,6 +112,7 @@ class AIUsageLogger:
         configured_path = os.getenv('AI_USAGE_LOG_PATH')
         self.path = path or (Path(configured_path) if configured_path else DATA_DIR / 'logs' / 'ai-usage.jsonl')
         self._lock = threading.Lock()
+        self._offsets = LessonEventOffsets()
         self._run_sequences: dict[str, int] = {}
         self.path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -142,47 +143,12 @@ class AIUsageLogger:
 
     def read_lesson_events(self, *, lesson_id: str, limit: int=500, after_event_id: str | None=None) -> dict[str, Any]:
         """Read a lesson's append-only AI events without exposing other lessons."""
-        bounded_limit = max(1, min(limit, 2000))
         if not self.path.is_file():
-            return {'events': [], 'next_cursor': after_event_id, 'truncated': False}
-        if after_event_id:
-            matched: list[dict[str, Any]] = []
-            cursor_seen = False
-            truncated = False
-            with self.path.open('r', encoding='utf-8') as source:
-                for line in source:
-                    try:
-                        event = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    if not isinstance(event, dict):
-                        continue
-                    if not cursor_seen:
-                        cursor_seen = event.get('id') == after_event_id
-                        continue
-                    if not _contains_scope(event, key='lesson_id', expected=lesson_id):
-                        continue
-                    if len(matched) >= bounded_limit:
-                        truncated = True
-                        break
-                    matched.append(_redact_sensitive(event))
-            return {'events': matched, 'next_cursor': matched[-1]['id'] if matched else after_event_id, 'truncated': truncated, 'cursor_found': cursor_seen}
-        latest: deque[dict[str, Any]] = deque(maxlen=bounded_limit)
-        matched_count = 0
-        with self.path.open('r', encoding='utf-8') as source:
-            for line in source:
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if not isinstance(event, dict):
-                    continue
-                if not _contains_scope(event, key='lesson_id', expected=lesson_id):
-                    continue
-                matched_count += 1
-                latest.append(_redact_sensitive(event))
-        events = list(latest)
-        return {'events': events, 'next_cursor': events[-1]['id'] if events else None, 'truncated': matched_count > len(events), 'cursor_found': True}
+            return {"events": [], "next_cursor": after_event_id, "truncated": False}
+        return self._offsets.page(self.path, lesson_id, max(1, min(limit, 2000)),
+                                  after_event_id, _contains_scope, _redact_sensitive)
+
+
 ai_usage_logger = AIUsageLogger()
 
 def log_ai_interaction_message(*, channel: str, direction: str, role: str, transport: str, content: str, metadata: dict[str, Any] | None=None) -> dict[str, Any] | None:

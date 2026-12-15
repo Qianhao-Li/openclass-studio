@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from fastapi.responses import FileResponse, Response
 from lxml.etree import XMLSyntaxError
 from starlette.background import BackgroundTask
+from openclass_core.services.lesson_access import lesson_workspace
 from openclass_core.models import BoardDocument, BoardSegmentKind, ChatCommitVisibilityRequest, ChatResponse, CoursePackageView, CreateBranchRequest, DeleteBranchRequest, DocumentAIEditRequest, DocumentHistoryStepRequest, EnsureDocumentHistoryBranchRequest, DocumentSaveRequest, DocumentSaveDelta, DocumentSegmentSearchResponse, ManualCommitRequest, RestoreCommitRequest, RenameBranchRequest, RidocHistoryDocumentView, RidocHistoryPageView, SwitchBranchRequest, UserView, WorkspaceState
 from openclass_core.studio_dependencies import current_user
 from openclass_core.services.chat_service import document_ai_edit_request
@@ -307,7 +308,7 @@ def parse_document_docx(file: UploadFile=File(...), title: str | None=Form(None)
 
 @router.post('/api/lessons/{lesson_id}/document/import-docx', response_model=CoursePackageView)
 def import_document_docx(lesson_id: str, file: UploadFile=File(...), user: UserView=Depends(current_user), expected_ridoc_revision: Annotated[str | None, Query(min_length=64, max_length=64)]=None, transaction_id: Annotated[str | None, Query(min_length=1, max_length=200)]=None) -> CoursePackageView:
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     _, lesson = find_lesson_package(workspace, lesson_id)
     if is_ridoc_lesson_for_user(user.id, lesson_id) and (not (expected_ridoc_revision or '').strip() or not (transaction_id or '').strip()):
         raise HTTPException(status_code=409, detail='RIDOC document saves require revision and transaction identity')
@@ -318,7 +319,7 @@ def import_document_docx(lesson_id: str, file: UploadFile=File(...), user: UserV
 
 @router.get('/api/lessons/{lesson_id}/document/export-docx')
 def export_document_docx(lesson_id: str, user: UserView=Depends(current_user)) -> FileResponse:
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     _, lesson = find_lesson_package(workspace, lesson_id)
     document = _exportable_document_for_lesson(lesson)
     if is_document_empty(document):
@@ -329,7 +330,7 @@ def export_document_docx(lesson_id: str, user: UserView=Depends(current_user)) -
 
 @router.get('/api/lessons/{lesson_id}/document/export-html')
 def export_document_html(lesson_id: str, user: UserView=Depends(current_user)) -> FileResponse:
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     _, lesson = find_lesson_package(workspace, lesson_id)
     document = _exportable_document_for_lesson(lesson)
     if is_document_empty(document):

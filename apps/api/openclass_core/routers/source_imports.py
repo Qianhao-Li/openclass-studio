@@ -37,9 +37,9 @@ def linked(ticket, owner, package_id):
 
 
 @router.get("/api/packages/{package_id}/source-imports")
-def pending(package_id: str, request: Request, before: float = 1e15, user: UserView = Depends(current_user)):
+def pending(package_id: str, request: Request, before: float = 1e15, user: UserView = Depends(current_user), before_id: str = ""):
     require_source_package(user.id, package_id)
-    return JSONResponse(receipts(request, user.id, package_id).pending(before), headers=HEADERS)
+    return JSONResponse(receipts(request, user.id, package_id).pending(before, before_id), headers=HEADERS)
 
 
 @router.get("/api/packages/{package_id}/source-imports/{request_id}")

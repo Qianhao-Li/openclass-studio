@@ -81,13 +81,19 @@ class ImportReceipts:
             row = self._lookup(db, request_id)
             return self._view(row) if row else {"import_request_id": request_id, "state": "missing"}
 
-    def pending(self, before: float = 1e15):
+    def pending(self, before: float = 1e15, before_id: str = ""):
+        # A timestamp alone loses rows when several transitions share a clock tick.
         with self._db() as db:
-            rows = db.execute("""SELECT * FROM imports WHERE scope=? AND updated<?
-                AND phase NOT IN ('linked','cancelled') ORDER BY updated DESC LIMIT 51""",
-                (self.scope, before)).fetchall()
-        return {"items": [self._view(r) for r in rows[:50]],
-                "next_before": rows[49]["updated"] if len(rows) > 50 else None}
+            rows = db.execute("""SELECT * FROM imports WHERE scope=?
+                AND (updated,request_id)<(?,?)
+                AND phase IN ('running','needs_check','queued')
+                ORDER BY updated DESC,request_id DESC LIMIT 51""",
+                (self.scope, before, before_id)).fetchall()
+        result = {"items": [self._view(r) for r in rows[:50]],
+                  "next_before": rows[49]["updated"] if len(rows) > 50 else None}
+        if len(rows) > 50:
+            result["next_before_id"] = rows[49]["request_id"]
+        return result
 
     def reserve(self, request_id, kind, inputs, *, retry_attempt=0):
         fingerprint = digest([kind, inputs])
