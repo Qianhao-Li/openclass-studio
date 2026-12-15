@@ -1,3 +1,4 @@
+import type { BoardLayout } from "../../hooks/course-studio/use-studio-layout";
 import clsx from "clsx";
 import { Maximize2, Minus, Plus } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
@@ -117,28 +118,50 @@ export function RibbonActionButton({
   );
 }
 
+export function AutoLayoutButton({ layout }: { layout: BoardLayout }) {
+  return (
+    <button
+      type="button"
+      title={"Automatically adjust chat and board size"}
+      aria-pressed={layout.automatic}
+      aria-disabled={layout.automatic}
+      onClick={layout.automatic ? undefined : layout.reset}
+      className="word-editor__auto-layout flex h-7 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors"
+    >
+      <Maximize2 className="size-3.5" aria-hidden />
+      {"Auto fit"}
+    </button>
+  );
+}
+
 export function WordPageZoomControls({
   value,
   onChange,
   onFitToWidth,
+  layout,
 }: {
   value: number;
   onChange: (value: number) => void;
   onFitToWidth: () => void;
+  layout?: BoardLayout;
 }) {
   const zoomProgress = ((value - PAGE_ZOOM_MIN) / (PAGE_ZOOM_MAX - PAGE_ZOOM_MIN)) * 100;
 
   return (
     <div className="word-editor__zoom-controls flex h-10 items-center gap-1 rounded-full border border-gray-200 bg-gradient-to-b from-white to-gray-50 px-1.5 text-gray-600 shadow-[0_1px_3px_rgba(15,23,42,0.08)]">
-      <button
-        type="button"
-        title="Adapt to page width"
-        aria-label="Adapt to page width"
-        onClick={onFitToWidth}
-        className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-white hover:text-black hover:shadow-sm"
-      >
-        <Maximize2 className="h-3.5 w-3.5" />
-      </button>
+      {layout ? (
+        <AutoLayoutButton layout={layout} />
+      ) : (
+        <button
+          type="button"
+          title="Adapt to page width"
+          aria-label="Adapt to page width"
+          onClick={onFitToWidth}
+          className="flex h-7 w-7 items-center justify-center rounded-full transition hover:bg-white hover:text-black hover:shadow-sm"
+        >
+          <Maximize2 className="h-3.5 w-3.5" />
+        </button>
+      )}
       <button
         type="button"
         title="Reset zoom to 100%"

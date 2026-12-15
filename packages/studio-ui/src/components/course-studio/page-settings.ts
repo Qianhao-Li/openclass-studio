@@ -67,3 +67,11 @@ export function pagePreviewMetrics(settings: DocumentPageSettings) {
     contentMinHeight: Math.max(360, height - margin.paddingY * 2 - 190),
   };
 }
+
+// Both the visible document and the read-only history reference must wrap at the same margins.
+export function pagePreviewPadding(metrics: ReturnType<typeof pagePreviewMetrics>, adaptive: boolean) {
+  return {
+    "--page-padding-x": adaptive ? `min(${metrics.paddingX}px, max(26px, 5.5cqw))` : `${metrics.paddingX}px`,
+    "--page-padding-y": adaptive ? `min(${metrics.paddingY}px, 4.5cqw)` : `${metrics.paddingY}px`,
+  };
+}

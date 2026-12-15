@@ -1,8 +1,8 @@
 "use client";
 
-import clsx from "clsx";
+import { StudioPanelGrid } from "./course-studio/studio-panel-grid";
 import { flushSync } from "react-dom";
-import { useRef, useState, type CSSProperties } from "react";
+import { useRef, useState } from "react";
 
 import { useStudioHost } from "../contexts/studio-host-context";
 import { HistoryStudioLeaveDialog } from "./course-studio/history-studio-leave-dialog";
@@ -79,7 +79,6 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   const reviewOperationBusy = useCoursePrReview()?.operationBusy ?? false;
   const { texts: txt } = useInterfaceLanguage();
   const studioTexts = txt.studio;
-  const mainContainerRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const workspace = useCourseWorkspace(repositoryId, initialCoursePackage);
@@ -124,10 +123,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   const [rightSidebarOpen, setRightSidebarOpen] = useState(studioContext.kind === "review");
   const {
     mobile, topCollapsed, setTopCollapsed, chatCollapsed, setChatCollapsed,
-    chatPanelWidth, isChatPanelResizing, chatPanelResizeHandleProps,
-    rightSidebarWidth, isRightSidebarResizing, rightSidebarResizeHandleProps,
   } = useStudioPanels(activeLesson?.id);
-  const inlineChat = !mobile && !chatCollapsed;
   const [sidebarTab, setSidebarTab] = useState<CourseStudioSidebarTab>("history");
   function clearPendingHistoricalForkState(lessonId: string) {
     updateLessonComposerState(lessonId, (current) => ({
@@ -762,30 +758,14 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
         onCancel={historyDeletion.cancel}
         onConfirm={historyDeletion.confirm}
       />
-      <div
-        ref={mainContainerRef}
-        style={
-          {
-            "--chat-panel-width": `${chatPanelWidth}px`,
-            "--right-sidebar-width": `${rightSidebarWidth}px`,
-          } as CSSProperties
-        }
-        className={clsx(
-          "relative grid min-h-0 flex-1 overflow-hidden transition-[grid-template-columns]",
-          inlineChat ? "grid-cols-[var(--chat-panel-width)_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]",
-          isChatPanelResizing || isRightSidebarResizing ? "duration-0" : "duration-300",
-          rightSidebarOpen && (inlineChat
-            ? "xl:grid-cols-[var(--chat-panel-width)_minmax(0,1fr)_var(--right-sidebar-width)]"
-            : "xl:grid-cols-[minmax(0,1fr)_var(--right-sidebar-width)]")
-        )}
-      >
+      <StudioPanelGrid mobile={mobile} chatCollapsed={chatCollapsed} sidebarOpen={rightSidebarOpen}
+        historyVisible={rightSidebarOpen && sidebarTab === "history"}>
         <CourseStudioChatSidebar
           readOnly={readOnly}
           attachmentsDisabled={readOnly || reviewOperationBusy}
           packageId={sourcePackageId}
           panel={{
             mobile, collapsed: chatCollapsed, onCollapsedChange: setChatCollapsed,
-            resizeHandleProps: chatPanelResizeHandleProps, isResizing: isChatPanelResizing,
           }}
           clarityBarTone={clarityBarTone}
           clarityStatus={clarityStatus}
@@ -897,8 +877,6 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           historyInteractionLocked={reviewOperationBusy || Boolean(historicalFork.pendingFork) || historicalForkTransitioning || Boolean(busyAction) || isChatBusy || voiceActive}
           sourcesDisabled={readOnly || reviewOperationBusy}
           open={rightSidebarOpen}
-          resizeHandleProps={rightSidebarResizeHandleProps}
-          isResizing={isRightSidebarResizing}
           sidebarTab={sidebarTab}
           onSidebarTabChange={async (tab) => { if (tab === "history" || await historyOrder.guardNavigation()) setSidebarTab(tab); }}
           onClose={async () => { if (await historyOrder.guardNavigation()) setRightSidebarOpen(false); }}
@@ -984,7 +962,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           onSpeechVoiceChange={chatSpeech.selectVoice}
           onSpeechRateChange={chatSpeech.selectSpeechRate}
         />
-      </div>
+      </StudioPanelGrid>
       </>}
     </CourseStudioPageShell>
   );

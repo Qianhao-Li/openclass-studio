@@ -804,3 +804,34 @@ test("a lost local upload response reopens the same source receipt", async ({ pa
   expect(result.first).toBeTruthy();
   expect(result).toEqual({ first: result.first, again: result.first, lookup: result.first, count: 1 });
 });
+
+test("course layout fits automatically, keeps explicit sizes and restores both on request", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const handle = page.getByRole("separator", { name: "Adjust Chatbot width" });
+  const auto = page.getByRole("button", { name: "Auto fit", exact: true });
+  const board = page.locator("[data-board-scroll-container]");
+  const zoom = page.getByRole("slider", { name: "Page zoom" });
+  const width = () => handle.evaluate(el => Number(el.getAttribute("aria-valuenow")));
+  await expect(auto).toHaveAttribute("aria-pressed", "true");
+  const wide = await width();
+  await page.setViewportSize({ width: 1042, height: 706 });
+  await expect.poll(width).toBeLessThan(wide);
+  expect(await board.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const before = await width();
+  await handle.press("ArrowRight");
+  await expect(auto).toHaveAttribute("aria-pressed", "false");
+  await zoom.press("ArrowRight");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await expect(handle).toHaveAttribute("aria-valuenow", String(before + 24));
+  await expect(zoom).toHaveValue("105");
+  await auto.press("Enter");
+  await expect(auto).toHaveAttribute("aria-pressed", "true");
+  await expect(zoom).toHaveValue("100");
+  expect(await width()).toBe(wide);
+  await page.reload();
+  await expect(auto).toHaveAttribute("aria-pressed", "true");
+});

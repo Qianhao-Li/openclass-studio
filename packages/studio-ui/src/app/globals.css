@@ -559,21 +559,21 @@ select {
 
 @media screen {
   /* Let math set the column minimum and keep overflow inside the table's own scroller. */
-  [data-studio-mobile] .word-editor__content .tableWrapper table {
+  :is([data-studio-mobile], [data-board-layout]) .word-editor__content .tableWrapper table {
     table-layout: auto;
   }
 
-  [data-studio-mobile] .word-editor__content :is(th, td) {
+  :is([data-studio-mobile], [data-board-layout]) .word-editor__content :is(th, td) {
     padding: 0.5em 0.4em;
   }
 
-  [data-studio-mobile] .word-editor__content span.tiptap-mathematics-render {
+  :is([data-studio-mobile], [data-board-layout]) .word-editor__content span.tiptap-mathematics-render {
     max-width: calc(100% - 0.16em);
     overflow-x: auto;
     overflow-y: hidden;
   }
 
-  [data-studio-mobile] .word-editor__content .block-math-inner > .katex-display {
+  :is([data-studio-mobile], [data-board-layout]) .word-editor__content .block-math-inner > .katex-display {
     width: max-content;
     min-width: 100%;
   }
