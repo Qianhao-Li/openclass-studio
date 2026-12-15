@@ -663,6 +663,18 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             if not input_state['legacy']:
                 set_branch_sequence(archive, lesson_id, branch_name, [*input_sequence, message_id, *([terminal_id] if terminal_id != message_id else [])])
             graph.updated_at = now_iso()
+        # Prepare each sibling change against the same immutable revision.
+        # The normal mutation commits the complete group once, after every check.
+        from .teaching_agent.checkpoints import prepare_related
+        related = prepare_related(self,owner_user_id,package_id,origin_lesson_id,transaction,expected_revision)
+        if related:
+            if branch_action_kind or new_lesson is not None:
+                raise RidocV3ConflictError("A grouped correction cannot also branch or create a lesson")
+            def apply_group(archive):
+                append(archive)
+                for operation in related:
+                    operation(archive)
+            return self.mutate(owner_user_id, package_id, expected_revision, apply_group)
         if new_lesson is None:
             return self.mutate(owner_user_id, package_id, expected_revision, append)
         return self.mutate(owner_user_id, package_id, expected_revision, append, activate_lesson_id=new_lesson.id)
@@ -913,7 +925,7 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
         from openclass_core.services.ridoc_sequence_mutations import commit_sequence_mutation
         return commit_sequence_mutation(self, owner_user_id, package_id, expected_revision, transaction, merge)
 
-    def commit_document(self, *, owner_user_id: str, package_id: str, lesson_id: str, expected_revision: str, transaction_id: str, document: BoardDocument, source: str='manual', label: str='Document update', scope_block_ids: list[str] | None=None, branch_action_kind: Literal['regenerate', 'fork'] | None=None, branch_source_node_id: str='') -> RidocWorkspaceRecord:
+    def commit_document(self, *, owner_user_id: str, package_id: str, lesson_id: str, expected_revision: str, transaction_id: str, document: BoardDocument, source: str='manual', label: str='Document update', scope_block_ids: list[str] | None=None, branch_action_kind: Literal['regenerate', 'fork'] | None=None, branch_source_node_id: str='', _collect: list | None=None) -> RidocWorkspaceRecord:
         from openclass_core.services.board_change_review import review_board_change
         from .interactive_visuals.table_binding import archive_table_edit, visual_resource_refs
 
@@ -1051,6 +1063,9 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             if not input_state['legacy']:
                 set_branch_sequence(archive, lesson_id, branch_name, [*input_sequence, node_id])
             graph.updated_at = node.created_at
+        if _collect is not None:
+            _collect.append(append)
+            return None
         return self.mutate(owner_user_id, package_id, expected_revision, append)
 
     def update_ui_state(self, owner_user_id: str, package_id: str, *, active_lesson_id: str | None, open_lesson_ids: list[str], workspace_tab_order: list[str]) -> RidocPackageIndexView:

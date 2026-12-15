@@ -116,6 +116,10 @@ read-only check against the affected observations. Run
 events to compare initial and final readings. Missing assessments are counted separately.
 These counts describe reviewed teaching steps. Measure learner progress independently.
 
+### Course investigation and revision
+
+In a saved multi-lesson course, ask for a comparison across lessons or send `/course` followed by the question. Use `/course-edit` followed by the requested corrections for a reviewable preview of supported text and formula changes. Confirm with the displayed `/apply` command or use `/discard`. If the course changes, request a fresh preview. Batch edits never span separate course packages. Local operation uses the selected model with structured decisions and the existing RIDOC save boundary. Model access remains optional. Temporary draft checkpoints are scoped to the course and expire after 24 hours.
+
 ## 课程节点记忆与前提复核
 
 重新生成按所选问答在当前学习路径上的位置截取前文，旧答案和后面的问答留在原路径。回读会区分生成时的前文、当前顺序及文档版本。打开回答下的「课程依据」可以查看出处、定位本路径上的原文。选择聊天片段时可以指定「引用」「作为前提」或「替代原结论」。替代关系涉及已使用的同一范围时，使用该前提的结论及间接依赖它的推导会提示复核。原答案会保留。单纯引用或检索不会建立推导依赖。
