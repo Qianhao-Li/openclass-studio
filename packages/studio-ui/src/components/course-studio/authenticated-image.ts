@@ -1,3 +1,4 @@
+import { enableBoardImagePreview } from "./board-image-preview";
 import type { Node as Extension } from "@tiptap/core";
 import type { Node as DocumentNode } from "@tiptap/pm/model";
 import type { api } from "../../lib/api";
@@ -12,6 +13,8 @@ export function authenticatedImage(extension: Extension, client: typeof api) {
         for (const [key, value] of Object.entries(HTMLAttributes)) {
           if (key !== "src" && value != null) image.setAttribute(key, String(value));
         }
+        image.classList.add("word-editor__image");
+        let removePreview: (() => void) | undefined;
         let lastSource = "";
         let objectUrl: string | null = null;
         let controller: AbortController | null = null;
@@ -21,6 +24,8 @@ export function authenticatedImage(extension: Extension, client: typeof api) {
             const value = current.attrs[key];
             if (value == null) image.removeAttribute(key); else image.setAttribute(key, String(value));
           }
+          removePreview?.();
+          removePreview = enableBoardImagePreview(image);
           const src = String(current.attrs.src || "");
           if (src === lastSource) return;
           lastSource = src;
@@ -40,7 +45,7 @@ export function authenticatedImage(extension: Extension, client: typeof api) {
           dom: image,
           ignoreMutation: mutation => mutation.type !== "selection",
           update: next => { if (next.type !== node.type) return false; update(next); return true; },
-          destroy: () => { destroyed = true; controller?.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); },
+          destroy: () => { destroyed = true; removePreview?.(); controller?.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); },
         };
       };
     },

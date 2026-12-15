@@ -1,3 +1,4 @@
+import { enableBoardImagePreview } from "./board-image-preview";
 import { Node, mergeAttributes } from "@tiptap/core";
 
 import { api } from "../../lib/api";
@@ -234,6 +235,7 @@ export const ResourceVisualBlock = Node.create<{ client: typeof api }>({
       sourceLine.className = "word-editor__resource-visual-source";
       sourceLine.textContent = visualSourceLabel(attrs);
       dom.appendChild(sourceLine);
+      const removePreview = enableBoardImagePreview(image, [eyebrow, title, sourceLine]);
 
       function showImage(src: string) {
         image.onload = () => {
@@ -288,6 +290,7 @@ export const ResourceVisualBlock = Node.create<{ client: typeof api }>({
         dom,
         destroy() {
           destroyed = true;
+          removePreview();
           abortController.abort();
           image.onload = null;
           image.onerror = null;

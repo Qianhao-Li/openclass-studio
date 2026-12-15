@@ -64,11 +64,11 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
       dom.dataset.componentId = node.attrs.componentId;
       dom.contentEditable = "false";
 
+      dom.setAttribute("aria-label", String(node.attrs.title));
       const toolbar = document.createElement("div");
+      toolbar.className = "oc-figure-tools";
       const heading = document.createElement("strong");
-      const displayTitle = (title: string) => node.attrs.bindingStatus === "snapshot" ? title + " · Saved chart snapshot"
-        : node.attrs.bindingStatus === "partial" ? title + " · Some series are snapshots" : title;
-      heading.textContent = displayTitle(node.attrs.title);
+      heading.textContent = node.attrs.title;
       const reference = figureAction(document, "reference", "Reference");
       reference.addEventListener("click", () => {
         const position = getPos();
@@ -97,9 +97,14 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
       preview.alt = node.attrs.title;
       preview.hidden = true;
       const caption = document.createElement("p");
-      caption.className = "word-editor__interactive-caption";
+      caption.className = "oc-figure-description";
       dom.append(toolbar, frame, preview, status, caption);
 
+      if (node.attrs.bindingStatus === "snapshot" || node.attrs.bindingStatus === "partial") {
+        const notice = document.createElement("small");
+        notice.textContent = node.attrs.bindingStatus === "snapshot" ? "Saved chart snapshot" : "Some series are snapshots";
+        toolbar.after(notice);
+      }
       let view: VisualView | undefined;
       let reading: ReadingSnapshot | undefined;
       let readyTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -159,7 +164,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
           if (controller.signal.aborted) return;
           view = result;
           frame.title = result.title;
-          heading.textContent = displayTitle(result.title);
+          heading.textContent = result.title;
           caption.textContent = result.description;
           if (result.preview_png) preview.src = "data:image/png;base64," + result.preview_png;
           const sheet = editor.isEditable && client === api && classroomQuiz(frame,result.spec,result.channel,controller.signal,

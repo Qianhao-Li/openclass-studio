@@ -281,6 +281,12 @@ test("a portable RIDOC renders its embedded image and equation without the autho
     const image = page.locator('.ProseMirror img[alt="Portable image"]').first();
     await expect(image).toBeVisible();
     await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(1);
+    await image.press("Enter");
+    const modal = page.locator("dialog.oc-board-image-preview");
+    await expect(modal).toBeVisible();
+    await expect(modal).toContainText("Portable image");
+    await page.keyboard.press("Escape");
+    await expect(modal).toHaveCount(0);
     const editor = page.locator(".ProseMirror").first();
     await expect(editor.locator(".katex")).toHaveCount(2);
     const roman = editor.locator('[data-type="block-math"]').filter({ has: page.locator(".katex") });
@@ -591,7 +597,11 @@ test("reviewed OpenUI records follow a native edit offline and after reopening",
   }
   await toolbar.getByRole("button", {name:"Reference", exact:true}).click();
   await expect(page.getByRole("button", {name:"Reference to input box", exact:true})).toBeVisible();
+  await expect(toolbar.locator("strong")).toBeHidden();
+  await expect(figure.locator(".oc-figure-description")).toBeHidden();
+  await expect(figure).toHaveCSS("border-top-width", "0px");
   await toolbar.getByRole("button", {name:"Expand", exact:true}).click();
+  await expect(toolbar.locator("strong")).toBeVisible();
   await expect(figure).toHaveClass(/is-expanded/);
   await toolbar.getByRole("button", {name:"Collapse", exact:true}).press("Escape");
   await expect(toolbar.getByRole("button", {name:"Expand", exact:true})).toBeFocused();
