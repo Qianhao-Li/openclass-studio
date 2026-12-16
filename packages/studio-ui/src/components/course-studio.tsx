@@ -736,7 +736,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
       rightSidebarOpen={rightSidebarOpen}
       error={error}
       tabs={lessonTabs}
-      accountMenu={host.renderAccountMenu?.(navigation) ?? host.accountMenu}
+      accountMenu={host.renderAccountMenu?.(navigation,activeLesson?.id,textModelReady ? selectedTextModel:null) ?? host.accountMenu}
       selectionPopover={selectionPopoverNode}
       onReturnHome={() => void navigation.returnHome()}
       onTopCollapsedChange={setTopCollapsed}

@@ -12,7 +12,7 @@ change the requested sequence, infer mastery from listening, or reveal private r
 
 
 def next_step(history, timezone, now=None):
-    valid = [r for r in history if r["result"] not in ("pending", "void") and r["answered_at"]]
+    valid = [r for r in history if r["result"] not in ("pending", "void") and r["method"] != "step" and r["answered_at"]]
     status = project(valid, now=now, timezone_name=timezone)
     if not valid:
         return None
@@ -57,7 +57,9 @@ def writing_guidance():
     # Only the pedagogic strategy crosses into writing, never goals or private answers.
     from .continuity import teaching_input
     path = teaching_input().get("personal_review",{}).get("learning_path") or []
-    if not path:
+    from .memory import strategy
+    mode = path[0]["next"] if path else strategy()
+    if not mode:
         return ""
     return {
         "diagnose_prerequisite":"Include a brief prerequisite check with a contrasting example.",
@@ -66,4 +68,4 @@ def writing_guidance():
         "delayed_transfer":"Use a transfer example with a different setting and a checkable outcome.",
         "advance":"Keep introductory review brief and show an application.",
         "new_example":"Give a different worked example followed by an optional independent check.",
-    }[path[0]["next"]]
+    }[mode]

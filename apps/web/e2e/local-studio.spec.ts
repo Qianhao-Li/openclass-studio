@@ -23,6 +23,28 @@ async function createLocalCourse(page: Page) {
   await expect(page.locator(".ProseMirror").first()).toBeEmpty();
 }
 
+test("local teaching memory is editable and reversible",async ({page})=>{
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const open=async()=>{
+    await page.getByRole("button",{name:"OpenClass User Avatar"}).click();
+    await page.getByRole("menuitem",{name:"Learning memory"}).click();
+  };
+  await open();
+  const dialog=page.getByRole("dialog",{name:"Learning memory"});
+  await dialog.getByRole("button",{name:"Add memory"}).click();
+  await dialog.getByLabel("What should your teacher keep in mind?").fill("Inverse examples before theory.");
+  await dialog.getByRole("button",{name:"Save",exact:true}).click();
+  await expect(dialog.getByText("Inverse examples before theory.")).toBeVisible();
+  await page.reload();
+  await open();
+  await expect(dialog.getByText("Inverse examples before theory.")).toBeVisible();
+  page.once("dialog", d=>d.accept());
+  await dialog.getByRole("button",{name:"Forget",exact:true}).click();
+  await expect(dialog.getByText("Inverse examples before theory.")).toHaveCount(0);
+});
+
 test("a fresh Studio course shows Astra without granting model access", async ({ page }) => {
   await page.goto("/studio");
   await openLocalCourses(page);

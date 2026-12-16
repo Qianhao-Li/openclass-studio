@@ -7,6 +7,15 @@ be embedded in the hosted OpenClass platform.
 
 Studio reads RIDOC 3.8 courses with independent History changes, named chart series and cross-table calculations. Editing a source cell updates its declared dependents in calculation order. Pending reviews show the affected explanation or question and the current readings; each confirmation binds to those readings. Earlier RIDOC courses remain readable.
 
+## Learning memory
+
+Open the account menu and choose **Learning memory**. Cross-lesson teaching and collecting
+statements from new conversations are independent opt-ins. You can pause this lesson,
+check the recent references, edit or forget a note, and review your earlier messages before
+submitting them to the selected model. Memory is stored on this device, separately from
+RIDOC. Check the visible lesson and answers before sharing. Forgetting a note keeps its
+original conversation. Practice history has separate controls.
+
 ## Course references and branches
 
 In the chat composer, a selected passage or History node can be a quotation, a premise or a replacement. Expand **Course references** under a reply to see its sources and board versions. A missing or changed source is marked unavailable. Saved pointers use the original text version and Unicode range, so they continue to identify the selected passage after reordering and transfer.

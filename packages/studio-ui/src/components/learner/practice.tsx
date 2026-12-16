@@ -47,7 +47,7 @@ function AnswerCard({
             {response}
           </p>
           <p className="text-sm font-medium">
-            {t(item.result!)} · {t(item.method!)}
+            {item.method === "step" ? t("step") : <>{t(item.result!)} · {t(item.method === "repeat" ? "memoryRepeated" : item.method!)}</>}
           </p>
           <p className="whitespace-pre-wrap text-sm">{item.feedback}</p>
           <details open={item.mode === "recall"}>

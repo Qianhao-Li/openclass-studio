@@ -471,7 +471,7 @@ def capture(owner, lesson, request, response):
                 content=content,
                 answer=student,
                 result=grade,
-                method="rubric",
+                method="step" if verdict.response_scope == "reasoning_step" and verdict.result == "correct" and feedback else "rubric",
                 assisted=assisted,
                 feedback=feedback,
                 language="und",

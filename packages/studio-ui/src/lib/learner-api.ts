@@ -34,7 +34,7 @@ export type Check = {
   answer?: string;
   answered_at: string | null;
   feedback?: string;
-  method?: "key" | "rubric" | "self";
+  method?: "key" | "rubric" | "self" | "step" | "repeat";
   reference?: string;
   version: number;
   mode: string;
@@ -73,6 +73,37 @@ type Results = {
   next_course_offset: number | null;
   semantic: boolean;
 };
+export type MemoryKind = "preference" | "goal" | "background" | "difficulty";
+export type MemoryNote = {
+  id: string;
+  kind: MemoryKind;
+  topic: string;
+  content: string;
+  recorded_at: string;
+  expires_at: number | null;
+  version: number;
+  lesson_id: string;
+  used: boolean;
+};
+export type MemorySettings = {
+  enabled: boolean;
+  collect: boolean;
+  version: number;
+  paused: boolean;
+};
+export type MemoryView = {
+  settings: MemorySettings;
+  notes: MemoryNote[];
+  preferences: Preferences;
+  used_preference: boolean;
+  used_checks: Pick<Goal, "title">[];
+};
+export type MemoryPreview = {
+  messages: string[];
+  token: string;
+  offset: number;
+  more: boolean;
+};
 export function learningApi(session?: string) {
   const root =
     (session
@@ -81,6 +112,63 @@ export function learningApi(session?: string) {
   const send = <T>(path: string, data: unknown, method = "POST") =>
     request<T>(root + path, { method, body: JSON.stringify(data) });
   return {
+    memory: (lesson?: string) =>
+      request<MemoryView>(
+        root +
+          "/memory" +
+          (lesson ? "?lesson_id=" + encodeURIComponent(lesson) : ""),
+      ),
+    memorySettings: (s: MemorySettings, lesson_id?: string) =>
+      send<MemorySettings>(
+        "/memory/settings",
+        {
+          enabled: s.enabled,
+          collect: s.collect,
+          expected_version: s.version,
+          lesson_id,
+          paused: lesson_id ? s.paused : undefined,
+        },
+        "PUT",
+      ),
+    remember: (
+      note: Pick<MemoryNote, "content" | "topic" | "kind">,
+      old?: MemoryNote,
+    ) =>
+      send(
+        "/memory/notes" + (old ? "/" + encodeURIComponent(old.id) : ""),
+        { ...note, expected_version: old?.version ?? 0 },
+        old ? "PUT" : "POST",
+      ),
+    forgetMemory: (note: MemoryNote) =>
+      request(
+        root +
+          "/memory/notes/" +
+          encodeURIComponent(note.id) +
+          "?version=" +
+          note.version,
+        { method: "DELETE" },
+      ),
+    memoryPreview: (lesson: string, offset: number) =>
+      request<MemoryPreview>(
+        root +
+          "/memory/history?lesson_id=" +
+          encodeURIComponent(lesson) +
+          "&offset=" +
+          offset,
+      ),
+    importMemory: (
+      lesson_id: string,
+      model: AIModelSelection,
+      preview: MemoryPreview,
+      request_id: string,
+    ) =>
+      send<{ added: number }>("/memory/history", {
+        lesson_id,
+        model,
+        request_id,
+        offset: preview.offset,
+        token: preview.token,
+      }),
     reviewHere: (lesson: string) =>
       send<{ goals: string[] }>(
         "/lessons/" + encodeURIComponent(lesson) + "/review-here",

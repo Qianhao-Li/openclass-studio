@@ -4,6 +4,9 @@ from openclass_core.services.learner.classroom import QuizHint, QuizSubmission, 
 from openclass_core.services.learner.continuity import default_review_here
 from fastapi import APIRouter, Depends, Response
 
+from openclass_core.studio_dependencies import current_user
+from openclass_core.services.learner import memory_store, memory_read, memory_history
+from fastapi import Query
 from openclass_core.services.learner import assessment, materials, records, review
 from openclass_core.services.learner.models import (
     AnswerInput,
@@ -16,7 +19,6 @@ from openclass_core.services.learner.models import (
 )
 from openclass_core.services.learner.planner import ReviewRequest, suggest
 from openclass_core.services.learner.search import search
-from openclass_core.studio_dependencies import current_user
 
 
 def private(response: Response):
@@ -24,6 +26,41 @@ def private(response: Response):
 
 
 router = APIRouter(prefix="/api/learner", dependencies=[Depends(private)])
+
+
+@router.get("/memory")
+def memory_dashboard(lesson_id: str | None = None, user=Depends(current_user)):
+    return memory_read.dashboard(user.id, lesson_id)
+
+
+@router.get("/memory/history")
+def memory_history_preview(lesson_id: str, offset: int = Query(0,ge=0,le=10000), user=Depends(current_user)):
+    return memory_history.batch(user.id, lesson_id,offset)[2]
+
+
+@router.post("/memory/history")
+def import_memory(request: memory_history.SelectedHistory, user=Depends(current_user)):
+    return memory_history.extract(user.id,request)
+
+
+@router.put("/memory/settings")
+def configure_memory(request: memory_store.Settings, user=Depends(current_user)):
+    return memory_store.update_settings(user.id, request)
+
+
+@router.post("/memory/notes")
+def add_memory(request: memory_store.NoteInput, user=Depends(current_user)):
+    return memory_store.change(user.id, None, request)
+
+
+@router.put("/memory/notes/{key}")
+def edit_memory(key: str, request: memory_store.NoteInput, user=Depends(current_user)):
+    return memory_store.change(user.id, key, request)
+
+
+@router.delete("/memory/notes/{key}")
+def delete_memory(key: str, version: int, user=Depends(current_user)):
+    return memory_store.change(user.id, key, version=version)
 
 
 @router.get("/overview")

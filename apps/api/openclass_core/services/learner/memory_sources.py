@@ -1,0 +1,169 @@
+"""Derive facts only from committed learner text. A source edit invalidates its projection."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+import re
+import time
+
+from openclass_core.services import workspace_state
+from openclass_core.services.course_memory import attribution
+from openclass_core.services.ridoc_learning_sequence import branch_sequence
+from openclass_core.services.ridoc_v3 import RidocMessageNode
+
+from .materials import _legacy_pairs, owned_lesson
+from .memory_store import forget
+from .skill_match import normalized
+from .store import digest, new_key, stamp
+
+
+@dataclass(frozen=True)
+class Source:
+    lesson: str
+    node: str
+    message: str
+    occurred: str
+    turn: str
+
+    @property
+    def fingerprint(self):
+        return digest([self.lesson, self.node, self.message])
+
+
+def sources(owner, lesson, *, limit=None):
+    store = workspace_state.get_ridoc_workspace_store()
+    if store.package_id_for_lesson(owner, lesson):
+        archive = store.load_archive(owner, lesson_id=lesson)
+        ids = branch_sequence(archive, lesson)
+        for key in reversed(ids[-limit:] if limit else ids):
+            node = archive.nodes[f"{lesson}/{key}"]
+            if (
+                isinstance(node, RidocMessageNode)
+                and node.assistant_source != "manual"
+                and attribution(node, owner) == "self"
+                and node.assistant_message.strip()
+            ):
+                yield Source(
+                    lesson, key, node.user_message, node.created_at, node.transaction_id
+                )
+    else:
+        from openclass_core.services.ridoc_workspace_store import course_store_mode
+
+        if course_store_mode() == "ridoc_required":
+            return
+        # Only a newly completed local turn can create a legacy note. No inferred authors on import.
+        for key, msg, _, at in _legacy_pairs(owned_lesson(owner, lesson)):
+            yield Source(lesson, key, msg, at, "")
+
+
+def confirmed(owner, lesson, request, response):
+    if not request.turn_id or not response.chatbot_message.strip():
+        return None
+    for source in sources(owner, lesson, limit=8):
+        if source.turn == request.turn_id or (
+            not source.turn and not response.ridoc_revision
+        ):
+            if source.message.strip() == request.message.strip():
+                return source
+            return None
+    return None
+
+
+def verified(owner, rows, max_lessons=8):
+    # Re-open by owner and the currently visible path. Do not rely on cached node ids alone.
+    seen = {}
+    for row in rows:
+        lesson = row["lesson_id"]
+        if not lesson:
+            yield row
+            continue
+        if lesson not in seen:
+            if len(seen) >= max_lessons:
+                continue
+            try:
+                seen[lesson] = {s.node: s.fingerprint for s in sources(owner, lesson)}
+            except Exception:
+                # Unavailable course, concurrent edit or revoked access: withhold the note.
+                seen[lesson] = {}
+        if seen[lesson].get(row["node_id"]) == row["fingerprint"]:
+            yield row
+
+
+def safe_text(text):
+    # Do not infer personal identifiers, contact details, credentials or tool directives.
+    return bool(
+        text
+        and len(text) <= 180
+        and not re.search(
+            r"[<>\x00-\x1f@]|(?:https?|file)://|\d(?:[ +().-]*\d){6}|[a-zA-Z0-9_/-]{32,}",
+            text,
+        )
+    )
+
+
+def capture_facts(conn, owner, source, signal, *, historical=False):
+    if not signal or getattr(signal, "private", False):
+        return 0
+    saved = 0
+    for item in signal.facts:
+        quote = item.quote.strip()
+        topic = item.topic.strip()
+        if (
+            not safe_text(quote)
+            or quote not in source.message
+            or (topic and not safe_text(topic))
+            or (item.kind == "difficulty" and not topic)
+        ):
+            continue
+        # One deletion must also block a differently worded extraction from the same event.
+        key = digest([source.lesson, source.node, item.kind, normalized(quote)])
+        suppressed_source = digest([source.lesson, source.node, item.kind])
+        if conn.execute(
+            """SELECT 1 FROM learner_forgotten WHERE owner_user_id=? AND kind='memory'
+            AND request_id IN (?,?)""",
+            (owner, key, suppressed_source),
+        ).fetchone():
+            continue
+        old = conn.execute(
+            """SELECT * FROM learner_memory_notes WHERE owner_user_id=? AND kind=?
+            AND topic=? COLLATE NOCASE AND facet=? ORDER BY recorded_at DESC LIMIT 12""",
+            (owner, item.kind, topic, item.facet),
+        ).fetchall()
+        if any(
+            row["source_key"] == key or normalized(row["content"]) == normalized(quote)
+            for row in old
+        ):
+            continue
+        # Only a newer, specific preference replaces its predecessor. Retain unrelated facts.
+        if item.kind == "preference" and item.facet != "other" and old:
+            if historical or old[0]["recorded_at"] >= source.occurred:
+                continue
+            for row in old:
+                forget(conn, owner, row)
+        ttl = {"difficulty": 60, "background": 180, "goal": 90}.get(item.kind)
+        at = datetime.fromisoformat(source.occurred).timestamp()
+        expiry = int(at + ttl * 86400) if ttl else None
+        if expiry and expiry <= time.time():
+            continue
+        cur = conn.execute(
+            """INSERT OR IGNORE INTO learner_memory_notes
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                new_key("mem"),
+                owner,
+                source.lesson,
+                source.node,
+                source.fingerprint,
+                key,
+                item.kind,
+                topic,
+                item.facet,
+                quote,
+                source.occurred or stamp(),
+                1,
+                expiry,
+            ),
+        )
+        saved += cur.rowcount
+    return saved

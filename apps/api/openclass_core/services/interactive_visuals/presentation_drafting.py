@@ -22,7 +22,8 @@ CAPABILITIES = {
 
 FORMAT_GUIDE = {
     "scene": SCENE_GUIDE,
-    "quiz": """Return {kind:"quiz",questions:[{id,prompt,choices,answer,explanation}],locale:"zh"|"en"|"fr"}.
+    "quiz": """Return {kind:"quiz",questions:[{id,prompt,choices,answer,explanation,objective}],locale:"zh"|"en"|"fr"}.
+The objective names the specific transferable skill in the learner's language, independent of the numbers used.
 Use an ASCII letter id, two to four distinct choices, one zero-based answer index, and an explanation of
 the decisive condition and the plausible mistake. Keep the answer out of the title and prompt.""",
     "calculator": """Return {kind:"calculator",inputs:[{id,label,min,max,step,initial,unit}],

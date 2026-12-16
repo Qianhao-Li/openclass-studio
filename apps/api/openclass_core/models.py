@@ -1,4 +1,5 @@
 from __future__ import annotations
+from openclass_core.learning_memory_models import LearningSignal
 from pydantic import PrivateAttr
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
@@ -1850,6 +1851,7 @@ class PassageInstruction(BaseModel):
 
 
 class TurnDecision(BaseModel):
+    study_memory: LearningSignal | None = Field(default=None,exclude=True)
     initial_scope: Literal["unspecified", "background", "broad", "concrete", "choice", "study_plan"] = Field(
         default="unspecified", exclude=True, description="Current user contribution to a new learning or authoring task.")
 

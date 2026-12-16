@@ -10,7 +10,7 @@ import { MODEL_CREDENTIALS_CHANGED_EVENT } from "./course-studio/model-catalog";
 import type { AIProviderCredentialStatus, CoursePackage, CodexLoginStartResponse } from "../types";
 import type { WorkspaceSummary } from "../types/workspace-summary";
 
-export function LocalStudioControls({ onNavigate }: { onNavigate?: (href: string) => Promise<void> } = {}) {
+export function LocalStudioControls({ onNavigate, lesson, model }: { onNavigate?: (href: string) => Promise<void>; lesson?:string; model?:import("../types").AIModelSelection|null } = {}) {
   const params = useSearchParams();
   const [panel, setPanel] = useRoutePanel<"files" | "models" | null>(params.get("files") === "1" ? "files" : null);
   const [workspace, setWorkspace] = useState<WorkspaceSummary | null>(null);
@@ -75,7 +75,7 @@ export function LocalStudioControls({ onNavigate }: { onNavigate?: (href: string
   }
   return <>
     <LocalPlatformControls onNavigate={onNavigate} renderTrigger={({ onOpen, connected }) => <LocalAccountMenu
-      connected={connected}
+      connected={connected} lesson={lesson} model={model}
       onCourses={() => setPanel("files")}
       onModels={() => setPanel("models")}
       onPlatform={onOpen}

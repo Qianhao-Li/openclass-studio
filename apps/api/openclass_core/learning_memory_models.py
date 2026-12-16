@@ -1,0 +1,23 @@
+"""Small, transient router hints. The server verifies ownership, consent and source text."""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class LearningFact(BaseModel):
+    kind: Literal["preference", "background", "goal", "difficulty"]
+    quote: str = Field(min_length=1, max_length=180)
+    topic: str = Field(default="", max_length=80)
+    facet: Literal[
+        "example", "pace", "depth", "language", "format", "practice", "other"
+    ] = "other"
+
+
+class LearningSignal(BaseModel):
+    focus: str = Field(default="", max_length=80)
+    discipline: str = Field(default="", max_length=56)
+    equivalents: list[str] = Field(default_factory=list, max_length=3)
+    skip: bool = False
+    private: bool = False
+    facts: list[LearningFact] = Field(default_factory=list, max_length=4)
