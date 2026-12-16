@@ -38,12 +38,14 @@ def objective_key(title, *evidence):
     """Allow only a compact skill label, never the original answer or teacher feedback."""
     if not 4 <= len(title) <= 100 or not safe_text(title):
         return None
-    if not all(c.isalpha() or c in " ,.'’-，、。" for c in title):
+    if not all(c.isalpha() or c in " ,.'’-，、。:：（）()" for c in title):
         return None
     value = normalized(title)
     for source in evidence:
         phrase = normalized(source).strip(" .!?。！？")
-        if phrase and (value in phrase or (len(phrase) >= 3 and phrase in value)):
+        if phrase and (
+            value.strip(" .。") in phrase or (len(phrase) >= 3 and phrase in value)
+        ):
             return None
     return digest(title)
 

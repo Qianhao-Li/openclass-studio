@@ -6,7 +6,7 @@ from openclass_core.services.learner import classroom, memory_read, store
 
 def test_practice_step_is_derived_from_the_assessed_objective_only(tmp_path, monkeypatch):
     monkeypatch.setattr(workspace_state, "DATABASE_PATH", tmp_path / "lesson.sqlite3")
-    title = "Slope using a consistent difference order"
+    title = "Mathematics: Slope using a consistent difference order"
     assert not memory_read.objective_key("Slope example 12345")
     assert not memory_read.objective_key(title, title)
     assert not memory_read.objective_key("Contact tutor@example.test for slope")
