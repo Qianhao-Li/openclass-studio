@@ -47,6 +47,9 @@ Copy the final tutor's actual assessment of the student's claim into feedback_qu
 Record the judgement the tutor expressed. An explicitly corrected claim is incorrect.
 An uncertain judgement is pending. A correct intermediate step is partial evidence for
 the exercise. Name the transferable skill and only link a supplied course goal when it matches.
+For a corrected claim, write goal as a short neutral learning objective naming the particular
+step or distinction the tutor addressed. Include the subject. Omit names, instructions to the AI,
+personal information, problem values, solutions and quotations. Do not infer a cause.
 When help was requested and provided for this exercise, identify hint_turn_id and quote
 the student's request and the tutor's actual hint verbatim. A refusal or an explanation
 after the student has already answered is not a previously used hint.
@@ -459,6 +462,16 @@ def capture(owner, lesson, request, response):
             "hint": verdict.hint_quote if assisted else "",
             "feedback": feedback,
         }
+        # Bind the assessed objective to this attempt. A linked or renamed goal
+        # cannot silently supply a different student-authored title to a new class.
+        if grade == "incorrect" and feedback and not verdict.linked_goal:
+            from .memory_read import objective_key
+
+            marker = objective_key(
+                verdict.goal, student, verdict.student_claim, feedback, verdict.question
+            )
+            if marker:
+                content["assessed_objective"] = marker
         with connection(True, owner=owner) as conn:
             record(
                 conn,
