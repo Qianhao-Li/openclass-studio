@@ -67,10 +67,17 @@ attempt-date filter. Ask for weaknesses only when requested. Use evidence mistak
 
 
 def match_goals(owner, current, filters, zone):
+    from .skill_match import describes, lesson_candidates
     from .store import visible
 
     clause, args = visible(owner)
+    names = (
+        [filters.topic] + [n for n in filters.equivalents if 1 < len(n) <= 80]
+        if filters.topic
+        else []
+    )
     with connection() as conn:
+        adjacent = lesson_candidates(conn, owner, names)
         rows = conn.execute(
             f"""SELECT c.goal_id,c.content_json,c.feedback,c.answered_at,c.result,c.hint_used FROM learner_checks c
              JOIN learner_goals g ON c.goal_id=g.id AND c.owner_user_id=g.owner_user_id WHERE g.owner_user_id=? AND {clause}
@@ -80,10 +87,22 @@ def match_goals(owner, current, filters, zone):
     recent = {}
     for row in rows:
         day = datetime.fromisoformat(row["answered_at"]).astimezone(zone).date()
-        if filters.since and day < filters.since or filters.until and day > filters.until:
+        if (
+            filters.since
+            and day < filters.since
+            or filters.until
+            and day > filters.until
+        ):
             continue
         wrong, aided = row["result"] == "incorrect", bool(row["hint_used"])
-        if filters.evidence == "mistakes" and not wrong or filters.evidence == "hints" and not aided or filters.evidence == "mistakes_or_hints" and not (wrong or aided):
+        if (
+            filters.evidence == "mistakes"
+            and not wrong
+            or filters.evidence == "hints"
+            and not aided
+            or filters.evidence == "mistakes_or_hints"
+            and not (wrong or aided)
+        ):
             continue
         recent.setdefault(row["goal_id"], row)
     items = []
@@ -96,13 +115,23 @@ def match_goals(owner, current, filters, zone):
             and goal["state"] not in {"checking", "practice"}
         ):
             continue
-        if (filters.since or filters.until or filters.status == "needs_practice" or filters.evidence != "any") and not evidence:
+        if (
+            filters.since
+            or filters.until
+            or filters.status == "needs_practice"
+            or filters.evidence != "any"
+        ) and not evidence:
             continue
         text = goal["title"]
+        linked = False
         if evidence:
-            text += (
-                "\n" + json.loads(evidence["content_json"])["question"] + "\n" + evidence["feedback"]
-            )
+            text += "\n" + json.loads(evidence["content_json"])["question"]
+        if names and not any(describes(n, text) for n in names):
+            if goal["lesson_id"] not in adjacent:
+                continue
+            linked = True
+        if evidence:
+            text += "\n" + evidence["feedback"]
         items.append(
             {
                 "id": goal["id"],
@@ -111,17 +140,19 @@ def match_goals(owner, current, filters, zone):
                 "state": goal["state"],
                 "due": goal["due"],
                 "title": goal["title"],
+                "lesson_match_only": linked,
             }
         )
     items.sort(
-        key=lambda i: (i["state"] == "practice", i["due"], i["evidence_date"] or ""), reverse=True
+        key=lambda i: (i["state"] == "practice", i["due"], i["evidence_date"] or ""),
+        reverse=True,
     )
     if filters.topic:
-        from .skill_match import matches
-        names=[filters.topic]+[n for n in filters.equivalents if 1<len(n)<=80]
-        items = [item for item in items if any(matches(n, item["text"]) for n in names)]
-        if len(items)>1:
+        if len(items) > 1:
             rank, _, _ = rank_candidates(owner, " ".join(names), items, True)
-            indices = dict.fromkeys([*(index for index,_ in rank.most_common(20)), *range(len(items))])
+            indices = dict.fromkeys(
+                [*(index for index, _ in rank.most_common(20)), *range(len(items))]
+            )
             items = [items[index] for index in indices]
+        items.sort(key=lambda i: i["lesson_match_only"])
     return [{k: v for k, v in item.items() if k != "text"} for item in items[:20]]

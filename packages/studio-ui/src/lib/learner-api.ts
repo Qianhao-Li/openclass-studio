@@ -184,6 +184,7 @@ export function learningApi(session?: string) {
         goals: {
           id: string;
           evidence_date: string | null;
+          lesson_match_only?: boolean;
           state: Goal["state"];
           title: string;
         }[];

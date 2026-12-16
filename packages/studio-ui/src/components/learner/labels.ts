@@ -1,5 +1,6 @@
 export const studyLabels = {
   en: {
+    memoryRelated: "Related lesson only · select to include",
     memorySave: "Save",
     memoryRepeated: "Repeated answer",
     step: "Correct intermediate step",
@@ -152,6 +153,7 @@ export const studyLabels = {
     close: "Close",
   },
   "zh-CN": {
+    memoryRelated: "仅课节相关，可手动选入",
     memorySave: "保存",
     memoryRepeated: "重复作答",
     step: "中间步骤正确",

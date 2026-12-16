@@ -8,7 +8,14 @@ from collections import defaultdict
 from .adaptive import next_step
 from .memory_sources import verified
 from .memory_store import last_use, recent, settings
-from .skill_match import applies, matches, normalized, subject_terms
+from .skill_match import (
+    applies,
+    describes,
+    lesson_candidates,
+    matches,
+    normalized,
+    subject_terms,
+)
 from .store import connection, preferences
 
 GUIDANCE = """Use these private observations only to adapt the current teaching. Respect the current
@@ -19,16 +26,21 @@ Do not announce or quote memories, personal history, identifiers, previous answe
 add a quiz to a brief request, assume mastery from exposure, change the requested topic, or alter grading.
 For repair_step offer one targeted example. For diagnose_prerequisite probe the prerequisite instead of
 assigning a fixed level. For fade_hint give a fresh independent variation. For advance skip remedial
-drills. For delayed_transfer or new_example change the setting. Do not volunteer private history."""
+drills. For delayed_transfer or new_example change the setting. Do not volunteer private history.
+related_lesson_only means there is prior exposure but no reliable evidence on this exact skill.
+Use a short diagnostic if helpful. Do not claim the learner made a mistake on the topic."""
 
 
-def skill_history(conn, owner, message, terms):
+def skill_history(conn, owner, terms):
     # The caller specifically enabled new-lesson personalization. Read effective records live,
     # so corrections, independent successes, hints and deletion are visible in the next turn.
     if not terms:
         return [], []
     # Restrict before taking a bounded history. Many recent unrelated lessons cannot displace
     # an older, relevant topic. Only the question and objective carry topic evidence.
+    fragments = [
+        t[:2] if len(t) >= 5 and "\u3400" <= t[0] <= "\u9fff" else t for t in terms
+    ]
     predicate = " OR ".join(
         "instr(lower(g.title),?) OR instr(lower(json_extract(c.content_json,'$.question')),?)"
         for _ in terms
@@ -41,7 +53,7 @@ def skill_history(conn, owner, message, terms):
         AND c.result NOT IN ('void','pending') AND c.method<>'step'
         AND ({predicate})
         ORDER BY c.answered_at DESC,c.id LIMIT 120""",
-        (owner, *[v for t in terms for v in (t, t)]),
+        (owner, *[v for t in fragments for v in (t, t)]),
     ).fetchall()
     groups = defaultdict(list)
     labels = {}
@@ -49,7 +61,8 @@ def skill_history(conn, owner, message, terms):
         q = json.loads(row["content_json"])
         title = row["title"]
         subject = next(
-            (t for t in terms if matches(t, title) or matches(t, q["question"])), None
+            (t for t in terms if describes(t, title) or describes(t, q["question"])),
+            None,
         )
         if not subject:
             continue
@@ -78,12 +91,15 @@ def select(owner, lesson, request, decision, state):
         prefs = preferences(conn, owner)
         if not prefs["personalize"] or settings(conn, owner, lesson) != state:
             return None, []
-        path, checks = skill_history(conn, owner, request.message, terms)
+        path, checks = skill_history(conn, owner, terms)
+        related = not path and bool(lesson_candidates(conn, owner, terms))
         notes = recent(conn, owner)
     context, used = {}, []
     if path:
         context["practice"] = path
         used.extend(checks)
+    elif related:
+        context["related_lesson_only"] = True
     if prefs["teaching_preference"]:
         context["preferred_teaching"] = prefs["teaching_preference"][:240]
         used.append("preference")
@@ -100,7 +116,7 @@ def select(owner, lesson, request, decision, state):
             and normalized(n["topic"]) == discipline
         )
     ]
-    matching.sort(key=lambda n:(not bool(n["topic"]),n["kind"]!="difficulty"))
+    matching.sort(key=lambda n: (not bool(n["topic"]), n["kind"] != "difficulty"))
     # A later independent success for the same topic takes precedence over an old question.
     for note in verified(owner, matching, 4):
         if note["kind"] == "difficulty" and any(

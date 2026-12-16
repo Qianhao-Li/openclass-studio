@@ -421,13 +421,14 @@ export function StudyDesk({
                     language,
                     model,
                   );
-                  setChosen(result.goals.map((g) => g.id));
+                  setChosen(result.goals.filter((g) => !g.lesson_match_only).map((g) => g.id));
                   setCreated("");
                   setSuggestion(
                     result.goals.length
                       ? result.goals
                           .map(
                             (g) =>
+                              (g.lesson_match_only ? t("memoryRelated")+" · " : "") +
                               g.title +
                               " · " +
                               t(g.state) +

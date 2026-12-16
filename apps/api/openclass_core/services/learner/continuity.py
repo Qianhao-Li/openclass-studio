@@ -172,8 +172,10 @@ def prepare(owner, lesson, request, decision, selected):
                 owner,
                 ReviewRequest(request=request.message[:1000], text_model=selected),
             )
-            ids = [g["id"] for g in result["goals"] if g["evidence_date"]]
+            ids = [g["id"] for g in result["goals"] if g["evidence_date"] and not g.get("lesson_match_only")]
             if not ids:
+                if any(g.get("lesson_match_only") for g in result["goals"]):
+                    return {"review_goals":[],"no_matching_practice":True,"related_lesson_only":True}
                 return {"review_goals": [], "no_matching_practice": True}
             bind_goals(owner, lesson, "Personal review", ids)
     return lesson_context(owner, lesson)
