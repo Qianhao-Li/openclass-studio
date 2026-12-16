@@ -24,6 +24,7 @@ class ReviewRequest(Input):
 
 class ReviewFilters(Input):
     topic: str = Field(default="", max_length=300)
+    equivalents: list[str] = Field(default_factory=list, max_length=3)
     since: date | None = None
     until: date | None = None
     evidence: Literal["any", "mistakes", "hints", "mistakes_or_hints"] = "any"
@@ -48,7 +49,9 @@ def suggest(owner, req):
         ReviewFilters,
         """
 Parse a learner's explicit request for a personal review into optional filters. Only a named
-subject, concept or skill belongs in topic. Generic references to earlier material or performance
+subject, concept or skill belongs in topic. For a named topic only, equivalents may include precise
+translations into the other interface languages (Simplified Chinese, English and French).
+Never include broader or related concepts. Generic references to earlier material or performance
 leave topic empty. Use inclusive calendar dates in the supplied timezone for when an attempt
 happened. 'Last month' is the previous calendar month. 'Due today' uses status due with no
 attempt-date filter. Ask for weaknesses only when requested. Use evidence mistakes for explicit wrong answers, hints for explicit hint use, and mistakes_or_hints when either qualifies. Never invent goals, dates or answers.""",
@@ -65,23 +68,42 @@ attempt-date filter. Ask for weaknesses only when requested. Use evidence mistak
 
 
 def match_goals(owner, current, filters, zone):
+    from .skill_match import describes, lesson_candidates
     from .store import visible
 
     clause, args = visible(owner)
+    names = (
+        [filters.topic] + [n for n in filters.equivalents if 1 < len(n) <= 80]
+        if filters.topic
+        else []
+    )
     with connection() as conn:
+        adjacent = lesson_candidates(conn, owner, names)
         rows = conn.execute(
             f"""SELECT c.goal_id,c.content_json,c.feedback,c.answered_at,c.result,c.hint_used FROM learner_checks c
              JOIN learner_goals g ON c.goal_id=g.id AND c.owner_user_id=g.owner_user_id WHERE g.owner_user_id=? AND {clause}
-             AND c.answered_at IS NOT NULL AND c.result NOT IN ('pending','void') ORDER BY c.answered_at DESC,c.id""",
+             AND c.answered_at IS NOT NULL AND c.result NOT IN ('pending','void') AND c.method<>'step' ORDER BY c.answered_at DESC,c.id""",
             (owner, *args),
         ).fetchall()
     recent = {}
     for row in rows:
         day = datetime.fromisoformat(row["answered_at"]).astimezone(zone).date()
-        if filters.since and day < filters.since or filters.until and day > filters.until:
+        if (
+            filters.since
+            and day < filters.since
+            or filters.until
+            and day > filters.until
+        ):
             continue
-        wrong, aided = row["result"] in {"incorrect","partial"}, bool(row["hint_used"])
-        if filters.evidence == "mistakes" and not wrong or filters.evidence == "hints" and not aided or filters.evidence == "mistakes_or_hints" and not (wrong or aided):
+        wrong, aided = row["result"] == "incorrect", bool(row["hint_used"])
+        if (
+            filters.evidence == "mistakes"
+            and not wrong
+            or filters.evidence == "hints"
+            and not aided
+            or filters.evidence == "mistakes_or_hints"
+            and not (wrong or aided)
+        ):
             continue
         recent.setdefault(row["goal_id"], row)
     items = []
@@ -94,13 +116,23 @@ def match_goals(owner, current, filters, zone):
             and goal["state"] not in {"checking", "practice"}
         ):
             continue
-        if (filters.since or filters.until or filters.status == "needs_practice" or filters.evidence != "any") and not evidence:
+        if (
+            filters.since
+            or filters.until
+            or filters.status == "needs_practice"
+            or filters.evidence != "any"
+        ) and not evidence:
             continue
         text = goal["title"]
+        linked = False
         if evidence:
-            text += (
-                "\n" + json.loads(evidence["content_json"])["question"] + "\n" + evidence["feedback"]
-            )
+            text += "\n" + json.loads(evidence["content_json"])["question"]
+        if names and not any(describes(n, text) for n in names):
+            if goal["lesson_id"] not in adjacent:
+                continue
+            linked = True
+        if evidence:
+            text += "\n" + evidence["feedback"]
         items.append(
             {
                 "id": goal["id"],
@@ -109,12 +141,19 @@ def match_goals(owner, current, filters, zone):
                 "state": goal["state"],
                 "due": goal["due"],
                 "title": goal["title"],
+                "lesson_match_only": linked,
             }
         )
     items.sort(
-        key=lambda i: (i["state"] == "practice", i["due"], i["evidence_date"] or ""), reverse=True
+        key=lambda i: (i["state"] == "practice", i["due"], i["evidence_date"] or ""),
+        reverse=True,
     )
     if filters.topic:
-        rank, _, _ = rank_candidates(owner, filters.topic, items, True)
-        items = [items[index] for index, _ in rank.most_common(20)]
+        if len(items) > 1:
+            rank, _, _ = rank_candidates(owner, " ".join(names), items, True)
+            indices = dict.fromkeys(
+                [*(index for index, _ in rank.most_common(20)), *range(len(items))]
+            )
+            items = [items[index] for index in indices]
+        items.sort(key=lambda i: i["lesson_match_only"])
     return [{k: v for k, v in item.items() if k != "text"} for item in items[:20]]

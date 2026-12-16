@@ -28,7 +28,7 @@ def goal_view(row, evidence, timezone_name):
     usable = (
         not row["session_id"] or learning_session_scope.get() is not None or row["saved_repository"]
     )
-    last = next((r for r in reversed(evidence) if r["result"] not in {"pending","void"}), None)
+    last = next((r for r in reversed(evidence) if r["result"] not in {"pending","void"} and r["method"] != "step"), None)
     return {
         "id": row["id"],
         "last_result": last["result"] if last else None,

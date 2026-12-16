@@ -112,7 +112,8 @@ def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on
         matched_rules = ["bound_confirmation"]
         intent_signals = []
     elif envelope.message.strip() or not explicit_signals:
-        response = adapter.parse_structured(system_prompt=TURN_DECISION_INSTRUCTIONS, user_prompt=json.dumps(build_routing_payload(envelope), ensure_ascii=False, separators=(',', ':')), schema=TurnDecision, on_activity=on_agent_activity)
+        from .learner.memory import routing_instructions
+        response = adapter.parse_structured(system_prompt=TURN_DECISION_INSTRUCTIONS + routing_instructions(user_id,lesson_id), user_prompt=json.dumps(build_routing_payload(envelope), ensure_ascii=False, separators=(',', ':')), schema=TurnDecision, on_activity=on_agent_activity)
         parsed_decision = TurnDecision.model_validate(response.output_parsed)
         activity = list(response.activity)
         matched_rules = ['unified_model_turn_gate']

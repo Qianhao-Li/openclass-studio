@@ -24,14 +24,14 @@ INSTRUCTION = (
 def prior_answers(conn, owner, goal_id, limit=4):
     query = """SELECT id,content_json,answer,result,method,feedback,hint_used,answered_at
         FROM learner_checks WHERE owner_user_id=? AND goal_id=? AND answered_at IS NOT NULL
-        AND result NOT IN ('pending','void')"""
+        AND result NOT IN ('pending','void') AND method!='step'"""
     order = " ORDER BY answered_at DESC,id"
     recent = conn.execute(
         query + order + " LIMIT ?", (owner, goal_id, limit)
     ).fetchall()
     rows = {r["id"]: r for r in recent}
     # Keep an earlier observed error and an actually used hint visible after more recent practice.
-    for predicate in ("result IN ('partial','incorrect')", "hint_used=1"):
+    for predicate in ("result='incorrect'", "hint_used=1"):
         row = conn.execute(
             query + " AND " + predicate + order + " LIMIT 1", (owner, goal_id)
         ).fetchone()
@@ -154,6 +154,9 @@ def bind_goals(owner, lesson, title, ids):
 
 
 def prepare(owner, lesson, request, decision, selected):
+    from . import memory
+    if not memory.prepare(owner,lesson,request,decision):
+        return {}
     if not private_classroom() or decision.intent != "learning_need":
         return None
     if getattr(decision, "personal_review", False):
@@ -169,8 +172,10 @@ def prepare(owner, lesson, request, decision, selected):
                 owner,
                 ReviewRequest(request=request.message[:1000], text_model=selected),
             )
-            ids = [g["id"] for g in result["goals"] if g["evidence_date"]]
+            ids = [g["id"] for g in result["goals"] if g["evidence_date"] and not g.get("lesson_match_only")]
             if not ids:
+                if any(g.get("lesson_match_only") for g in result["goals"]):
+                    return {"review_goals":[],"no_matching_practice":True,"related_lesson_only":True}
                 return {"review_goals": [], "no_matching_practice": True}
             bind_goals(owner, lesson, "Personal review", ids)
     return lesson_context(owner, lesson)
@@ -197,18 +202,22 @@ def for_turn(owner, lesson, request, decision, model):
 
 def teaching_input():
     from .adaptive import GUIDE
+    from .memory import teacher_input
     value = _teaching.get()
     payload = (
         {"personal_review": value, "teaching_guidance": INSTRUCTION + ("\n"+GUIDE if value.get("learning_path") else "")} if value else {}
     )
     if _practice.get():
         payload["current_practice_guidance"] = _practice.get()
+    payload.update(teacher_input())
     return payload
 
 
 def current_or_load(owner, lesson):
+    from .memory import teacher_input
     value = _teaching.get()
-    return value if value is not None else lesson_context(owner, lesson)
+    context = value if value is not None else lesson_context(owner, lesson)
+    return {**(context or {}), **teacher_input()} or None
 
 
 def default_review_here(owner, lesson):

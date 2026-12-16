@@ -1,5 +1,6 @@
 from __future__ import annotations
 from openclass_core.services.lesson_access import lesson_workspace, selected_lesson
+from openclass_core.services.learner.memory import personal_turn
 from openclass_core.services.learner import continuity as learner_continuity
 from openclass_core.services.learner.conversation import continue_after_hint, retain_committed_answer
 import hashlib
@@ -69,6 +70,7 @@ from openclass_core.services.interactive_visuals.local_presentation import bind_
 from openclass_core.services.board_generation_feedback import capture_board_repairs, current_board_repairs, generation_notice, retain_board_review
 
 
+@personal_turn
 @retain_committed_answer
 @bind_local_presentations
 @capture_board_repairs

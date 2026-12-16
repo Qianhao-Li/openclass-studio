@@ -202,6 +202,7 @@ def quiz_questions(owner, lesson, component, artifact):
 
 def question_content(q):
     return {
+        **{k:q[k].strip() for k in ("skill_id","item_family") if isinstance(q.get(k),str) and 0<len(q[k].strip())<=120},
         "question": q["prompt"],
         "choices": q["choices"],
         "correct_index": q["answer"],
