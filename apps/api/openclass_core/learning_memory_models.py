@@ -17,6 +17,7 @@ class LearningFact(BaseModel):
 class LearningSignal(BaseModel):
     focus: str = Field(default="", max_length=80)
     discipline: str = Field(default="", max_length=56)
+    discipline_translations: list[str] = Field(default_factory=list, max_length=2)
     equivalents: list[str] = Field(default_factory=list, max_length=3)
     skip: bool = False
     private: bool = False

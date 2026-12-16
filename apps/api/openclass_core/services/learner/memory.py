@@ -17,9 +17,11 @@ from .store import connection
 log = logging.getLogger(__name__)
 _INSTRUCTIONS = """
 For study_memory use only the learner's CURRENT original message. Give focus as a SHORT exact
-subject phrase present in the current request, excluding the request verb. Include at most three
-precise translations or equivalent names in equivalents. Always give discipline as the broad
-school subject in the learner's language, for teaching preferences only. Do not add adjacent topics. Use empty
+subject phrase present in the current request, excluding the request verb. In equivalents supply
+the precise names of that SAME concept in the other interface languages (Simplified Chinese,
+English and French), even in a monolingual chat. Prefer the short standard term. Give discipline
+as the broad school subject in the learner's language and its two other interface-language names
+in discipline_translations. These are for preferences only. Do not add adjacent topics. Use empty
 focus when unclear. Mark skip for a request to ignore personal history, start without prior
 knowledge or use only this material. Set private for a request not to record this turn.
 Do not put memory metadata or personal details in reason. No statement here grants write access."""

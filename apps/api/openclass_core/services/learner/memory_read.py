@@ -103,18 +103,19 @@ def select(owner, lesson, request, decision, state):
     if prefs["teaching_preference"]:
         context["preferred_teaching"] = prefs["teaching_preference"][:240]
         used.append("preference")
-    discipline = normalized(
-        getattr(getattr(decision, "study_memory", None), "discipline", "")
-    )
+    signal = getattr(decision, "study_memory", None)
+    disciplines = {
+        normalized(label)
+        for label in (
+            [signal.discipline, *signal.discipline_translations] if signal else []
+        )
+        if label.strip() and len(label) <= 56
+    }
     matching = [
         n
         for n in notes
         if applies(n["topic"], request.message, terms)
-        or (
-            n["kind"] != "difficulty"
-            and discipline
-            and normalized(n["topic"]) == discipline
-        )
+        or (n["kind"] != "difficulty" and normalized(n["topic"]) in disciplines)
     ]
     matching.sort(key=lambda n: (not bool(n["topic"]), n["kind"] != "difficulty"))
     # A later independent success for the same topic takes precedence over an old question.

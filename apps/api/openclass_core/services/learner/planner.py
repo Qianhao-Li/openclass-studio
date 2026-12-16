@@ -50,7 +50,8 @@ def suggest(owner, req):
         """
 Parse a learner's explicit request for a personal review into optional filters. Only a named
 subject, concept or skill belongs in topic. For a named topic only, equivalents may include precise
-translations and unambiguous synonyms. Never include broader or related concepts. Generic references to earlier material or performance
+translations into the other interface languages (Simplified Chinese, English and French).
+Never include broader or related concepts. Generic references to earlier material or performance
 leave topic empty. Use inclusive calendar dates in the supplied timezone for when an attempt
 happened. 'Last month' is the previous calendar month. 'Due today' uses status due with no
 attempt-date filter. Ask for weaknesses only when requested. Use evidence mistakes for explicit wrong answers, hints for explicit hint use, and mistakes_or_hints when either qualifies. Never invent goals, dates or answers.""",
