@@ -18,7 +18,7 @@ def enabled(adapter, task):
 
 
 class Step(Input):
-    tool: Literal["arrange_dialogue", "write_stages", "inspect_course","report_course","inspect_dependencies","propose_changes","create_outline", "create_section", "write_blocks", "move_blocks", "read_passages", "read_sources", "restore_draft", "apply_patches", "inspect_lesson", "find_passages", "read_passage", "find_sources", "read_source",
+    tool: Literal["plan_lesson", "review_lesson", "arrange_dialogue", "write_stages", "inspect_course","report_course","inspect_dependencies","propose_changes","create_outline", "create_section", "write_blocks", "move_blocks", "read_passages", "read_sources", "restore_draft", "apply_patches", "inspect_lesson", "find_passages", "read_passage", "find_sources", "read_source",
                   "calculate", "inspect_draft", "apply_patch", "check_draft", "deliver_candidate"]
     arguments_json: str = Field(max_length=50000, description="A JSON object with only the chosen tool's arguments.")
 

@@ -1,0 +1,330 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { useStudioApi } from "../../contexts/studio-api-context";
+
+const labels = {
+  en: {
+    sources: "Choose source visibility",
+    reading: "Reading materials",
+    showSources: "Show sources and continue",
+    hideSources: "Hide sources and continue",
+    label: "Lesson composition",
+    planning: "Planning",
+    dialogue: "Writing exchanges",
+    board: "Writing board",
+    review: "Reviewing",
+    saving: "Preparing to save",
+    committing: "Saving",
+    completed: "Saved",
+    pause: "Pausing",
+    paused: "Paused",
+    discard: "Cancelling",
+    count: "Exchanges",
+    batches: "Batches",
+    stages: "Board steps",
+    preview: "View recent drafts",
+    resume: "Resume",
+    pauseAction: "Pause",
+    discardAction: "Cancel lesson task",
+    confirmDiscard:
+      "Discard the unfinished draft? Saved lessons will be preserved.",
+    reload: "Reload saved lesson",
+    error: "Please retry.",
+    processing: "Working",
+  },
+  "zh-CN": {
+    sources: "请选择学生可见的出处范围",
+    reading: "核对资料",
+    showSources: "显示出处并继续",
+    hideSources: "隐藏出处并继续",
+    label: "课程编排",
+    planning: "正在规划",
+    dialogue: "编写问答",
+    board: "补充板书",
+    review: "复核课程",
+    saving: "准备保存",
+    committing: "保存中",
+    completed: "已保存",
+    pause: "暂停中",
+    paused: "已暂停，可续做",
+    discard: "正在取消",
+    count: "对话",
+    batches: "批次",
+    stages: "板书",
+    preview: "查看最近的草稿",
+    resume: "继续编排",
+    pauseAction: "暂停",
+    discardAction: "取消编排",
+    confirmDiscard: "取消编排并丢弃当前草稿？已保存的课程不受影响。",
+    reload: "查看已保存的课程",
+    error: "操作失败，请重试。",
+    processing: "处理中",
+  },
+  fr: {
+    sources: "Choisir la visibilité des sources",
+    reading: "Vérification des supports",
+    showSources: "Afficher les sources et continuer",
+    hideSources: "Masquer les sources et continuer",
+    label: "Composition du cours",
+    planning: "Planification",
+    dialogue: "Rédaction des échanges",
+    board: "Écriture au tableau",
+    review: "Révision",
+    saving: "Préparation",
+    committing: "Enregistrement",
+    completed: "Enregistré",
+    pause: "Mise en pause",
+    paused: "En pause",
+    discard: "Annulation",
+    count: "Échanges",
+    batches: "Lots",
+    stages: "Étapes",
+    preview: "Voir le brouillon récent",
+    resume: "Reprendre",
+    pauseAction: "Pause",
+    discardAction: "Annuler la tâche",
+    confirmDiscard:
+      "Abandonner ce brouillon ? Les cours enregistrés seront conservés.",
+    reload: "Recharger le cours",
+    error: "Réessayez.",
+    processing: "En cours",
+  },
+};
+
+type Job = NonNullable<
+  Awaited<ReturnType<ReturnType<typeof useStudioApi>["lessonArrangement"]>>
+>;
+
+export function LessonArrangement({
+  lesson,
+  repository,
+  busy,
+  disabled,
+  onResume,
+}: {
+  lesson: string;
+  repository?: string | null;
+  busy: boolean;
+  disabled: boolean;
+  onResume: (id: string) => void | Promise<void>;
+}) {
+  const language =
+    typeof document === "undefined" ? "en" : document.documentElement.lang;
+  const messages = language.startsWith("zh")
+    ? labels["zh-CN"]
+    : language.startsWith("fr")
+      ? labels.fr
+      : labels.en;
+  const t = (key: keyof typeof messages) => messages[key];
+  const api = useStudioApi();
+  const [job, setJob] = useState<Job | null>(null);
+  const [action, setAction] = useState<"pause" | "discard" | "resume" | null>(
+    null,
+  );
+  const [error, setError] = useState("");
+  const [showSaved, setShowSaved] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const sequence = useRef(0);
+  const seen = useRef<string | null>(null);
+
+  useEffect(() => {
+    let closed = false;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    async function read() {
+      const ticket = ++sequence.current;
+      let monitor = busy;
+      try {
+        const next = await api.lessonArrangement(
+          lesson,
+          repository,
+          undefined,
+          controller.signal,
+        );
+        if (closed || ticket !== sequence.current) return;
+        const running = Boolean(
+          next && next.status !== "paused" && next.status !== "completed",
+        );
+        if (running && next && !busy) seen.current = next.id;
+        if (next?.status === "completed" && seen.current === next.id && !busy)
+          setShowSaved(true);
+        if (!next || next.status !== "completed") setShowSaved(false);
+        setJob(next);
+        monitor = monitor || running;
+      } catch {
+        // Do not disturb a live chat if the independent status request failed.
+        monitor = monitor || Boolean(seen.current);
+      } finally {
+        if (!closed && monitor) timer = window.setTimeout(read, 1500);
+      }
+    }
+    void read();
+    return () => {
+      closed = true;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [api, lesson, repository, busy, refresh]);
+
+  async function control(kind: "pause" | "discard" | "resume", choice = "") {
+    if (!job || action) return;
+    setAction(kind);
+    setError("");
+    ++sequence.current;
+    try {
+      if (kind === "resume") {
+        seen.current = null;
+        await onResume(job.id + choice);
+      } else {
+        const next = await api.lessonArrangement(lesson, repository, {
+          id: job.id,
+          action: kind,
+        });
+        setJob(next);
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : t("error"));
+    } finally {
+      setAction(null);
+      setRefresh((value) => value + 1);
+    }
+  }
+
+  if (!job || (job.status === "completed" && !showSaved)) return null;
+  const paused = job.status === "paused";
+  const saving = job.status === "committing" || job.status === "completed";
+  const button =
+    "rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-medium disabled:opacity-50";
+  return (
+    <section
+      data-testid="lesson-arrangement"
+      aria-label={t("label")}
+      className="mt-2 space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs text-gray-800"
+    >
+      <div
+        className="flex flex-wrap items-center justify-between gap-1"
+        role="status"
+      >
+        <span className="font-semibold">
+          {job.skill ? "OpenClass Course" : t("label")}
+        </span>
+        <span>
+          {action
+            ? t("processing")
+            : t(
+                job.status === "running" || job.stage === "sources"
+                  ? job.stage
+                  : job.status,
+              )}
+        </span>
+      </div>
+      {job.status === "completed" ? (
+        <button
+          type="button"
+          className={button}
+          onClick={() => window.location.reload()}
+        >
+          {t("reload")}
+        </button>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 tabular-nums">
+            <span>
+              {t("count")} {job.done}
+              {job.total ? " / " + job.total : ""}
+            </span>
+            <span>
+              {t("batches")} {job.batches}
+            </span>
+            <span>
+              {t("stages")} {job.board_steps}
+            </span>
+          </div>
+          {!!job.total && (
+            <progress
+              value={job.done}
+              max={job.total}
+              aria-label={t("count")}
+              className="block h-1.5 w-full accent-emerald-700"
+            />
+          )}
+          {job.preview.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-gray-600">
+                {t("preview")}
+              </summary>
+              {job.preview.map((item, i) => (
+                <div
+                  key={i}
+                  className="mt-1 whitespace-pre-wrap break-words border-l-2 border-gray-300 pl-2"
+                >
+                  {item}
+                </div>
+              ))}
+            </details>
+          )}
+          {!saving && (
+            <div className="flex flex-wrap gap-2">
+              {paused && job.stage === "sources" ? (
+                <>
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={disabled || busy || !!action}
+                    onClick={() => void control("resume", " show")}
+                  >
+                    {t("showSources")}
+                  </button>
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={disabled || busy || !!action}
+                    onClick={() => void control("resume", " hide")}
+                  >
+                    {t("hideSources")}
+                  </button>
+                </>
+              ) : paused ? (
+                <button
+                  type="button"
+                  className={button}
+                  disabled={disabled || busy || !!action}
+                  onClick={() => void control("resume")}
+                >
+                  {t("resume")}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={button}
+                  disabled={!!action || job.status !== "running"}
+                  onClick={() => void control("pause")}
+                >
+                  {t("pauseAction")}
+                </button>
+              )}
+              <button
+                type="button"
+                className={button}
+                disabled={!!action || job.status === "discard"}
+                onClick={() => {
+                  if (window.confirm(t("confirmDiscard")))
+                    void control("discard");
+                }}
+              >
+                {t("discardAction")}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="break-words text-red-700">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}

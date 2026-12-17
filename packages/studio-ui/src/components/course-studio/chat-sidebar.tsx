@@ -35,6 +35,7 @@ import { chatHistoryDeletionAction } from "./chat-history-deletion-action";
 import { popoverPositionFromDomSelection } from "./selection-utils";
 import { sourceQuerySelectionLabel } from "./source-query-scope";
 import { LearningClarityCard } from "../learning-clarity-card";
+import { LessonArrangement } from "./lesson-arrangement";
 import { useStudioApi } from "../../contexts/studio-api-context";
 import { boardWorkflowLabel } from "../../lib/learning-requirement-display";
 import { openSourceEvidencePreview } from "../../lib/source-evidence-preview";
@@ -643,6 +644,11 @@ export function CourseStudioChatSidebar({
                   window.dispatchEvent(new Event(multiKey));
                 }} />
             </label>
+          )}
+          {multi && !isPreviewMode && !readOnly && (
+            <LessonArrangement key={packageId+activeLesson.id} lesson={activeLesson.id}
+              busy={isChatBusy} disabled={voiceActive || !textModelReady}
+              onResume={id=>onSubmitChat({message:"/resume-lesson "+id, source_query_scope:null})} />
           )}
           <div className="space-y-5">
             {previewCommit ? (

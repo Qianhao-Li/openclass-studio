@@ -54,6 +54,10 @@ def _run(pair, monkeypatch, actions, message, kind, tx, board="", cancel=None):
     model = AIModelSelection(provider="openai", model="gpt-6.3-astra", access_method="platform_credits")
 
     class Teacher(Script):
+        def complete_text(self, **opts):
+            # Pi may compact a long saved path before classifying a new edit.
+            return Obj(output_text="Earlier synthetic course exchanges.", activity=[])
+
         def parse_structured(self, **opts):
             if opts["schema"] is TurnDecision:
                 return Obj(

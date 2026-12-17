@@ -138,3 +138,12 @@ In a saved multi-lesson course, ask for a comparison across lessons or send `/co
 ### Multi-turn lesson editing
 
 Enable **Allow AI to edit multiple nodes on request** in the teaching panel. It starts off and is saved locally. Ask Pi to add several separate question and answer pairs, insert follow-ups, or revise multiple earlier replies. Ask explicitly for progressive board writing to add an increment at each teaching stage. Editing earlier exchanges preserves the original branch. Scripted prompts remain course material and do not count as learner responses. The local course is saved once after the full sequence validates.
+
+
+### Full lessons and resumable batches
+
+With multi-node editing enabled, ask “Use openclass-course to create a complete lesson on percentages with lectures, follow-up questions and a recap. Write the board progressively.” Pi plans the lesson and chooses batches. Existing-turn revisions refer to the original numbering throughout. The course is saved once after review. The switch and drafts stay local to Studio. The selected model provider processes each authorized request.
+
+Pause and resume in the teaching panel, or type “resume lesson composition”. Saved progress survives process restarts and can be discarded separately. The default draft lifetime is seven days from the last checkpoint. Use the same account, model, lesson and branch revision. Changing the saved lesson prevents stale writes.
+
+This integration bundles the teaching compiler and instructions from [OpenClass Course](https://github.com/Qianhao-Li/openclass-course-skill/tree/564ac00e5d698512bfb532171b85d6e2c16cd9fd) under its MIT license. It covers a single lesson, verified materials and independent Pi review. Desktop project discovery, multi-book packaging and publication remain in the standalone skill.
