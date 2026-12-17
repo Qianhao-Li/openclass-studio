@@ -120,14 +120,13 @@ export function AutoLayoutButton({ layout }: { layout: BoardLayout }) {
   return (
     <button
       type="button"
-      title={"Automatically adjust chat and board size"}
+      title={layout.automatic ? "Switch to manual sizing to adjust chat width and board zoom independently" : "Automatically adjust chat and board size"}
       aria-pressed={layout.automatic}
-      aria-disabled={layout.automatic}
-      onClick={layout.automatic ? undefined : layout.reset}
+      onClick={layout.toggleAutomatic}
       className="word-editor__auto-layout flex h-7 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-xs font-medium whitespace-nowrap transition-colors"
     >
       <Maximize2 className="size-3.5" aria-hidden />
-      {"Auto fit"}
+      {layout.automatic ? "Auto fit" : "Manual"}
     </button>
   );
 }

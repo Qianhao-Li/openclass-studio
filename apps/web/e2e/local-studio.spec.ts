@@ -866,7 +866,7 @@ test("course layout fits automatically, keeps explicit sizes and restores both o
   await openLocalCourses(page);
   await createLocalCourse(page);
   const handle = page.getByRole("separator", { name: "Adjust Chatbot width" });
-  const auto = page.getByRole("button", { name: "Auto fit", exact: true });
+  const auto = page.getByRole("button", { name: /^(Auto fit|Manual)$/ });
   const board = page.locator("[data-board-scroll-container]");
   const zoom = page.getByRole("slider", { name: "Page zoom" });
   const width = () => handle.evaluate(el => Number(el.getAttribute("aria-valuenow")));
@@ -886,18 +886,25 @@ test("course layout fits automatically, keeps explicit sizes and restores both o
   const small = await fitted();
   expect(small).toBeLessThan(1);
   const before = await width();
+  const scale = () => board.locator(".word-editor__page").first().evaluate(el =>
+    el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth);
+  await auto.click();
+  await expect(auto).toHaveText("Manual");
+  expect(await width()).toBe(before);
   await handle.press("ArrowRight");
   await expect(auto).toHaveAttribute("aria-pressed", "false");
-  const after = await fitted();
-  expect(after).toBeLessThan(small);
+  await expect.poll(scale).toBeCloseTo(small, 4);
+  expect(await board.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(24);
   expect(await width()).toBe(before + 24);
   await zoom.press("ArrowRight");
-  expect(await fitted()).toBeGreaterThan(after);
+  await expect.poll(scale).toBeGreaterThan(small);
+  const chosen = await scale();
+  expect(await width()).toBe(before + 24);
   const ratio = await width() / 1042;
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.reload();
   await expect(handle).toHaveAttribute("aria-valuenow", String(Math.round(1440 * ratio)));
-  await fitted();
+  await expect.poll(scale).toBeCloseTo(chosen, 4);
   await auto.press("Enter");
   await expect(auto).toHaveAttribute("aria-pressed", "true");
   expect(await fitted()).toBe(initial);

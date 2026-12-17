@@ -4,74 +4,75 @@ import {
 } from "../../components/course-studio/page-settings";
 import type { BoardLayout } from "./use-studio-layout";
 
-const percent = (width: number, paper: number) => Math.round(1000 * width / paper) / 10;
-
 export function useBoardZoom(
   scrollRef: RefObject<HTMLDivElement | null>,
   paperWidth: number,
   layout?: BoardLayout,
 ) {
   const [localZoom, setLocalZoom] = useState(PAGE_ZOOM_DEFAULT);
-  const [space, setSpace] = useState({ width: 0, inset: 0 });
+  const [fitZoom, setFitZoom] = useState(PAGE_ZOOM_DEFAULT);
   const previous = useRef<number | null>(null);
-  const pointer = useRef<number | null>(null);
-  const scale = layout?.scale;
+  const pointer = useRef<{ x: number; y: number } | null>(null);
 
   useLayoutEffect(() => {
     const scroll = scrollRef.current;
     const frame = scroll?.firstElementChild;
     const paper = frame?.firstElementChild;
-    if (!scroll || !(frame instanceof HTMLElement) || !(paper instanceof HTMLElement) || scale === undefined) {
+    if (!scroll || !(frame instanceof HTMLElement) || !(paper instanceof HTMLElement) || !layout) {
+      scroll?.style.removeProperty("--board-fit-pixels");
+      scroll?.style.removeProperty("--board-fit-height");
       previous.current = null;
       return;
     }
 
-    // Transforms leave layout dimensions unchanged. Size the scroll track to the
-    // painted sheet, including after fonts, images or the editor change its height.
+    // The first divider movement must freeze the last painted scale, before the
+    // new panel width is measured. Older ratio-only preferences fit once on load.
+    const fixed = layout.automatic ? null : layout.zoom ?? previous.current;
     const style = getComputedStyle(frame);
     const gutters = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
     const fit = () => {
       const width = scroll.clientWidth - gutters;
       if (width <= 0) return;
-      const pixels = Math.floor(width * scale * 100) / 100;
-      const next = pixels / paperWidth;
+      const next = fixed ?? width * 100 / paperWidth;
+      const pixels = paperWidth * next / 100;
       const prior = previous.current;
-      const height = Math.ceil(paper.offsetHeight * next);
+      const height = Math.ceil(paper.offsetHeight * next / 100);
       const top = scroll.scrollTop;
-      const anchor = pointer.current ?? 0;
+      const offset = scroll.scrollLeft;
+      const anchor = pointer.current;
       pointer.current = null;
       previous.current = next;
       scroll.style.setProperty("--board-fit-pixels", String(pixels));
       scroll.style.setProperty("--board-fit-height", `${height}px`);
-      if (prior && prior !== next && (top || anchor)) {
-        scroll.scrollTop = (top + anchor) * next / prior - anchor;
+      if (prior && prior !== next) {
+        const y = anchor?.y ?? 0;
+        scroll.scrollTop = (top + y) * next / prior - y;
+        if (anchor) {
+          const left = (zoom: number) => Math.max(gutters / 2, (scroll.clientWidth - paperWidth * zoom / 100) / 2);
+          scroll.scrollLeft = (offset + anchor.x - left(prior)) * next / prior + left(next) - anchor.x;
+        }
       }
-      const inset = scroll.offsetWidth - width;
-      setSpace(last => last.width === pixels && last.inset === inset ? last : { width: pixels, inset });
+      if (layout.automatic) setFitZoom(next);
+      else if (layout.zoom === undefined) layout.setZoom(next);
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(scroll);
     observer.observe(paper, { box: "border-box" });
-    return () => {
-      observer.disconnect();
-      scroll.style.removeProperty("--board-fit-pixels");
-      scroll.style.removeProperty("--board-fit-height");
-    };
-  }, [scrollRef, paperWidth, scale]);
+    // Keep the painted dimensions until the next measurement. Clearing them
+    // here collapses the scroll track and loses the reader's position on toggle.
+    return () => observer.disconnect();
+  }, [scrollRef, paperWidth, layout]);
 
-  const zoom = layout && space.width ? percent(space.width, paperWidth) : localZoom;
-  const min = layout ? percent(layout.minWidth - space.inset, paperWidth) : PAGE_ZOOM_MIN;
-  const max = layout ? percent(layout.maxWidth - space.inset, paperWidth) : PAGE_ZOOM_MAX;
+  const zoom = layout ? Math.round((layout.zoom ?? fitZoom) * 10) / 10 : localZoom;
+  const min = Math.min(PAGE_ZOOM_MIN, zoom);
+  const max = Math.max(PAGE_ZOOM_MAX, zoom);
 
   const change = useCallback((value: number) => {
     if (!layout) return setLocalZoom(normalizePageZoom(value));
-    // Zoom and the divider are two controls for the same split. The next measured
-    // width, including any change in scrollbar visibility, is the source of truth.
     const target = Math.max(min, Math.min(max, value));
-    if (target === zoom) return;
-    layout.resizeBoard(Math.round(target * paperWidth / 100) + space.inset, space.inset);
-  }, [layout, min, max, paperWidth, space.inset, zoom]);
+    if (target !== zoom) layout.setZoom(target);
+  }, [layout, min, max, zoom]);
 
   const fitToWidth = useCallback(() => {
     const width = scrollRef.current?.clientWidth ?? 0;
@@ -90,12 +91,12 @@ export function useBoardZoom(
       if (zoom === next) return;
       const bounds = scroll.getBoundingClientRect();
       const y = event.clientY - bounds.top;
+      const x = event.clientX - bounds.left;
       if (layout) {
-        pointer.current = y;
+        pointer.current = { x, y };
         change(next);
         return;
       }
-      const x = event.clientX - bounds.left;
       const left = (scroll.scrollLeft + x) * next / zoom - x;
       const top = (scroll.scrollTop + y) * next / zoom - y;
       change(next);
