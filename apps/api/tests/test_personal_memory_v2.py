@@ -13,6 +13,21 @@ from openclass_core.services.learner import (
 from openclass_core.services.learner import memory_jobs
 
 
+def test_busy_wait_is_short_only_during_optional_memory(tmp_path, monkeypatch):
+    from openclass_core.services import workspace_state as ws
+    from openclass_core.services.learner import memory_access, store as learner_store
+
+    monkeypatch.setattr(ws, "DATABASE_PATH", tmp_path / "profile.sqlite3")
+    with learner_store.connection(True, owner="owner") as db:
+        assert db.execute("PRAGMA busy_timeout").fetchone()[0] == 15000
+    with memory_access.budget(), learner_store.connection() as db:
+        assert 0 <= db.execute("PRAGMA busy_timeout").fetchone()[0] <= 50
+    with memory_access.budget(0.025), learner_store.connection() as db:
+        assert 0 <= db.execute("PRAGMA busy_timeout").fetchone()[0] <= 25
+    with learner_store.connection() as db:
+        assert db.execute("PRAGMA busy_timeout").fetchone()[0] == 15000
+
+
 def test_local_undo_and_calendar(tmp_path, monkeypatch):
     monkeypatch.setattr(workspace_state, "DATABASE_PATH", tmp_path / "local.sqlite3")
     user = "learner"

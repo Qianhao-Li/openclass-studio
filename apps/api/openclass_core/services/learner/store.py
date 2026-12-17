@@ -134,7 +134,10 @@ def _initialize(conn):
 def _database(path, write, owner):
     from .memory_access import read_deadline, remaining
     bounded_read = read_deadline()
-    conn = sqlite3.connect(path, timeout=remaining() if bounded_read else 15)
+    # SQLite busy waits can overshoot the requested timeout. Reserve the rest
+    # of the turn budget for validation. Ordinary course writes keep their timeout.
+    wait = min(0.05, remaining()) if bounded_read else 15
+    conn = sqlite3.connect(path, timeout=wait)
     if bounded_read:
         conn.set_progress_handler(lambda: int(remaining() <= 0), 5000)
     conn.row_factory = sqlite3.Row
