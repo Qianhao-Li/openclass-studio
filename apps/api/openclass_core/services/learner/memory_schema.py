@@ -9,8 +9,10 @@ try:
 except ValueError:
     READ_SECONDS = 0.2
 BATCH = 20
-LEASE = 60
 POLL = 8
+# A crashed consumer cannot renew its lease. Leave time for the next poll
+# and local reconciliation within the one-minute recovery target.
+LEASE = 45
 BACKOFF = (5, 30, 120)
 UNDO_DAYS = 7
 SIGNAL_DAYS = 14

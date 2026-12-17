@@ -13,6 +13,33 @@ from openclass_core.services.learner import (
 from openclass_core.services.learner import memory_jobs
 
 
+def test_expired_claim_is_recoverable_by_normal_poll_within_a_minute(tmp_path, monkeypatch):
+    from openclass_core.services import workspace_state as ws
+    from openclass_core.services.learner import memory_schema as schema, memory_store
+    from openclass_core.services.learner.memory_jobs import claim
+    from openclass_core.services.learner.store import connection as connect
+
+    monkeypatch.setattr(ws, "DATABASE_PATH", tmp_path / "recovery.sqlite3")
+    with connect(True, owner="owner") as db:
+        memory_store.ensure(db)
+        row = db.execute(
+            "INSERT INTO learner_memory_jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            ("owner", "pkg", "lesson", "turn", 1, "{}", "prepared", 0, 100, "", 100),
+        )
+        key = ("owner", row.lastrowid)
+    _, first = claim(key, 100, False)
+    assert not claim(key, 100 + schema.LEASE - 1, True)
+    for elapsed in range(1, 60, schema.POLL):
+        recovered = claim(key, 100 + elapsed, False)
+        if recovered:
+            assert recovered[1] != first
+            assert not claim(key, 100 + elapsed, False)
+            break
+    else:
+        raise AssertionError("An abandoned claim blocked every poll for one minute")
+    assert schema.LEASE + schema.POLL < 60
+
+
 def test_busy_wait_is_short_only_during_optional_memory(tmp_path, monkeypatch):
     from openclass_core.services import workspace_state as ws
     from openclass_core.services.learner import memory_access, store as learner_store
