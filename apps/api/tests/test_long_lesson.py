@@ -126,6 +126,36 @@ def test_121_turns_then_revise_51_and_add_in_the_same_operation(pair, monkeypatc
     assert all(n.assistant_message == "Revised " + str(i) for i, n in enumerate(messages[:51], 1))
     assert [m.assistant_message for m in messages[51:]] == [f"Answer {i}" for i in range(52, 125)]
     assert teacher.payloads[1]["authorized_originals"][0]["number"] == 1
+    review = teacher.payloads[-1]
+    assert (review["original_turns"], review["planned_changes"]) == (121, 54)
+    assert (review["course_size"], review["unchanged_turns"]) == (124, 70)
+    assert "[final 51, revises original 51]" in review["scope"]["51"]
+    assert "[final 122, new]" in review["scope"]["52"]
+    assert "Answer 52" not in json.dumps(review["scope"])
+
+
+def test_review_follows_insertion_positions_and_excludes_board_stages(pair, monkeypatch):
+    from test_lesson_arrangement import _steps
+
+    _run(pair, monkeypatch, _steps(), "新增两组问答并写板书", "add", "seed-layout", "写板书")
+    monkeypatch.setenv("OPENCLASS_ARRANGEMENT_BATCH_SIZE", "2")
+    actions = [
+        _plan(3, size=2),
+        (
+            "arrange_dialogue",
+            dict(steps=[dict(after=1, prompt="X", answer="Between"), dict(after=0, prompt="Y", answer="Before")]),
+        ),
+        _append(3, 1),
+        _accept(),
+    ]
+    _, teacher, _ = _run(
+        pair, monkeypatch, actions, "新增三组问答，分别在第一组后、开头和末尾", "add", "insert-layout"
+    )
+    review = teacher.payloads[-1]
+    assert review["course_size"] == 5 and review["unchanged_turns"] == 2
+    assert [n.user_message for n in _path(pair) if n.kind == "M"] == ["Y", "First", "X", "Second", "Question 3"]
+    for change, final in enumerate([3, 1, 5], 1):
+        assert f"[final {final}, new]" in review["scope"][str(change)]
 
 
 def test_resume_after_interruption_reuses_dialogue_and_board_without_partial_history(pair, monkeypatch):
