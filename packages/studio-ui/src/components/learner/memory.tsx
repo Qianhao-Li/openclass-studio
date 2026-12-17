@@ -87,7 +87,7 @@ function Editor({
   const [kind, setKind] = useState<MemoryKind>(note?.kind ?? "preference");
   const [topic, setTopic] = useState(note?.topic ?? "");
   const [content, setContent] = useState(note?.content ?? "");
-  const [end, setEnd] = useState(() => {
+  const [originalDay] = useState(() => {
     if (!note?.expires_at) return "";
     const d = new Date(note.expires_at * 1000 - 1);
     return [
@@ -96,18 +96,24 @@ function Editor({
       String(d.getDate()).padStart(2, "0"),
     ].join("-");
   });
+  const [end, setEnd] = useState(originalDay);
   return (
     <form
       className="grid gap-3 rounded-lg border border-stone-200 p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        const date = end ? new Date(end + "T00:00:00") : null;
-        if (date) date.setDate(date.getDate() + 1);
+        // Editing the wording in another time zone must not move the deadline.
+        let expiry = note?.expires_at ?? null;
+        if (end !== originalDay) {
+          const date = end ? new Date(end + "T00:00:00") : null;
+          if (date) date.setDate(date.getDate() + 1);
+          expiry = date ? Math.floor(date.valueOf() / 1000) : null;
+        }
         save({
           kind,
           topic: topic.trim(),
           content: content.trim(),
-          expires_at: date ? Math.floor(date.valueOf() / 1000) : null,
+          expires_at: expiry,
         });
       }}
     >
