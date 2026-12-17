@@ -480,8 +480,11 @@ function conversationTargetCommitId(lesson: Lesson, commitId?: string | null): s
 
 function authoredPromptKind(source: string | null | undefined): ChatMessage["authoredPrompt"] {
   switch (source) {
+    case "pi_authored_lecture":
     case "external_authored_lecture": return "lecture";
+    case "pi_authored_followup":
     case "external_authored_followup": return "followup";
+    case "pi_authored_summary":
     case "external_authored_summary": return "summary";
     default: return undefined;
   }

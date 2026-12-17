@@ -56,7 +56,10 @@ def _replay_completed_ridoc_turn(store, archive, request, *, user_id, package_id
     if not matches:
         return None
     action = request.history_branch_action
-    if len(matches) != 1 or matches[0].user_message != request.message.strip():
+    from .teaching_agent.checkpoints import digest
+    if len(matches) != 1 or ((matches[0].user_message != request.message.strip()
+            or matches[0].decision_metadata.get("lesson_arranged"))
+            and matches[0].decision_metadata.get("original_message_digest") != digest([request.message.strip()])):
         raise RidocV3Error('The completed turn identity does not match this request')
     node = matches[0]
     if (node.branch_origin_kind, node.branch_origin_node_id) != (action.kind if action else None, action.source_node_id if action else ''):
@@ -64,7 +67,8 @@ def _replay_completed_ridoc_turn(store, archive, request, *, user_id, package_id
     citations = source_citations_for_node(archive, node)
     package = store.load_package(user_id, package_id=package_id)
     lesson = next((item for item in package.lessons if item.id == node.lesson_id))
-    return ChatResponse(chatbot_message=node.assistant_message, source_citations=citations, turn_decision=node.decision_metadata.get('turn_decision'), board_decision=BoardDecision(action='no_change', reason='This completed turn was replayed from the verified course.'), course_package=workspace_state.package_view(package, is_standalone=package.package_kind == 'standalone', resource_lesson_id=node.lesson_id, isolate_lesson_resources=package.package_kind == 'standalone'), ridoc_revision=package.ridoc_revision, **preserved_learning_response_state(lesson))
+    return ChatResponse(chatbot_message=node.assistant_message, source_citations=citations,
+        lesson_arranged=bool(node.decision_metadata.get("lesson_arranged")), turn_decision=node.decision_metadata.get('turn_decision'), board_decision=BoardDecision(action='no_change', reason='This completed turn was replayed from the verified course.'), course_package=workspace_state.package_view(package, is_standalone=package.package_kind == 'standalone', resource_lesson_id=node.lesson_id, isolate_lesson_resources=package.package_kind == 'standalone'), ridoc_revision=package.ridoc_revision, **preserved_learning_response_state(lesson))
 
 from openclass_core.services.interactive_visuals.local_presentation import bind_local_presentations
 from openclass_core.services.board_generation_feedback import capture_board_repairs, current_board_repairs, generation_notice, retain_board_review
@@ -326,6 +330,11 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
     from openclass_core.services.board_change_review import board_format_review
     with board_format_review(lambda: gate.adapter, cancelled=is_cancelled, authored=True), \
         bind_teaching_decision(gate.decision), learner_continuity.for_turn(user_id, lesson_id, effective_request, gate.decision, gate.envelope.selected_model), bind_teaching_attachments(attachment_context), bind_commit_metadata({**(commit_metadata or {}), **_chat_edit_metadata(effective_request), **pending_offer_metadata}):
+        from .teaching_agent.arrange import execute as arrange_lesson
+        arranged = arrange_lesson(effective_request, gate, active_interaction=active_interaction,
+                                  activity=on_agent_activity, cancelled=is_cancelled)
+        if arranged is not None:
+            return arranged
         from .teaching_agent.course_turn import execute as execute_course_assignment
         course_result = execute_course_assignment(effective_request, gate, active_interaction=active_interaction,
             activity=on_agent_activity, cancelled=is_cancelled)

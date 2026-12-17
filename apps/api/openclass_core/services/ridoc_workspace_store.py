@@ -578,6 +578,12 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                 raise RidocV3Error('RIDOC index is unavailable')
             return RidocWorkspaceRecord(owner_user_id=owner_user_id, package_id=package_id, path=str(self.package_path(owner_user_id, package_id)), revision=current.revision.value, index=index)
 
+        from .teaching_agent.checkpoints import current as teaching_context
+        batch = teaching_context()
+        if batch and batch.arrangement is not None:
+            from .teaching_agent.arrange_store import commit
+            return commit(self, owner_user_id, package_id, lesson_id, transaction, expected_revision)
+
         if document is not None:
             from openclass_core.services.board_change_review import review_board_change
             if current.revision is None or current.revision.value != expected_revision:

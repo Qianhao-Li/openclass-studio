@@ -512,6 +512,7 @@ export function useLessonChatAgent({
     }, textChatSessionId);
     const payloadWithConversation: ChatRequestPayload = {
       ...identifiedPayload,
+      allow_multi_node_edit: storageKind === "ridoc" && localStorage.getItem("openclass.studio.multiNodeEditing") === "on",
       expected_ridoc_revision:
         storageKind === "ridoc" ? ridocRevision : identifiedPayload.expected_ridoc_revision,
       post_generation_action: identifiedPayload.post_generation_action ?? "stop_after_generation",
@@ -868,6 +869,7 @@ export function useLessonChatAgent({
           }
         : userMessage;
       updateCoursePackage(response.course_package, {
+        ...(response.lesson_arranged ? { rebuildMessageLessonIds: [requestLesson.id] } : {}),
         mergeLessonId: requestLesson.id,
         activeLessonId: activeLessonIdForAsyncPackage(
           response.course_package,
@@ -976,7 +978,7 @@ export function useLessonChatAgent({
           )
         );
       }
-      updateLessonMessages(lessonId, (current) => [
+      if (!response.lesson_arranged) updateLessonMessages(lessonId, (current) => [
         ...current
           .map((message) => (message.id === userMessage.id ? committedUserMessage : message))
           .filter((message) => message.id !== pendingAssistantMessage.id),

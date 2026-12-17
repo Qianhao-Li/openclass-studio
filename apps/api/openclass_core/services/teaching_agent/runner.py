@@ -18,7 +18,7 @@ def enabled(adapter, task):
 
 
 class Step(Input):
-    tool: Literal["inspect_course","report_course","inspect_dependencies","propose_changes","create_outline", "create_section", "write_blocks", "move_blocks", "read_passages", "read_sources", "restore_draft", "apply_patches", "inspect_lesson", "find_passages", "read_passage", "find_sources", "read_source",
+    tool: Literal["arrange_dialogue", "write_stages", "inspect_course","report_course","inspect_dependencies","propose_changes","create_outline", "create_section", "write_blocks", "move_blocks", "read_passages", "read_sources", "restore_draft", "apply_patches", "inspect_lesson", "find_passages", "read_passage", "find_sources", "read_source",
                   "calculate", "inspect_draft", "apply_patch", "check_draft", "deliver_candidate"]
     arguments_json: str = Field(max_length=50000, description="A JSON object with only the chosen tool's arguments.")
 
@@ -45,7 +45,7 @@ def _execute(adapter, work: Workspace, *, original_input=None, images=None, sour
     payload = {"goal": work.goal, "target": work.target, "draft": work.base, "version": 0,
                "limits": {"model_calls": model_calls(), "tool_calls": tool_calls()}}
     payload.update(work.context)
-    instructions = RULES + "\n" + work.instruction
+    instructions = getattr(work, "assignment_rules", RULES) + "\n" + work.instruction
     if original_input is not None:
         payload["verified_input"] = original_input
     options = {"is_cancelled": work.cancelled, "on_activity": work.activity}

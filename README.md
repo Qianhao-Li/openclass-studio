@@ -134,3 +134,7 @@ In a saved multi-lesson course, ask for a comparison across lessons or send `/co
 重新生成按所选问答在当前学习路径上的位置截取前文，旧答案和后面的问答留在原路径。回读会区分生成时的前文、当前顺序及文档版本。打开回答下的「课程依据」可以查看出处、定位本路径上的原文。选择聊天片段时可以指定「引用」「作为前提」或「替代原结论」。替代关系涉及已使用的同一范围时，使用该前提的结论及间接依赖它的推导会提示复核。原答案会保留。单纯引用或检索不会建立推导依赖。
 
 回读仅在获准的课节和路径内按编号、轮次、记录日期和用词查找。已准备本地向量模型 multilingual-e5-small 时可以补充语义候选，模型不可用时沿用文字检索。跨分支只交付本轮明确选择的片段。历史板书交给获准的板书角色。本课的历史和学习目标分开保存。继承的其他作者发言标成课程材料，未知来源不作为当前学生的自述。在已有课节绑定的复习目标按分支隔离，单独创建的复习课程保留原有共享大纲。旧课程无需迁移。
+
+### Multi-turn lesson editing
+
+Enable **Allow AI to edit multiple nodes on request** in the teaching panel. It starts off and is saved locally. Ask Pi to add several separate question and answer pairs, insert follow-ups, or revise multiple earlier replies. Ask explicitly for progressive board writing to add an increment at each teaching stage. Editing earlier exchanges preserves the original branch. Scripted prompts remain course material and do not count as learner responses. The local course is saved once after the full sequence validates.
