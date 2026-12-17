@@ -40,6 +40,9 @@ test("local teaching memory is editable and reversible",async ({page})=>{
   await page.reload();
   await open();
   await expect(dialog.getByText("Inverse examples before theory.")).toBeVisible();
+  await dialog.getByRole("button",{name:"Skill progress across lessons"}).click();
+  await dialog.getByLabel("Show untested skills").check();
+  await expect(dialog.getByText("simple past",{exact:true})).toBeVisible();
   page.once("dialog", d=>d.accept());
   await dialog.getByRole("button",{name:"Forget",exact:true}).click();
   await expect(dialog.getByText("Inverse examples before theory.")).toHaveCount(0);

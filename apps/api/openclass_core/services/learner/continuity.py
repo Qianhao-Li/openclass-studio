@@ -155,7 +155,7 @@ def bind_goals(owner, lesson, title, ids):
 
 def prepare(owner, lesson, request, decision, selected):
     from . import memory
-    if not memory.prepare(owner,lesson,request,decision):
+    if not memory.prepare(owner,lesson,request,decision,selected):
         return {}
     if not private_classroom() or decision.intent != "learning_need":
         return None

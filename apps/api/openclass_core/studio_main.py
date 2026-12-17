@@ -31,7 +31,9 @@ def create_app(config=None):
         from openclass_core.services.studio_runtime_lock import studio_writer_lock
         with studio_writer_lock(config.data_root):
             await run_in_threadpool(recover_interrupted_runtime_turns, get_ridoc_workspace_store())
-            yield
+            from openclass_core.services.learner.memory_jobs import maintenance
+            async with maintenance():
+                yield
     app = FastAPI(title='OpenClass Studio', version='0.1.0', lifespan=lifespan)
     app.state.local_studio_identity = identity
     app.state.studio_identity = identity.resolve

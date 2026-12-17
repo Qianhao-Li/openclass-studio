@@ -146,6 +146,8 @@ def record(
             feedback,
         ),
     )
+    from .skills import infer
+    infer(conn, owner, check_id, title, content["question"], trusted=method == "rubric")
     return check_id
 
 

@@ -6,6 +6,7 @@ import json
 from collections import defaultdict
 
 from .adaptive import next_step
+from . import skills
 from .memory_sources import safe_text, verified
 from .memory_store import last_use, recent, settings
 from .skill_match import (
@@ -31,7 +32,11 @@ For repair_step offer one targeted example. For diagnose_prerequisite probe the 
 assigning a fixed level. For fade_hint give a fresh independent variation. For advance skip remedial
 drills. For delayed_transfer or new_example change the setting. Do not volunteer private history.
 related_lesson_only means there is prior exposure but no reliable evidence on this exact skill.
-Use a short diagnostic if helpful. Do not claim the learner made a mistake on the topic."""
+Use a short diagnostic if helpful. Do not claim the learner made a mistake on the topic.
+Prerequisites describe a different skill. Use them only to choose the starting point,
+never infer performance on the new topic. For an untested target check its meaning and units
+where applicable. A time budget limits only the present planning window. For new practice
+vary the representation, setting and parameters rather than repeating the worked example."""
 
 
 def objective_key(title, *evidence):
@@ -50,13 +55,17 @@ def objective_key(title, *evidence):
     return digest(title)
 
 
-def skill_history(conn, owner, terms):
+def skill_history(conn, owner, terms, skill=None):
     # The caller specifically enabled new-lesson personalization. Read effective records live,
     # so corrections, independent successes, hints and deletion are visible in the next turn.
     if not terms:
         return [], []
     # Restrict before taking a bounded history. Many recent unrelated lessons cannot displace
     # an older, relevant topic. Only the question and objective carry topic evidence.
+    focus = skill or next((v for t in terms if (v := skills.resolve(t))), None)
+    direct = skills.lookup(conn, owner, focus)
+    if direct:
+        return paths(conn, owner, [(focus, terms[0], r, r["family"]) for r in direct])
     fragments = [
         t[:2] if len(t) >= 5 and "\u3400" <= t[0] <= "\u9fff" else t for t in terms
     ]
@@ -74,8 +83,7 @@ def skill_history(conn, owner, terms):
         ORDER BY c.answered_at DESC,c.id LIMIT 120""",
         (owner, *[v for t in fragments for v in (t, t)]),
     ).fetchall()
-    groups = defaultdict(list)
-    labels = {}
+    matches_found = []
     for row in rows:
         q = json.loads(row["content_json"])
         title = row["title"]
@@ -86,8 +94,19 @@ def skill_history(conn, owner, terms):
         if not subject:
             continue
         # A question without a skill label cannot be merged solely on the course title.
-        key = normalized(q.get("skill_id") or title)
-        family = q.get("item_family") or row["question_key"]
+        identified = skills.resolve(title, phrase=True) or skills.resolve(
+            q["question"], phrase=True
+        )
+        if focus and identified and identified != focus:
+            continue
+        matches_found.append((row["goal_id"], subject, row, row["question_key"]))
+    return paths(conn, owner, matches_found)
+
+
+def paths(conn, owner, rows):
+    groups = defaultdict(list)
+    labels = {}
+    for key, subject, row, family in rows:
         labels.setdefault(key, subject)
         groups[key].append({**row, "question_key": family})
     path, used = [], []
@@ -103,7 +122,10 @@ def skill_history(conn, owner, terms):
             latest["result"] == "incorrect"
             and latest["method"] == "rubric"
             and step["next"] in ("repair_step", "diagnose_prerequisite")
-            and describes(labels[key], title)
+            and (
+                describes(labels[key], title)
+                or ("binding" in latest and skills.resolve(title, phrase=True) == key)
+            )
             and normalized(title) != labels[key]
             and (marker := json.loads(latest["content_json"]).get("assessed_objective"))
             and marker == objective_key(title)
@@ -118,14 +140,33 @@ def skill_history(conn, owner, terms):
 
 def select(owner, lesson, request, decision, state):
     terms = subject_terms(request, decision)
+    skill = skills.resolve(request.message, phrase=True) if terms else None
+    if skill:
+        terms = [t for t in terms if skills.resolve(t) in (None, skill)]
+        terms = skills.aliases([*terms, skills.catalog()[1][skill]["names"]["en"]])
+    else:
+        terms = skills.aliases(terms)
+        skill = next((k for t in terms if (k := skills.resolve(t))), None)
     with connection() as conn:
         prefs = preferences(conn, owner)
         if not prefs["personalize"] or settings(conn, owner, lesson) != state:
             return None, []
-        path, checks = skill_history(conn, owner, terms)
+        path, checks = skill_history(conn, owner, terms, skill)
+        prior = skills.prerequisite(conn, owner, skill)
+        variation = (
+            skills.variation(conn, owner, skill)
+            if getattr(getattr(decision, "study_memory", None), "practice", False)
+            else {}
+        )
         related = not path and bool(lesson_candidates(conn, owner, terms))
         notes = recent(conn, owner)
     context, used = {}, []
+    if prior:
+        context["prerequisites"] = prior
+        if not path:
+            context["target_state"] = "unchecked"
+    if variation:
+        context["practice_request"] = variation
     if path:
         context["practice"] = path
         used.extend(checks)
@@ -142,17 +183,40 @@ def select(owner, lesson, request, decision, state):
         )
         if label.strip() and len(label) <= 56
     }
+    if skill:
+        disciplines.update(
+            normalized(n) for n in skills.catalog()[1][skill].get("subjects", [])
+        )
     matching = [
         n
         for n in notes
-        if applies(n["topic"], request.message, terms)
+        if (
+            applies(n["topic"], request.message, terms)
+            and not (
+                n["kind"] == "difficulty"
+                and skill
+                and skills.resolve(n["topic"]) not in (skill, None)
+            )
+        )
         or (n["kind"] != "difficulty" and normalized(n["topic"]) in disciplines)
     ]
     matching.sort(key=lambda n: (not bool(n["topic"]), n["kind"] != "difficulty"))
     # A later independent success for the same topic takes precedence over an old question.
-    for note in verified(owner, matching, 4):
+    from .memory_access import bounded
+
+    safe = [r for r in matching if not r["lesson_id"]]
+    eligible = (
+        bounded(lambda: list(verified(owner, matching, 4)), default=safe)
+        if len(safe) != len(matching)
+        else safe
+    )
+    for note in eligible:
         if note["kind"] == "difficulty" and any(
-            step["state"] == "stable" and matches(step["skill"], note["topic"])
+            step["state"] == "stable"
+            and (
+                matches(step["skill"], note["topic"])
+                or (skill and skills.resolve(note["topic"]) == skill)
+            )
             for step in path
         ):
             continue
@@ -169,6 +233,11 @@ def select(owner, lesson, request, decision, state):
                 "statement": note["content"],
                 "scope": note["topic"],
                 "facet": note["facet"],
+                **(
+                    {"expires_at_utc": note["expires_at"]}
+                    if note["kind"] in ("budget", "goal") and note["expires_at"]
+                    else {}
+                ),
             }
         )
         used.append(note["id"])
@@ -176,10 +245,45 @@ def select(owner, lesson, request, decision, state):
 
 
 def dashboard(owner, lesson):
+    from . import memory_schema
+    from .memory_lifecycle import suggestions
+    import time
+    from .memory_scope import latest
+
+    scope = latest(owner, lesson)
     with connection() as conn:
         state = settings(conn, owner, lesson)
-        used = last_use(conn, owner, lesson)
+        used = (
+            last_use(conn, owner, lesson, *scope)
+            if state["enabled"] and not state["paused"]
+            else []
+        )
         rows = recent(conn, owner, 300)
+        media = (
+            [
+                dict(r)
+                for r in conn.execute(
+                    """SELECT m.id,g.title,m.created_at FROM learner_memory_media m
+            JOIN learner_checks c ON c.id=m.check_id AND c.owner_user_id=m.owner_user_id
+            JOIN learner_goals g ON g.id=c.goal_id AND g.owner_user_id=c.owner_user_id
+            WHERE m.owner_user_id=? AND c.result!='void' ORDER BY m.created_at DESC""",
+                    (owner,),
+                )
+            ]
+            if memory_schema.present(conn)
+            else []
+        )
+        undo = (
+            {
+                r[0]
+                for r in conn.execute(
+                    "SELECT note_id FROM learner_memory_revisions WHERE owner_user_id=? AND valid_until>?",
+                    (owner, time.time()),
+                )
+            }
+            if memory_schema.present(conn)
+            else set()
+        )
         prefs = preferences(conn, owner)
         history = []
         for key in used:
@@ -193,7 +297,9 @@ def dashboard(owner, lesson):
                 history.append(dict(row))
     return {
         "settings": state,
+        "media": media,
         "preferences": prefs,
+        "suggestions": suggestions(owner) if rows or state["collect"] else [],
         "notes": [
             {
                 k: n[k]
@@ -208,7 +314,7 @@ def dashboard(owner, lesson):
                     "expires_at",
                 )
             }
-            | {"used": n["id"] in used}
+            | {"used": n["id"] in used, "can_undo": n["id"] in undo}
             for n in verified(owner, rows, 300)
         ],
         "used_checks": history,

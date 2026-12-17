@@ -47,6 +47,8 @@ def _bind_model_originals(method):
 
     @wraps(method)
     def call(self, *args, **kwargs):
+        from .learner.memory_access import check_destination
+        check_destination(self, kwargs)
         delivery = kwargs.get('source_delivery')
         if delivery is None:
             return method(self, *args, **kwargs)
