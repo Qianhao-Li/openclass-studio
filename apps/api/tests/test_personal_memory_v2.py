@@ -48,3 +48,27 @@ def test_local_undo_and_calendar(tmp_path, monkeypatch):
         skills.resolve("slope")
         in skills.catalog()[1][skills.resolve("velocity-time graph")]["requires"]
     )
+
+
+def test_private_review_survives_rename_not_recreation(tmp_path, monkeypatch):
+    from test_ridoc_learning_sequence import Course
+    from openclass_core.services.learner import classroom, continuity
+    from openclass_core.services.learner import store as db
+
+    c = Course(tmp_path)
+    monkeypatch.setattr(workspace_state, "DATABASE_PATH", c.store.database_path)
+    monkeypatch.setattr(workspace_state, "RIDOC_WORKSPACE_STORE", c.store)
+    monkeypatch.setattr(workspace_state, "get_ridoc_workspace_store", lambda: c.store)
+    base = c.chat("base")
+    c.branch("side", base)
+    with db.connection(True, owner="owner") as conn:
+        k = classroom.classroom_goal(
+            conn, "owner", c.lesson.id, "question", "Practice variations", db.stamp()
+        )
+    continuity.bind_goals("owner", c.lesson.id, "Review", [k])
+    c.write("rename_branch", old_name="side", new_name="draft")
+    assert "Practice variations" in str(continuity.lesson_context("owner", c.lesson.id))
+    c.switch("main")
+    c.write("delete_branch", name="draft")
+    c.branch("side", base)
+    assert not continuity.lesson_context("owner", c.lesson.id)

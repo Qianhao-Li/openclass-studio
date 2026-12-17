@@ -862,7 +862,8 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
                 if node.lesson_id == lesson_id and node.branch_name == old_name:
                     node.branch_name = next_name
             graph.updated_at = now_iso()
-        return self.mutate(owner_user_id, package_id, expected_revision, rename)
+        from .learner.plan_scope import edit_plan_branch
+        return edit_plan_branch(self, owner_user_id, package_id, lesson_id, expected_revision, rename, old_name, next_name)
 
     def delete_branch(self, *, owner_user_id: str, package_id: str, lesson_id: str, expected_revision: str, name: str) -> RidocWorkspaceRecord:
         if name == 'main':
@@ -888,7 +889,8 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             referenced_documents.update(sequence_document_refs(archive))
             archive.documents = {digest: payload for digest, payload in archive.documents.items() if digest in referenced_documents}
             graph.updated_at = now_iso()
-        return self.mutate(owner_user_id, package_id, expected_revision, delete)
+        from .learner.plan_scope import edit_plan_branch
+        return edit_plan_branch(self, owner_user_id, package_id, lesson_id, expected_revision, delete, name)
 
     def _reachable_node_ids(self, archive: RidocArchiveV3, lesson_id: str, head_node_id: str) -> set[str]:
         reachable: set[str] = set()
