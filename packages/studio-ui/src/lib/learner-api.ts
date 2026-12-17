@@ -73,7 +73,34 @@ type Results = {
   next_course_offset: number | null;
   semantic: boolean;
 };
-export type MemoryKind = "preference" | "goal" | "background" | "difficulty";
+export type MemoryKind =
+  "preference" | "goal" | "background" | "difficulty" | "budget";
+export type SkillView = {
+  catalog: string;
+  skills: {
+    id: string;
+    names: Record<"zh" | "en" | "fr", string>;
+    state: Goal["state"];
+    evidence: number;
+    days: number;
+    requires: string[];
+  }[];
+  checks: {
+    id: string;
+    skill: string;
+    version: number;
+    fingerprint: string;
+    question: string;
+  }[];
+};
+export type WorkRegion = {
+  lesson_id: string;
+  source_id: string;
+  fingerprint: string;
+  bounds: number[];
+  purpose: "own" | "peer" | "unknown" | "textbook";
+  model: AIModelSelection;
+};
 export type MemoryNote = {
   id: string;
   kind: MemoryKind;
@@ -84,14 +111,18 @@ export type MemoryNote = {
   version: number;
   lesson_id: string;
   used: boolean;
+  can_undo?: boolean;
 };
 export type MemorySettings = {
+  transfer?: boolean;
   enabled: boolean;
   collect: boolean;
   version: number;
   paused: boolean;
 };
 export type MemoryView = {
+  suggestions?: { id: string; topic: string; count: number }[];
+  media?: { id: string; title: string; created_at: string }[];
   settings: MemorySettings;
   notes: MemoryNote[];
   preferences: Preferences;
@@ -124,6 +155,7 @@ export function learningApi(session?: string) {
         {
           enabled: s.enabled,
           collect: s.collect,
+          transfer: s.transfer,
           expected_version: s.version,
           lesson_id,
           paused: lesson_id ? s.paused : undefined,
@@ -131,7 +163,7 @@ export function learningApi(session?: string) {
         "PUT",
       ),
     remember: (
-      note: Pick<MemoryNote, "content" | "topic" | "kind">,
+      note: Pick<MemoryNote, "content" | "topic" | "kind" | "expires_at">,
       old?: MemoryNote,
     ) =>
       send(
@@ -139,6 +171,80 @@ export function learningApi(session?: string) {
         { ...note, expected_version: old?.version ?? 0 },
         old ? "PUT" : "POST",
       ),
+    undoMemory: (note: MemoryNote) =>
+      send(
+        "/memory/notes/" +
+          encodeURIComponent(note.id) +
+          "/undo?version=" +
+          note.version,
+        {},
+      ),
+    decideSuggestion: (
+      key: string,
+      action: "accept" | "dismiss",
+      version: number,
+      topic: string,
+      content: string,
+    ) =>
+      send("/memory/suggestions/" + encodeURIComponent(key) + "/decision", {
+        action,
+        expected_version: version,
+        topic,
+        content,
+      }),
+    skills: () => request<SkillView>(root + "/memory/skills"),
+    linkSkill: (
+      record: SkillView["checks"][number],
+      skill: string,
+      family: string,
+    ) =>
+      send(
+        "/memory/skills/" + encodeURIComponent(record.id),
+        {
+          skill,
+          family,
+          version: record.version,
+          fingerprint: record.fingerprint,
+        },
+        "PUT",
+      ),
+    images: (lesson: string) =>
+      request<{ id: string; name: string }[]>(
+        root + "/memory/images?lesson_id=" + encodeURIComponent(lesson),
+      ),
+    image: (lesson: string, id: string) =>
+      request<{ preview: string; fingerprint: string }>(
+        root +
+          "/memory/images/" +
+          encodeURIComponent(id) +
+          "?lesson_id=" +
+          encodeURIComponent(lesson),
+      ),
+    readStep: (area: WorkRegion) =>
+      send<{ transcription: string; certain: boolean }>(
+        "/memory/media/read",
+        area,
+      ),
+    reviewStep: (
+      area: WorkRegion,
+      data: {
+        question: string;
+        transcription: string;
+        skill: string;
+        confirmed: boolean;
+        retain: boolean;
+        expected_version: number;
+        language: string;
+      },
+    ) =>
+      send<{ feedback: string; certain: boolean; retained: boolean }>(
+        "/memory/media-grants",
+        { ...area, ...data },
+      ),
+    withdrawStep: (key: string) =>
+      request(root + "/memory/media-grants/" + encodeURIComponent(key), {
+        method: "DELETE",
+      }),
     forgetMemory: (note: MemoryNote) =>
       request(
         root +

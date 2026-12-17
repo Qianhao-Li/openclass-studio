@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
 import re
 import time
 
@@ -25,6 +24,8 @@ class Source:
     message: str
     occurred: str
     turn: str
+    slot: str = ""
+    previous: str = ""
 
     @property
     def fingerprint(self):
@@ -36,16 +37,30 @@ def sources(owner, lesson, *, limit=None):
     if store.package_id_for_lesson(owner, lesson):
         archive = store.load_archive(owner, lesson_id=lesson)
         ids = branch_sequence(archive, lesson)
-        for key in reversed(ids[-limit:] if limit else ids):
+        from .memory_scope import inherited, branch_slot
+
+        received = inherited(store, owner, archive, lesson)
+        slot = branch_slot(archive, lesson)
+        for idx in range(
+            len(ids) - 1, max(-1, len(ids) - limit - 1) if limit else -1, -1
+        ):
+            key = ids[idx]
             node = archive.nodes[f"{lesson}/{key}"]
             if (
                 isinstance(node, RidocMessageNode)
+                and key not in received
                 and node.assistant_source != "manual"
                 and attribution(node, owner) == "self"
                 and node.assistant_message.strip()
             ):
                 yield Source(
-                    lesson, key, node.user_message, node.created_at, node.transaction_id
+                    lesson,
+                    key,
+                    node.user_message,
+                    node.created_at,
+                    node.transaction_id,
+                    slot,
+                    ids[idx - 1] if idx else "",
                 )
     else:
         from openclass_core.services.ridoc_workspace_store import course_store_mode
@@ -102,9 +117,16 @@ def safe_text(text):
     )
 
 
-def capture_facts(conn, owner, source, signal, *, historical=False):
+def capture_facts(conn, owner, source, signal, *, historical=False, zone=None):
     if not signal or getattr(signal, "private", False):
         return 0
+    from .memory_store import ensure, suppress
+    from .memory_lifecycle import expiry, observe, backup
+    from .store import preferences
+
+    ensure(conn)
+    observe(conn, owner, source, signal)
+    zone = zone or preferences(conn, owner)["timezone"]
     saved = 0
     for item in signal.facts:
         quote = item.quote.strip()
@@ -131,26 +153,44 @@ def capture_facts(conn, owner, source, signal, *, historical=False):
             (owner, item.kind, topic, item.facet),
         ).fetchall()
         if any(
-            row["source_key"] == key or normalized(row["content"]) == normalized(quote)
+            row["source_key"] == key
+            or (
+                normalized(row["content"]) == normalized(quote)
+                and (row["expires_at"] is None or row["expires_at"] > time.time())
+            )
             for row in old
         ):
             continue
-        # Only a newer, specific preference replaces its predecessor. Retain unrelated facts.
-        if item.kind == "preference" and item.facet != "other" and old:
-            if historical or old[0]["recorded_at"] >= source.occurred:
-                continue
-            for row in old:
-                forget(conn, owner, row)
-        ttl = {"difficulty": 60, "background": 180, "goal": 90}.get(item.kind)
-        at = datetime.fromisoformat(source.occurred).timestamp()
-        expiry = int(at + ttl * 86400) if ttl else None
-        if expiry and expiry <= time.time():
+        until = expiry(item, source.occurred, zone)
+        if until is not None and until <= time.time():
             continue
+        key_id, version = new_key("mem"), 1
+        # Keep identity across replacements. Pinned, hand-entered settings win.
+        if (
+            item.kind in ("preference", "budget")
+            and (item.facet != "other" or item.kind == "budget")
+            and old
+        ):
+            if (
+                historical
+                or old[0]["recorded_at"] >= source.occurred
+                or any(not n["node_id"] for n in old)
+            ):
+                continue
+            key_id, version = old[0]["id"], old[0]["version"] + 1
+            backup(conn, owner, old[0])
+            suppress(conn, owner, old[0])
+            conn.execute(
+                "DELETE FROM learner_memory_notes WHERE owner_user_id=? AND id=?",
+                (owner, key_id),
+            )
+            for row in old[1:]:
+                forget(conn, owner, row)
         cur = conn.execute(
             """INSERT OR IGNORE INTO learner_memory_notes
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
-                new_key("mem"),
+                key_id,
                 owner,
                 source.lesson,
                 source.node,
@@ -161,8 +201,8 @@ def capture_facts(conn, owner, source, signal, *, historical=False):
                 item.facet,
                 quote,
                 source.occurred or stamp(),
-                1,
-                expiry,
+                version,
+                until,
             ),
         )
         saved += cur.rowcount

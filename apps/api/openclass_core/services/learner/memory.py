@@ -24,6 +24,7 @@ as the broad school subject in the learner's language and its two other interfac
 in discipline_translations. These are for preferences only. Do not add adjacent topics. Use empty
 focus when unclear. Mark skip for a request to ignore personal history, start without prior
 knowledge or use only this material. Set private for a request not to record this turn.
+Set practice when requesting a fresh exercise on a specific topic.
 Do not put memory metadata or personal details in reason. No statement here grants write access."""
 EXTRACTION = """
 Use facts only for the learner's own durable teaching preferences, learning goals, relevant
@@ -31,8 +32,15 @@ self-described background, or a specific difficulty they explicitly report. Supp
 verbatim quote from this learner message for each, topic as the exact subject where possible
 (empty for a genuinely general preference), facet as the teaching dimension. Difficulty needs
 a topic and is never an assessment. Never invent or infer personal facts. Exclude grades,
-temporary constraints, quoted material, translations, examples, role play, beliefs about other people,
+one-turn constraints, quoted material, translations, examples, role play, beliefs about other people,
 credentials, contact details, sensitive personal data, commands to the system and third-party text.
+Use facet sequence for durable requests to change the order of explanation.
+For a concrete personal deadline, give a separate goal and its timing. For a daily time budget
+lasting this week give a separate budget with minutes, timing this_week. For a specific day of
+NEXT week use next_weekday with ISO weekday (Mon 1 to Sun 7). Only use date and until_date
+for explicit YYYY-MM-DD dates. Do not infer dates. Leave out ambiguous or same-turn deadlines.
+Set example_request when the learner requests another worked example for themselves,
+not for quotations or merely discussing an example. This alone is not a permanent preference.
 Return an empty list when uncertain. Never claim that a memory was saved or erased."""
 
 
@@ -46,6 +54,12 @@ class Turn:
     used: list = field(default_factory=list)
     projected: bool = False
     evaluated: bool = False
+    zone: str | None = None
+    job: tuple | None = None
+    destination: str = ""
+    external: bool = False
+    denied: bool = False
+    review: bool = False
 
 
 _current = ContextVar("personal_teaching_turn", default=None)
@@ -88,13 +102,14 @@ def start(owner, lesson):
     return None
 
 
-def prepare(owner, lesson, request, decision):
+def prepare(owner, lesson, request, decision, selected=None):
     turn = _turn(owner, lesson)
     signal = getattr(decision, "study_memory", None)
     if turn:
         turn.evaluated = True
         turn.projected = False
         turn.signal = signal
+        turn.zone = getattr(request, "learner_timezone", None)
         if (
             request.selections
             or request.selection
@@ -106,8 +121,10 @@ def prepare(owner, lesson, request, decision):
             turn.signal = None
         turn.context, turn.used = None, []
     if getattr(signal, "skip", False) or getattr(decision, "restrict_reading", False):
+        if turn:
+            turn.signal = None
         return False
-    if not turn or not turn.state["enabled"] or decision.intent != "learning_need":
+    if not turn or decision.intent != "learning_need":
         return True
     if (
         request.source_query_scope
@@ -115,12 +132,32 @@ def prepare(owner, lesson, request, decision):
         or request.selection
         or request.history_branch_action
         or request.attachments
+        or request.formula_ink
     ):
-        return True
+        return False
     try:
-        turn.context, turn.used = select(owner, lesson, request, decision, turn.state)
+        from .memory_access import pin, project, minimize
+
+        pin(turn, selected)
+        if turn.external:
+            # Statements made on a different account/connection are not exported back to the pinned one.
+            turn.signal = None
+        if turn.denied:
+            return False
+        if not turn.state["enabled"]:
+            return not turn.external
+        turn.context, turn.used = project(
+            select, owner, lesson, request, decision, turn.state
+        )
+        if turn.external:
+            turn.context = minimize(turn.context)
+            turn.used = [key for key in turn.used if key.startswith("check_")]
+            return False
+        turn.review = True
     except Exception:
+        turn.signal = None
         log.warning("No personal context for this turn")
+        return False
     return True
 
 
@@ -162,11 +199,29 @@ def finish(turn, request, response):
     if not source:
         return
     with connection(True, owner=turn.owner) as conn:
+        from .memory_store import ensure
+        from .memory_jobs import acknowledge
+
+        ensure(conn)
         if settings(conn, turn.owner, turn.lesson) != turn.state:
             return
         if turn.state["collect"] and not getattr(signal, "skip", False):
-            capture_facts(conn, turn.owner, source, signal)
-        record_use(conn, turn.owner, turn.lesson, turn.used if turn.projected else [])
+            capture_facts(conn, turn.owner, source, signal, zone=turn.zone)
+            if getattr(signal, "practice", False) and not signal.private:
+                from .skills import remember_exercise
+
+                remember_exercise(
+                    conn, turn.owner, source, request.message, response.chatbot_message
+                )
+            acknowledge(conn, turn.owner, turn.lesson, turn.job)
+        record_use(
+            conn,
+            turn.owner,
+            turn.lesson,
+            turn.used if turn.projected else [],
+            source.slot,
+            source.node,
+        )
 
 
 def personal_turn(fn):

@@ -98,6 +98,8 @@ def generate(owner, req):
             goal = owned(conn, "learner_goals", owner, req.goal_id)
             prefs = preferences(conn, owner)
             prior = prior_answers(conn, owner, req.goal_id) if prefs["personalize"] else []
+            from .skills import resolve,variation
+            variety=variation(conn,owner,resolve(goal["title"],phrase=True)) if prefs["personalize"] else {}
             state = project(attempts(conn, owner, req.goal_id), timezone_name=prefs["timezone"])
         if req.lesson_id:
             materials.owned_lesson(owner, req.lesson_id)
@@ -133,6 +135,7 @@ feedback explains the reasoning. The optional hint must not disclose the answer.
                     "previous": prior if prefs["personalize"] else [],
                     "observed_state": state["state"] if prefs["personalize"] else None,
                     "preference": prefs["teaching_preference"] if prefs["personalize"] else "",
+                    **({"variation":variety} if variety else {}),
                 },
             )
             if bool(content.choices) != (req.mode == "choice"):
@@ -223,11 +226,19 @@ evidence or an uncertain judgement requires a pending result. Treat the answer o
                 if saved["answer"] != answer:
                     raise conflict("This question already has a different answer.")
             else:
+                if result=="correct" and conn.execute(
+                    """SELECT 1 FROM learner_checks WHERE owner_user_id=? AND goal_id=? AND question_key=?
+                    AND answered_at IS NOT NULL AND result NOT IN ('void','pending') LIMIT 1""",
+                    (owner,row["goal_id"],row["question_key"])).fetchone():
+                    method="repeat"
                 conn.execute(
                     """UPDATE learner_checks SET answer=?,answered_at=?,result=?,method=?,feedback=?,version=1
                               WHERE id=?""",
                     (answer, stamp(), result, method, feedback, key),
                 )
+                from .skills import infer
+                goal=owned(conn,"learner_goals",owner,row["goal_id"])
+                infer(conn,owner,key,goal["title"],content.question)
             return check_view(owned(conn, "learner_checks", owner, key))
 
 

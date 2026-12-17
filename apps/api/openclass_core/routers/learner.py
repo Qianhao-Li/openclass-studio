@@ -5,8 +5,10 @@ from openclass_core.services.learner.continuity import default_review_here
 from fastapi import APIRouter, Depends, Response
 
 from openclass_core.studio_dependencies import current_user
-from openclass_core.services.learner import memory_store, memory_read, memory_history
+from openclass_core.services.learner import memory_store, memory_read, memory_history, memory_lifecycle
 from fastapi import Query
+from pydantic import BaseModel,Field
+from openclass_core.services.learner import skills,memory_media
 from openclass_core.services.learner import assessment, materials, records, review
 from openclass_core.services.learner.models import (
     AnswerInput,
@@ -61,6 +63,58 @@ def edit_memory(key: str, request: memory_store.NoteInput, user=Depends(current_
 @router.delete("/memory/notes/{key}")
 def delete_memory(key: str, version: int, user=Depends(current_user)):
     return memory_store.change(user.id, key, version=version)
+
+
+@router.post("/memory/notes/{key}/undo")
+def undo_memory(key: str, version: int, user=Depends(current_user)):
+    return memory_lifecycle.restore(user.id,key,version)
+
+
+@router.post("/memory/suggestions/{key}/decision")
+def decide_memory(key: str, request:memory_lifecycle.Decision, user=Depends(current_user)):
+    return memory_lifecycle.decide(user.id,key,request)
+
+
+@router.get("/memory/images")
+def list_memory_images(lesson_id:str,user=Depends(current_user)):
+    return memory_media.images(user.id,lesson_id)
+
+
+@router.get("/memory/images/{source_id}")
+def preview_memory_image(lesson_id:str,source_id:str,user=Depends(current_user)):
+    return memory_media.preview(user.id,lesson_id,source_id)
+
+
+@router.post("/memory/media/read")
+def read_memory_step(body:memory_media.Area,user=Depends(current_user)):
+    return memory_media.read(user.id,body)
+
+
+@router.post("/memory/media-grants")
+def review_memory_step(body:memory_media.Confirm,user=Depends(current_user)):
+    return memory_media.review(user.id,body)
+
+
+@router.delete("/memory/media-grants/{key}")
+def revoke_memory_step(key:str,user=Depends(current_user)):
+    return memory_media.revoke(user.id,key)
+
+
+class SkillLink(BaseModel):
+    skill:str=Field(default="",max_length=120)
+    family:str=Field(default="",max_length=120)
+    version:int=Field(ge=1)
+    fingerprint:str=Field(min_length=64,max_length=64)
+
+
+@router.get("/memory/skills")
+def skill_list(user=Depends(current_user)):
+    return skills.overview(user.id)
+
+
+@router.put("/memory/skills/{check}")
+def map_skill(check:str, body:SkillLink,user=Depends(current_user)):
+    return skills.approve(user.id,check,**body.model_dump())
 
 
 @router.get("/overview")

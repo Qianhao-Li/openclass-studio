@@ -221,13 +221,17 @@ def matching_exchange(owner, lesson, request, response):
         )
         if not node or node.user_message.strip() != request.message.strip():
             return None
+        from .memory_scope import inherited
+        from ..course_memory import attribution
+        imported=inherited(store,owner,archive,lesson)
+        if node.id in imported or attribution(node,owner)!="self":
+            return None
         ids = sequence_at_node(archive, lesson, node.id)
         pairs = []
         for node_id in reversed(ids[:-1]):
             m = archive.nodes[f"{lesson}/{node_id}"]
             if isinstance(m, RidocMessageNode):
-                from ..course_memory import attribution
-                if attribution(m, owner) != "self":
+                if m.id in imported or attribution(m, owner) != "self":
                     continue
                 pairs.append((m.id, m.user_message, m.assistant_message, m.created_at))
                 if len(pairs) == 8:

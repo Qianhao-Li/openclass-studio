@@ -388,6 +388,8 @@ class RidocWorkspaceStore(RidocHistoryMutationMixin):
             path = self.package_path(owner_user_id, package_id)
             if path.exists() or self._existing_index(owner_user_id, package_id):
                 raise RidocV3ConflictError('RIDOC package already exists')
+            from .learner.memory_scope import mark_import
+            mark_import(self, owner_user_id, archive)
             archive.revision = write_ridoc_v3(archive, path)
             return self._upsert_index(owner_user_id, path, archive)
 

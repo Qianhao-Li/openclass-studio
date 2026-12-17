@@ -68,6 +68,7 @@ attempt-date filter. Ask for weaknesses only when requested. Use evidence mistak
 
 
 def match_goals(owner, current, filters, zone):
+    from . import skills
     from .skill_match import describes, lesson_candidates
     from .store import visible
 
@@ -77,10 +78,12 @@ def match_goals(owner, current, filters, zone):
         if filters.topic
         else []
     )
+    names=skills.aliases(names)
     with connection() as conn:
+        links={r["id"] for r in skills.lookup(conn,owner,skills.resolve(filters.topic,phrase=True))} if filters.topic else set()
         adjacent = lesson_candidates(conn, owner, names)
         rows = conn.execute(
-            f"""SELECT c.goal_id,c.content_json,c.feedback,c.answered_at,c.result,c.hint_used FROM learner_checks c
+            f"""SELECT c.id,c.goal_id,c.content_json,c.feedback,c.answered_at,c.result,c.hint_used FROM learner_checks c
              JOIN learner_goals g ON c.goal_id=g.id AND c.owner_user_id=g.owner_user_id WHERE g.owner_user_id=? AND {clause}
              AND c.answered_at IS NOT NULL AND c.result NOT IN ('pending','void') AND c.method<>'step' ORDER BY c.answered_at DESC,c.id""",
             (owner, *args),
@@ -127,7 +130,7 @@ def match_goals(owner, current, filters, zone):
         linked = False
         if evidence:
             text += "\n" + json.loads(evidence["content_json"])["question"]
-        if names and not any(describes(n, text) for n in names):
+        if names and not (evidence and evidence["id"] in links) and not any(describes(n, text) for n in names):
             if goal["lesson_id"] not in adjacent:
                 continue
             linked = True
@@ -155,5 +158,5 @@ def match_goals(owner, current, filters, zone):
                 [*(index for index, _ in rank.most_common(20)), *range(len(items))]
             )
             items = [items[index] for index in indices]
-        items.sort(key=lambda i: i["lesson_match_only"])
+        items.sort(key=lambda i: (i["lesson_match_only"],not (i["id"] in recent and recent[i["id"]]["id"] in links)))
     return [{k: v for k, v in item.items() if k != "text"} for item in items[:20]]

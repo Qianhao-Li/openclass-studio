@@ -174,6 +174,8 @@ def process_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str
                 with ridoc_completion_guard(context):
                     if is_cancelled is not None and is_cancelled():
                         raise CodexTurnCancelledError('Chat turn was cancelled before its final commit')
+                    from .learner.memory_jobs import before_commit
+                    before_commit(user_id, result_lesson_id, package_id, transaction_id, request.message)
                     teaching_commit = commit_ridoc_turn_outcome(store, owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id, expected_revision=expected_revision, outcome=outcome)
                     if teaching_commit is not None:
                         teaching_turn.saved(teaching_commit.revision)

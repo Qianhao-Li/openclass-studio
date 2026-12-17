@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .store import connection, conflict, digest, encode, missing, new_key, stamp
+from . import memory_schema as schema
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS learner_memory_settings (
@@ -37,6 +38,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool
     collect: bool
+    transfer: bool | None = None
     expected_version: int = Field(ge=0)
     lesson_id: str | None = Field(default=None, min_length=1, max_length=200)
     paused: bool | None = None
@@ -44,7 +46,8 @@ class Settings(BaseModel):
 
 class NoteInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    kind: Literal["preference", "difficulty", "goal", "background"]
+    kind: Literal["preference", "difficulty", "goal", "background", "budget"]
+    expires_at: int | None = Field(default=None, gt=0, lt=253402300800)
     topic: str = Field(default="", max_length=80)
     content: str = Field(min_length=1, max_length=180)
     expected_version: int = Field(ge=0, default=0)
@@ -59,6 +62,7 @@ def available(conn):
 
 
 def ensure(conn):
+    schema.install(conn)
     if not available(conn):
         for statement in _SCHEMA.split(";"):
             if statement.strip():
@@ -78,6 +82,13 @@ def settings(conn, owner, lesson=None):
             collect=bool(row["collect"]),
             version=row["version"],
         )
+        if schema.present(conn):
+            flag = conn.execute(
+                "SELECT transfer FROM learner_memory_permissions WHERE owner_user_id=?",
+                (owner,),
+            ).fetchone()
+            if flag and flag[0]:
+                state["transfer"] = True
     if lesson:
         scope = conn.execute(
             "SELECT paused FROM learner_memory_lessons WHERE owner_user_id=? AND lesson_id=?",
@@ -99,6 +110,22 @@ def update_settings(owner, req):
         current = settings(conn, owner, req.lesson_id)
         if req.expected_version != current["version"]:
             raise conflict("Learning memory settings have changed. Reopen to refresh.")
+        if current["collect"] != req.collect or (
+            req.paused is not None and req.paused != current["paused"]
+        ):
+            schema.revoke(conn, owner)
+        if req.transfer is not None:
+            conn.execute(
+                """INSERT INTO learner_memory_permissions(owner_user_id,transfer) VALUES(?,?)
+              ON CONFLICT(owner_user_id) DO UPDATE SET transfer=excluded.transfer""",
+                (owner, req.transfer),
+            )
+            if req.transfer != current.get("transfer", False):
+                schema.revoke(conn, owner)
+        if not req.enabled:
+            conn.execute(
+                "DELETE FROM learner_memory_use WHERE owner_user_id=?", (owner,)
+            )
         conn.execute(
             """INSERT INTO learner_memory_settings VALUES(?,?,?,?,?)
             ON CONFLICT(owner_user_id) DO UPDATE SET enabled=excluded.enabled,collect=excluded.collect,
@@ -121,6 +148,8 @@ def update_settings(owner, req):
 
 
 def clear_receipts(conn, owner):
+    if schema.present(conn):
+        conn.execute("DELETE FROM learner_memory_use WHERE owner_user_id=?", (owner,))
     conn.execute(
         "UPDATE learner_memory_lessons SET used_json='[]' WHERE owner_user_id=?",
         (owner,),
@@ -146,7 +175,7 @@ def note(conn, owner, key):
     raise missing()
 
 
-def forget(conn, owner, row):
+def suppress(conn, owner, row):
     if row["node_id"]:
         conn.execute(
             "INSERT OR IGNORE INTO learner_forgotten VALUES(?,?,?)",
@@ -155,6 +184,22 @@ def forget(conn, owner, row):
     conn.execute(
         "INSERT OR IGNORE INTO learner_forgotten VALUES(?,?,?)",
         (owner, "memory", row["source_key"]),
+    )
+
+
+def forget(conn, owner, row):
+    suppress(conn, owner, row)
+    conn.execute(
+        "DELETE FROM learner_memory_revisions WHERE owner_user_id=? AND note_id=?",
+        (owner, row["id"]),
+    )
+    conn.execute(
+        "DELETE FROM learner_memory_signals WHERE owner_user_id=? AND topic=?",
+        (owner, row["topic"]),
+    )
+    conn.execute(
+        "DELETE FROM learner_memory_issued WHERE owner_user_id=? AND lesson_id=?",
+        (owner, row["lesson_id"]),
     )
     conn.execute(
         "DELETE FROM learner_memory_notes WHERE owner_user_id=? AND id=?",
@@ -169,8 +214,26 @@ def change(owner, key, req=None, *, version=None):
             row = note(conn, owner, key)
             if row["version"] != (req.expected_version if req else version):
                 raise conflict("This memory changed. Reopen to refresh.")
-            forget(conn, owner, row)
+            if req:
+                from .memory_lifecycle import backup
+
+                backup(conn, owner, row)
+                suppress(conn, owner, row)
+                conn.execute(
+                    "DELETE FROM learner_memory_notes WHERE owner_user_id=? AND id=?",
+                    (owner, key),
+                )
+            else:
+                forget(conn, owner, row)
         if req:
+            expiry = req.expires_at
+            if key and "expires_at" not in req.model_fields_set:
+                expiry = row["expires_at"]
+            if (req.kind == "budget" and not expiry) or (
+                expiry is not None and expiry <= time.time()
+            ):
+                raise conflict("Select a future end date")
+            facet = row["facet"] if key and row["kind"] == req.kind else "other"
             key = key or new_key("mem")
             conn.execute(
                 """INSERT INTO learner_memory_notes VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -183,11 +246,11 @@ def change(owner, key, req=None, *, version=None):
                     digest([key, req.expected_version]),
                     req.kind,
                     req.topic,
-                    "other",
+                    facet,
                     req.content,
                     stamp(),
                     req.expected_version + 1,
-                    None,
+                    expiry,
                 ),
             )
         bump(conn, owner)
@@ -207,21 +270,20 @@ def recent(conn, owner, limit=160):
     ]
 
 
-def record_use(conn, owner, lesson, entries):
+def record_use(conn, owner, lesson, entries, slot="", node=""):
+    ensure(conn)
     conn.execute(
-        """INSERT INTO learner_memory_lessons(owner_user_id,lesson_id,used_json,updated_at)
-        VALUES(?,?,?,?) ON CONFLICT(owner_user_id,lesson_id) DO UPDATE SET
-        used_json=excluded.used_json,updated_at=excluded.updated_at""",
-        (owner, lesson, encode(entries), stamp()),
+        """INSERT INTO learner_memory_use VALUES(?,?,?,?,?)
+        ON CONFLICT(owner_user_id,lesson_id,slot) DO UPDATE SET node=excluded.node,used=excluded.used""",
+        (owner, lesson, slot or lesson, node if slot else "", encode(entries)),
     )
 
 
-def last_use(conn, owner, lesson):
-    if not lesson or not available(conn):
+def last_use(conn, owner, lesson, slot="", node=""):
+    if not lesson or not schema.present(conn):
         return []
     row = conn.execute(
-        """SELECT used_json FROM learner_memory_lessons
-        WHERE owner_user_id=? AND lesson_id=? AND paused=0""",
-        (owner, lesson),
+        """SELECT used FROM learner_memory_use WHERE owner_user_id=? AND lesson_id=? AND slot=? AND node=?""",
+        (owner, lesson, slot or lesson, node),
     ).fetchone()
     return json.loads(row[0]) if row else []

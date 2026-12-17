@@ -21,12 +21,14 @@ import {
   useStudyText,
 } from "./common";
 import { StudyDesk } from "./desk";
+import { ProgressPanel, SuggestedStyle } from "./progress-panel";
 
 const types = {
   preference: "memoryPreference",
   background: "memoryBackground",
   goal: "memoryGoal",
   difficulty: "memoryDifficulty",
+  budget: "memoryBudget",
 } as const;
 const kinds = Object.keys(types) as MemoryKind[];
 type Context = { lesson?: string; model?: AIModelSelection | null };
@@ -76,18 +78,36 @@ function Editor({
   note?: MemoryNote;
   close: () => void;
   busy: boolean;
-  save: (value: Pick<MemoryNote, "kind" | "topic" | "content">) => void;
+  save: (
+    value: Pick<MemoryNote, "kind" | "topic" | "content" | "expires_at">,
+  ) => void;
 }) {
   const t = useStudyText();
   const [kind, setKind] = useState<MemoryKind>(note?.kind ?? "preference");
   const [topic, setTopic] = useState(note?.topic ?? "");
   const [content, setContent] = useState(note?.content ?? "");
+  const [end, setEnd] = useState(() => {
+    if (!note?.expires_at) return "";
+    const d = new Date(note.expires_at * 1000 - 1);
+    return [
+      d.getFullYear(),
+      String(d.getMonth() + 1).padStart(2, "0"),
+      String(d.getDate()).padStart(2, "0"),
+    ].join("-");
+  });
   return (
     <form
       className="grid gap-3 rounded-lg border border-stone-200 p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        save({ kind, topic: topic.trim(), content: content.trim() });
+        const date = end ? new Date(end + "T00:00:00") : null;
+        if (date) date.setDate(date.getDate() + 1);
+        save({
+          kind,
+          topic: topic.trim(),
+          content: content.trim(),
+          expires_at: date ? Math.floor(date.valueOf() / 1000) : null,
+        });
       }}
     >
       <label className={label}>
@@ -111,6 +131,16 @@ function Editor({
           maxLength={80}
           className={field}
           onChange={(e) => setTopic(e.target.value)}
+        />
+      </label>
+      <label className={label}>
+        {t("memoryEnd")}
+        <input
+          type="date"
+          className={field + " min-w-0"}
+          value={end}
+          onChange={(e) => setEnd(e.target.value)}
+          required={kind === "budget"}
         />
       </label>
       <label className={label}>
@@ -179,7 +209,10 @@ function Contents({ lesson, model }: Context) {
   if (!view) return <StudyStatus busy={!error} error={error} />;
   const s = view.settings;
   function toggle(
-    key: keyof Pick<MemorySettings, "enabled" | "collect" | "paused">,
+    key: keyof Pick<
+      MemorySettings,
+      "enabled" | "collect" | "paused" | "transfer"
+    >,
   ) {
     setNotice("");
     void cmd.run(async () => {
@@ -209,6 +242,15 @@ function Contents({ lesson, model }: Context) {
           onChange={() => toggle("collect")}
           disabled={cmd.busy}
         />
+        {s.enabled && (
+          <Switch
+            checked={!!s.transfer}
+            title={t("memoryTransfer")}
+            help={t("memoryTransferHelp")}
+            onChange={() => toggle("transfer")}
+            disabled={cmd.busy}
+          />
+        )}
         {lesson && (
           <Switch
             checked={s.paused}
@@ -254,6 +296,18 @@ function Contents({ lesson, model }: Context) {
             </ul>
           </Section>
         )}
+      {!!view.suggestions?.length && !s.paused && (
+        <Section title={t("memorySuggestions")}>
+          {view.suggestions.map((item) => (
+            <SuggestedStyle
+              key={item.id}
+              item={item}
+              version={s.version}
+              refresh={refresh}
+            />
+          ))}
+        </Section>
+      )}
       <Section title={t("memoryStored")}>
         <span id="memory-editor-start" className="scroll-mt-20" />
         {editing ? (
@@ -313,8 +367,24 @@ function Contents({ lesson, model }: Context) {
                     " · " +
                       t("memoryUntil") +
                       " " +
-                      new Date(n.expires_at * 1000).toLocaleDateString()}
+                      new Date(n.expires_at * 1000 - 1).toLocaleDateString()}
                 </span>
+                {n.can_undo && (
+                  <button
+                    type="button"
+                    disabled={cmd.busy}
+                    className="py-1 font-medium underline"
+                    onClick={() =>
+                      void cmd.run(async () => {
+                        await api.undoMemory(n);
+                        edit(null);
+                        await refresh();
+                      })
+                    }
+                  >
+                    {t("memoryUndo")}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={cmd.busy}
@@ -348,6 +418,12 @@ function Contents({ lesson, model }: Context) {
           ))}
         </ul>
       </Section>
+      <ProgressPanel
+        lesson={lesson}
+        model={model}
+        view={view}
+        refresh={refresh}
+      />
       {lesson && s.collect && !s.paused && (
         <Section title={t("memoryBackfill")}>
           {!model ? (

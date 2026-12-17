@@ -1,0 +1,281 @@
+{
+  "version": "2026.12.1",
+  "skills": [
+    {
+      "id": "number.change",
+      "names": {
+        "zh": "有向变化量",
+        "en": "signed change",
+        "fr": "variation algébrique"
+      },
+      "requires": [],
+      "aliases": [
+        "有向差",
+        "signed difference"
+      ]
+    },
+    {
+      "id": "linear.slope",
+      "names": {
+        "zh": "斜率",
+        "en": "slope",
+        "fr": "pente"
+      },
+      "requires": [
+        "number.change"
+      ],
+      "aliases": [
+        "直线斜率",
+        "slope of a straight line",
+        "直线的斜率",
+        "gradient of a line",
+        "slope of a line",
+        "pente d’une droite",
+        "pente d'une droite",
+        "coefficient directeur"
+      ]
+    },
+    {
+      "id": "linear.predict",
+      "names": {
+        "zh": "一次函数",
+        "en": "linear function",
+        "fr": "fonction affine"
+      },
+      "requires": [
+        "linear.slope"
+      ],
+      "aliases": [
+        "一次函数求值",
+        "线性函数",
+        "affine function"
+      ]
+    },
+    {
+      "id": "linear.pricing",
+      "names": {
+        "zh": "总价公式",
+        "en": "total cost formula",
+        "fr": "formule du coût total"
+      },
+      "requires": [
+        "linear.predict"
+      ],
+      "aliases": [
+        "计价公式"
+      ]
+    },
+    {
+      "id": "algebra.linear",
+      "names": {
+        "zh": "一元一次方程",
+        "en": "linear equation in one variable",
+        "fr": "équation du premier degré"
+      },
+      "requires": [],
+      "aliases": [
+        "one-variable linear equation",
+        "single-variable linear equation"
+      ]
+    },
+    {
+      "id": "statistics.weighted",
+      "names": {
+        "zh": "加权平均",
+        "en": "weighted average",
+        "fr": "moyenne pondérée"
+      },
+      "requires": [],
+      "aliases": [
+        "加权平均数",
+        "加权均值",
+        "weighted mean",
+        "等权平均与加权平均"
+      ]
+    },
+    {
+      "id": "geometry.square",
+      "names": {
+        "zh": "正方形周长",
+        "en": "perimeter of a square",
+        "fr": "périmètre du carré"
+      },
+      "requires": [],
+      "aliases": [
+        "正方形的周长",
+        "square perimeter"
+      ]
+    },
+    {
+      "id": "algebra.parameter",
+      "names": {
+        "zh": "含参不等式",
+        "en": "parametric inequality",
+        "fr": "inéquation à paramètre"
+      },
+      "requires": [],
+      "aliases": [
+        "含参数不等式",
+        "inequality with a parameter"
+      ]
+    },
+    {
+      "id": "physics.velocity_plot",
+      "names": {
+        "zh": "速度时间图",
+        "en": "velocity-time graph",
+        "fr": "graphique vitesse-temps"
+      },
+      "requires": [
+        "linear.slope"
+      ],
+      "aliases": [
+        "速度时间图像",
+        "速度时间图的斜率",
+        "速度时间图像的斜率",
+        "速度-时间图",
+        "速度随时间变化图",
+        "velocity vs time graph",
+        "velocity time graph",
+        "slope of a velocity-time graph",
+        "v-t 图像",
+        "v-t图像"
+      ]
+    },
+    {
+      "id": "physics.double_slit",
+      "names": {
+        "zh": "双缝干涉",
+        "en": "double-slit interference",
+        "fr": "interférences de Young"
+      },
+      "requires": [],
+      "aliases": [
+        "双缝干涉实验",
+        "double slit interference"
+      ]
+    },
+    {
+      "id": "physics.fringes",
+      "names": {
+        "zh": "亮纹间距",
+        "en": "fringe spacing",
+        "fr": "interfrange"
+      },
+      "requires": [
+        "physics.double_slit"
+      ],
+      "aliases": [
+        "明纹间距",
+        "interfringe distance"
+      ]
+    },
+    {
+      "id": "english.past",
+      "subjects": ["English grammar", "英语语法", "grammaire anglaise", "英语", "English", "anglais"],
+      "names": {
+        "zh": "一般过去时",
+        "en": "simple past",
+        "fr": "prétérit anglais"
+      },
+      "requires": [],
+      "aliases": [
+        "英语过去时",
+        "过去时",
+        "past simple",
+        "simple past tense",
+        "English simple past",
+        "prétérit",
+        "passé simple anglais"
+      ]
+    },
+    {
+      "id": "biology.capture",
+      "names": {
+        "zh": "标记重捕法",
+        "en": "mark and recapture",
+        "fr": "capture-marquage-recapture"
+      },
+      "requires": [],
+      "aliases": [
+        "mark-recapture",
+        "标志重捕法"
+      ]
+    },
+    {
+      "id": "biology.capacity",
+      "names": {
+        "zh": "环境容纳量",
+        "en": "carrying capacity",
+        "fr": "capacité de charge"
+      },
+      "requires": [],
+      "aliases": [
+        "种群增长曲线"
+      ]
+    },
+    {
+      "id": "chemistry.solubility",
+      "names": {
+        "zh": "溶度积",
+        "en": "solubility product",
+        "fr": "produit de solubilité"
+      },
+      "requires": [],
+      "aliases": [
+        "溶度积常数",
+        "solubility product constant"
+      ]
+    },
+    {
+      "id": "chemistry.complex",
+      "names": {
+        "zh": "配位平衡",
+        "en": "complexation equilibrium",
+        "fr": "équilibre de complexation"
+      },
+      "requires": [],
+      "aliases": [
+        "络合平衡"
+      ]
+    },
+    {
+      "id": "chemistry.ph",
+      "names": {
+        "zh": "沉淀分离",
+        "en": "selective precipitation",
+        "fr": "précipitation sélective"
+      },
+      "requires": [
+        "chemistry.solubility"
+      ],
+      "aliases": [
+        "分步沉淀"
+      ]
+    },
+    {
+      "id": "data.evidence",
+      "names": {
+        "zh": "观察记录的证据强度",
+        "en": "reliability of observations",
+        "fr": "fiabilité des observations"
+      },
+      "requires": [],
+      "aliases": [
+        "证据可靠性"
+      ]
+    },
+    {
+      "id": "biology.conservation",
+      "names": {
+        "zh": "物种保护",
+        "en": "species conservation",
+        "fr": "conservation des espèces"
+      },
+      "requires": [],
+      "aliases": [
+        "保护生物学"
+      ]
+    }
+  ]
+}

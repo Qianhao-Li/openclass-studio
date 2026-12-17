@@ -132,7 +132,11 @@ def _initialize(conn):
 
 @contextmanager
 def _database(path, write, owner):
-    conn = sqlite3.connect(path, timeout=15)
+    from .memory_access import read_deadline, remaining
+    bounded_read = not write and read_deadline()
+    conn = sqlite3.connect(path, timeout=remaining() if bounded_read else 15)
+    if bounded_read:
+        conn.set_progress_handler(lambda: int(remaining() <= 0), 5000)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys=ON")
