@@ -9,10 +9,13 @@
   }
 
   [data-board-layout] > div {
-    width: 100%;
+    /* The frame contains the transformed sheet, so both edges remain reachable
+       when a manual zoom makes the sheet wider than the available viewport. */
+    --board-side: 12px;
+    width: max(100%, calc(var(--board-fit-pixels, 0) * 1px + 2 * var(--board-side)));
     min-width: 0;
     --board-gutter: clamp(10px, 2.5cqw, 32px);
-    padding: var(--board-gutter) 12px;
+    padding: var(--board-gutter) var(--board-side);
     height: calc(var(--board-fit-height, 0px) + 2 * var(--board-gutter));
     justify-content: center;
     align-items: flex-start;
@@ -38,7 +41,6 @@
     background: color-mix(in srgb, var(--ring) 14%, var(--surface));
     border-color: color-mix(in srgb, var(--ring) 60%, var(--border));
     color: var(--foreground);
-    cursor: default;
   }
 
   .word-editor__auto-layout[aria-pressed="false"]:hover {
