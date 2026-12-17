@@ -48,6 +48,13 @@ def _extend(base, blocks):
     return rebuild_document_from_content_json(base, tree)
 
 
+def schedule(archive, lid, script):
+    """Use the same sequence of retained and edited events for review and commit."""
+    original = branch_sequence(archive, lid)
+    nodes = [archive.nodes[f"{lid}/{k}"] for k in original]
+    return original, list(_schedule(nodes, script))
+
+
 def _schedule(nodes, script):
     # Existing C actions stay at their original reading position. Never move an
     # exchange across different board states under a text-only authorization.
@@ -119,10 +126,8 @@ def prepare(turn, script, increments):
     upgrade_archive(archive)
     graph = archive.package.lessons[lid]
     branch = graph.branches[graph.current_branch]
-    original = branch_sequence(archive, lid)
+    original, plan = schedule(archive, lid, script)
     refs = branch_replay(archive, lid)["document_refs"]
-    nodes = [archive.nodes[f"{lid}/{k}"] for k in original]
-    plan = list(_schedule(nodes, script))
     start = next(
         (i for i, (old, index) in enumerate(plan) if index is not None or old.id != original[i]), None
     )
