@@ -1,3 +1,4 @@
+import { streamRequest } from "../../../packages/studio-ui/src/lib/api";
 import { markdownToChatHtml } from "../../../packages/studio-ui/src/lib/markdown";
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
@@ -1039,4 +1040,55 @@ test("the multi-node switch is opt in and remembers the local choice",async ({pa
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
+});
+
+test("a compact chat final restores every snapshot before dispatch and preserves the saved revision", async () => {
+  const originalFetch = globalThis.fetch;
+  const key = "a".repeat(64);
+  const board = { id: "page", title: "原理", content_text: "📐", content_html: "<p>📐</p>", content_json: {}, page_settings: {} };
+  const ref = { $history_document_ref: key };
+  const wire = {
+    ridoc_revision: "v2", lesson_arranged: true, chatbot_message: "已保存",
+    course_view: {
+      document_order: [key], document_table: { [key]: board },
+      course_package: { ridoc_revision: "v2", lessons: [{ board_document: ref, history_graph: {
+        commits: [{ id: "old", snapshot: ref, metadata: { arbitrary: ref } }, { id: "new", snapshot: ref }],
+        branches: { main: { replay_documents: { old: ref, new: ref } } },
+      } }] },
+    },
+  };
+  let requestView = "";
+  globalThis.fetch = async (_url, init) => {
+    requestView = new Headers(init?.headers).get("X-OpenClass-History-View") ?? "";
+    const data = new TextEncoder().encode("event: final\ndata: " + JSON.stringify(wire) + "\n\n");
+    const cut = data.indexOf(0xf0) + 1;
+    return new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(data.slice(0, cut));
+        controller.enqueue(data.slice(cut));
+        controller.close();
+      },
+    }));
+  };
+  try {
+    const delivered: unknown[] = [];
+    const receive = () => streamRequest("/test/chat/stream", {}, { onFinal: final => { delivered.push(final); } });
+    const final = await receive();
+    expect(requestView).toBe("chat-v1");
+    expect(delivered).toEqual([final]);
+    expect(final.lesson_arranged).toBe(true);
+    expect(final.ridoc_revision).toBe("v2");
+    expect(final.course_package.ridoc_revision).toBe("v2");
+    const lesson = final.course_package.lessons[0];
+    expect(lesson.board_document).toEqual(board);
+    expect(lesson.history_graph.commits[0].metadata?.arbitrary).toEqual(ref);
+    expect(lesson.history_graph.commits[1].snapshot).toBe(lesson.board_document);
+    expect(lesson.history_graph.branches.main.replay_documents?.old).toBe(lesson.board_document);
+    expect(lesson.history_graph.branches.main.replay_documents?.new).toBe(lesson.board_document);
+    wire.course_view.document_table = {};
+    await expect(receive()).rejects.toThrow();
+    expect(delivered).toEqual([final]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
