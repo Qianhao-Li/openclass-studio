@@ -25,10 +25,12 @@ def read_deadline():
 
 def bounded(fn, *args, default=None):
     """Never queue work behind a stuck archive read. No worker writes."""
-    timeout = remaining()
+    # Optional reads must leave room for the final permission and evidence-version check.
+    timeout = max(0.0, remaining() - min(0.05, schema.READ_SECONDS * 0.25))
     if not timeout or not _CAPACITY.acquire(False):
         return default
-    context = copy_context()
+    with budget(timeout):
+        context = copy_context()
     try:
         work = _READERS.submit(context.run, fn, *args)
     except Exception:

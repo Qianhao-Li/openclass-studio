@@ -102,8 +102,14 @@ def extract(owner, req):
         )
         if batch(owner, req.lesson_id, req.offset)[2]["token"] != req.token:
             raise conflict("The selected history changed during processing.")
-        with connection(True, owner=owner) as conn:
-            if settings(conn, owner, req.lesson_id) != state:
+        from .memory_sources import locked_sources
+
+        expected = [(s.node, s.fingerprint) for s in rows]
+        with (
+            locked_sources(owner, req.lesson_id, expected) as valid,
+            connection(True, owner=owner) as conn,
+        ):
+            if not valid or settings(conn, owner, req.lesson_id) != state:
                 raise conflict("Memory permissions changed.")
             count = 0
             for item in sorted(output.items, key=lambda i: i.index):

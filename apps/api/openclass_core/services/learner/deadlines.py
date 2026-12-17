@@ -99,7 +99,15 @@ def decide(owner, key, req):
                 ZoneInfo(row["zone"]),
             ).timestamp()
         )
-    with connection(True, owner=owner) as db:
+    from .memory_sources import locked_sources
+
+    expected = [(row["node_id"], row["fingerprint"])]
+    with (
+        locked_sources(owner, row["lesson_id"], expected) as valid,
+        connection(True, owner=owner) as db,
+    ):
+        if not valid:
+            raise missing()
         state = settings(db, owner, row["lesson_id"])
         if (
             not state["collect"]
