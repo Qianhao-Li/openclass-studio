@@ -7,8 +7,9 @@ from contextvars import copy_context
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from time import perf_counter
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 from fastapi.responses import StreamingResponse
+from openclass_core.services.chat_stream_transport import chat_stream_response, final_payload
 from openclass_core.services.lesson_access import authorize_lesson
 from openclass_core.models import AgentActivityEvent, ChatCancellationRequest, ChatRequest, ChatResponse, UserView, new_id, now_iso
 from openclass_core.studio_dependencies import current_user
@@ -75,7 +76,7 @@ def _document_delta_chunks(document_text: str) -> Iterator[str]:
     for start in range(0, len(document_text), chunk_size):
         yield document_text[start:start + chunk_size]
 
-def _start_chat_stream(lesson_id: str, request: ChatRequest, *, user_id: str, events=None):
+def _start_chat_stream(lesson_id: str, request: ChatRequest, *, user_id: str, events=None, compact: bool = False):
     if events is None:
         events = queue.Queue()
     consumer_connected = threading.Event()
@@ -191,7 +192,7 @@ def _start_chat_stream(lesson_id: str, request: ChatRequest, *, user_id: str, ev
                 emit_missing_visible_deltas(response)
                 emit_agent_activity(response)
                 state.final_enqueued = True
-                emit('final', response.model_dump(mode='json'))
+                emit('final', final_payload(response, compact))
                 _log_stream_lifecycle(state, 'stream_final_sent' if consumer_connected.is_set() else 'background_process_completed', elapsed_ms=_elapsed_ms_since(state.started_at))
             except CodexTurnCancelledError:
                 _log_stream_lifecycle(state, 'stream_cancelled', elapsed_ms=_elapsed_ms_since(state.started_at))
@@ -216,7 +217,7 @@ def _finish_stream_consumer(consumer_connected: threading.Event, state: ChatStre
     if not state.final_yielded and (not state.error_enqueued):
         _log_stream_lifecycle(state, 'stream_disconnected_background_continues', elapsed_ms=_elapsed_ms_since(state.started_at))
 
-async def _async_chat_stream_events(lesson_id: str, request: ChatRequest, *, user_id: str):
+async def _async_chat_stream_events(lesson_id: str, request: ChatRequest, *, user_id: str, compact: bool = False):
     """SSE waits do not borrow the synchronous HTTP request thread pool."""
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
@@ -229,7 +230,7 @@ async def _async_chat_stream_events(lesson_id: str, request: ChatRequest, *, use
                     loop.call_soon_threadsafe(events.put_nowait, value)
                 except RuntimeError:
                     pass
-    _, consumer_connected, state = _start_chat_stream(lesson_id, request, user_id=user_id, events=EventBridge())
+    _, consumer_connected, state = _start_chat_stream(lesson_id, request, user_id=user_id, events=EventBridge(), compact=compact)
     try:
         while True:
             try:
@@ -258,8 +259,16 @@ def model_run_history(lesson_id: str, limit: int=Query(default=500, ge=1, le=200
     return {'lesson_id': lesson_id, **history}
 
 @router.post('/api/lessons/{lesson_id}/chat/stream')
-def stream_chat_on_lesson(lesson_id: str, request: ChatRequest, user: UserView=Depends(current_user)) -> StreamingResponse:
-    return StreamingResponse(_async_chat_stream_events(lesson_id, request, user_id=user.id), media_type='text/event-stream', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+def stream_chat_on_lesson(
+    lesson_id: str,
+    request: ChatRequest,
+    user: UserView = Depends(current_user),
+    history_view: str = Header(default="", alias="X-OpenClass-History-View"),
+    accept_encoding: str = Header(default="", alias="Accept-Encoding"),
+) -> StreamingResponse:
+    compact = history_view == "chat-v1"
+    events = _async_chat_stream_events(lesson_id, request, user_id=user.id, compact=compact)
+    return chat_stream_response(events, compact, accept_encoding)
 
 @router.post('/api/lessons/{lesson_id}/chat/cancel')
 def cancel_stream_chat_on_lesson(lesson_id: str, request: ChatCancellationRequest, user: UserView=Depends(current_user)) -> dict[str, object]:

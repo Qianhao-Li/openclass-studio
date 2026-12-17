@@ -3,21 +3,12 @@ from __future__ import annotations
 from typing import Any
 import gzip
 from starlette.responses import JSONResponse, Response
+from openclass_core.services.json_transport import accepts_gzip
 from openclass_core.services.ridoc_v3 import content_hash
 
 def compact_history_response(value: dict[str, Any], accept_encoding: str) -> Response:
     response = JSONResponse(value, headers={'Cache-Control': 'no-store', 'Vary': 'X-OpenClass-History-View, Accept-Encoding'})
-    accepts_gzip = False
-    if isinstance(accept_encoding, str):
-        for item in accept_encoding.lower().split(','):
-            parts = [part.strip() for part in item.split(';')]
-            if parts[0] == 'gzip':
-                try:
-                    quality = next((float(part[2:]) for part in parts[1:] if part.startswith('q=')), 1.0)
-                    accepts_gzip = 0 < quality <= 1
-                except ValueError:
-                    pass
-    if accepts_gzip and len(response.body) >= 1024:
+    if accepts_gzip(accept_encoding) and len(response.body) >= 1024:
         body = gzip.compress(response.body, compresslevel=1, mtime=0)
         return Response(body, media_type='application/json', headers={'Cache-Control': 'no-store', 'Content-Encoding': 'gzip', 'Vary': 'X-OpenClass-History-View, Accept-Encoding'})
     return response

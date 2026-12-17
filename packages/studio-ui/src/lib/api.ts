@@ -1,3 +1,4 @@
+import { decodeCourseView, type CourseViewTransport } from "./course-view-transport";
 import { resolveImport, type SourceReceipt } from "./source-import-receipts";
 import { BoardValidationRequestError, boardValidationFailure, type BoardValidationFailure } from "./board-validation";
 import { studioApiPath } from "./studio-api-scope";
@@ -517,6 +518,11 @@ function handleChatStreamBlock(block: string, handlers: ChatStreamHandlers) {
     return;
   }
   if (parsed.event === "final") {
+    if ("course_view" in payload) {
+      const { course_view, ...rest } = payload;
+      handlers.onFinal?.({ ...rest, course_package: decodeCourseView(course_view as CourseViewTransport) } as ChatResponse);
+      return;
+    }
     handlers.onFinal?.(payload as unknown as ChatResponse);
     return;
   }
@@ -545,7 +551,7 @@ export async function streamRequest(
   try {
     response = await fetch(`${getApiBase()}${path}`, {
       method: "POST",
-      headers: authHeaders({ "Content-Type": "application/json" }),
+      headers: authHeaders({ "Content-Type": "application/json", "X-OpenClass-History-View": "chat-v1" }),
       body: JSON.stringify(payload),
       cache: "no-store",
       credentials: "include",
