@@ -182,6 +182,9 @@ class BoardStages(Workspace):
 teaching objective, in its language. Together they must be readable from top to bottom. No transcript,
 repeating earlier steps, HTML, asset URLs, invented references or commands. Use real delimited LaTeX.
 Return one nonempty string per goal in order using write_stages. Stop after acceptance.
+If original_increments are provided, edit each corresponding increment in place. Preserve every unaffected fact,
+calculation, formula and example. Do not invent replacements for previous examples. Omit automatic section
+numbering unless requested, since increments may be placed between existing paragraphs.
 Keep each increment self-contained. Use $...$ for inline math and $$...$$ on separate lines for display math.
 Keep percentages and currency in normal prose outside equations. Never use bare TeX controls or broken delimiters.
 If a validation error is present, rewrite only this increment using simple equivalent notation and plain prose."""
@@ -217,7 +220,7 @@ def _freeze(turn, key, payload):
     return turn.load(identity)
 
 
-def stages(turn, script, adapter, document, opts, prior=(), repair=None):
+def stages(turn, script, adapter, document, opts, prior=(), repair=None, previous=None):
     goals = [(i, s.board_goal.strip()) for i, s in enumerate(script.steps) if s.board_goal.strip()]
     if not goals:
         return {}
@@ -247,6 +250,7 @@ def stages(turn, script, adapter, document, opts, prior=(), repair=None):
             route="append",
             previous_stages=list(prior),
             validation_error=repair,
+            original_increments=previous if previous and any(previous) else None,
             sheet=sheet.model_dump(mode="json"),
         ),
     )

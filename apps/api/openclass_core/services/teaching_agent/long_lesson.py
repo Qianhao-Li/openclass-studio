@@ -212,8 +212,13 @@ def _boards(job, adapter, document, opts):
         job.save("board")
         _notify(job, opts["activity"])
         selected = Script(steps=[Exchange.model_validate(d["steps"][i]) for i in indices])
-        earlier = [v[-1000:] for k, v in d["boards"].items() if int(k) < indices[0]]
-        increments = stages(job.turn, selected, adapter, document, opts, prior=earlier[-2:], repair=repair)
+        earlier = [d["boards"][k][-1000:] for k in sorted(d["boards"], key=int) if int(k) < indices[0]]
+        previous = [d.get("board_originals", {}).get(str(i), "") for i in indices]
+        increments = stages(
+            job.turn, selected, adapter, document, opts, prior=earlier[-2:], repair=repair, previous=previous
+        )
+        for i in indices:
+            d.get("board_originals", {}).pop(str(i), None)
         d.pop("repair", None)
         d["boards"].update({str(indices[i]): text for i, text in increments.items()})
         job.save("board")

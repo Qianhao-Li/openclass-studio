@@ -414,3 +414,26 @@ def test_retry_an_overfull_board_batch_without_an_extra_commit(pair, monkeypatch
     assert resp.lesson_arranged
     assert [n.kind for n in _path(pair)] == ["C", "M", "C", "M", "M", "C", "M"]
     assert any("board_goal_count" in str(p) for p in teacher.payloads)
+
+
+def test_board_reviewer_keeps_the_original_stage_and_facts_during_targeted_repair(pair, monkeypatch):
+    monkeypatch.setenv("OPENCLASS_ARRANGEMENT_BATCH_SIZE", "2")
+    actions = [
+        _plan(3, size=2),
+        _append(1, 2, True),
+        ("write_stages", dict(markdown=["The ticket costs 30 USD."])),
+        _append(3, 1),
+        (
+            "review_lesson",
+            dict(verdict="revise", fixes=[dict(index=1, board_goal="Correct the currency to EUR.")]),
+        ),
+        ("write_stages", dict(markdown=["The ticket costs 30 EUR."])),
+        _accept(),
+    ]
+    resp, teacher, _ = _run(
+        pair, monkeypatch, actions, "新增3组问答并写板书", "add", "stage-source", "写板书"
+    )
+    assert resp.lesson_arranged
+    assert teacher.payloads[-2]["frozen"]["original_increments"] == ["The ticket costs 30 USD."]
+    c, a, _ = _scope(pair)
+    assert "30 EUR" in branch_replay(a, c.lesson_id)["document"].content_text
