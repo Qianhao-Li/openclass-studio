@@ -155,7 +155,7 @@ def strategy():
 
 
 def finish(turn, request, response):
-    if not request.turn_id or not getattr(response, "turn_decision", None):
+    if getattr(response, "lesson_arranged", False) or not request.turn_id or not getattr(response, "turn_decision", None):
         return
     signal = turn.signal
     source = confirmed(turn.owner, turn.lesson, request, response)

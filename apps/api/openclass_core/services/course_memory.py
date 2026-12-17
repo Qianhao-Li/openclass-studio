@@ -17,6 +17,10 @@ HISTORY_POLICY = (
 
 def attribution(node, actor):
     meta = node.decision_metadata
+    if (meta.get("user_message_origin") == "authored_learning_prompt"
+            or getattr(node, "assistant_source", "").startswith(("external_authored_", "pi_authored_"))
+            or meta.get("arranged_from")):
+        return "contributor"
     provenance = meta.get("node_provenance") or {}
     author = provenance.get("contributor") if isinstance(provenance, dict) else None
     identity = meta.get("author_user_id") or (author.get("user_id") if isinstance(author, dict) else None)

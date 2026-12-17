@@ -38,6 +38,7 @@ class Turn:
     context: object
     archive: object
     request: object
+    arrangement: object | None = None
     additional: dict = field(default_factory=dict)
     pending: str = ""
     consumed: str = ""

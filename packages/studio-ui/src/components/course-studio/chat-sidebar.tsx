@@ -1,5 +1,5 @@
 import { ReferenceRole, courseSources } from "./course-context-sources";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import clsx from "clsx";
 import {
   AudioLines,
@@ -429,6 +429,16 @@ function CodexLiveLoadingMessage({
   );
 }
 
+const multiKey = "openclass.studio.multiNodeEditing";
+function subscribeMultiNode(update: () => void) {
+  window.addEventListener("storage", update);
+  window.addEventListener(multiKey, update);
+  return () => {
+    window.removeEventListener("storage", update);
+    window.removeEventListener(multiKey, update);
+  };
+}
+
 type CourseStudioChatSidebarProps = {
   attachmentsDisabled?: boolean;
   packageId: string;
@@ -558,6 +568,7 @@ export function CourseStudioChatSidebar({
   onAdjustComposerHeight,
   onError,
 }: CourseStudioChatSidebarProps) {
+  const multi = useSyncExternalStore(subscribeMultiNode, () => localStorage.getItem(multiKey) === "on", () => false);
   const courseBasis = useMemo(() => new Map(activeLesson.history_graph.commits.map(commit =>
     [commit.id, courseSources(commit.metadata?.course_context_sources)])), [activeLesson.history_graph.commits]);
   const api = useStudioApi();
@@ -621,6 +632,18 @@ export function CourseStudioChatSidebar({
             onSubmitChat={onSubmitChat}
             targetCommitId={targetCommitId}
           />
+          {!isPreviewMode && !readOnly && (
+            <label className="flex items-center justify-between gap-3 text-xs font-medium text-gray-800">
+              {typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")
+                ? "允许 AI 一次编辑多个节点" : "Allow AI to edit multiple nodes on request"}
+              <input type="checkbox" role="switch" className="h-5 w-9 cursor-pointer appearance-none rounded-full bg-gray-300 p-0.5 before:block before:h-4 before:w-4 before:rounded-full before:bg-white checked:bg-emerald-700 checked:before:translate-x-4 focus-visible:outline-2 disabled:opacity-50"
+                checked={multi} disabled={isChatBusy}
+                onChange={event => {
+                  localStorage.setItem(multiKey, event.target.checked ? "on" : "off");
+                  window.dispatchEvent(new Event(multiKey));
+                }} />
+            </label>
+          )}
           <div className="space-y-5">
             {previewCommit ? (
               <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-xs leading-6 text-violet-800">
