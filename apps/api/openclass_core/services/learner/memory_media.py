@@ -14,7 +14,7 @@ from openclass_core.services import workspace_state
 from openclass_core.services.ai_execution_adapter import build_ai_execution_adapter
 from openclass_core.services.ai_model_catalog import text_model_supports_image_inputs
 from openclass_core.services.source_evidence_store import source_evidence_store
-from . import assessment, classroom, skills
+from . import assessment, classroom, skills, work_regions
 from .memory_store import settings, ensure, bump
 from .memory_schema import present
 from .store import connection, conflict, missing, digest, encode, lock, stamp
@@ -43,7 +43,24 @@ class Area(BaseModel):
         return self
 
 
+class Purpose(Area):
+    expected_version: int = Field(ge=0)
+
+
 class Confirm(Area):
+    attempt_id: str = Field(default="", max_length=140)
+    attempt_version: int | None = Field(default=None, ge=1)
+    criterion: Literal[
+        "whole",
+        "concept",
+        "interpretation",
+        "units",
+        "direction",
+        "calculation",
+        "diagnose",
+    ] = "whole"
+    new_attempt: str = Field(default="", max_length=72)
+
     question: str = Field(min_length=1, max_length=800)
     transcription: str = Field(min_length=1, max_length=600)
     skill: str = Field(min_length=1, max_length=100)
@@ -173,29 +190,6 @@ def read(owner, req):
     return Reading.model_validate(result.output_parsed)
 
 
-def watch_source(db):
-    # Invalidate the derived assessment in the same transaction as removal or replacement.
-    if not present(db, "source_ingestions"):
-        raise missing()
-    for suffix, operation, condition in [
-        ("delete", "DELETE", ""),
-        (
-            "update",
-            "UPDATE OF metadata_json,owner_user_id,package_id",
-            """WHEN NEW.owner_user_id<>OLD.owner_user_id OR NEW.package_id<>OLD.package_id
-          OR json_extract(NEW.metadata_json,'$.content_hash') IS NOT json_extract(OLD.metadata_json,'$.content_hash')
-          OR json_extract(NEW.metadata_json,'$.source_version') IS NOT json_extract(OLD.metadata_json,'$.source_version')""",
-        ),
-    ]:
-        db.execute(f"""CREATE TRIGGER IF NOT EXISTS learner_region_{suffix} BEFORE {operation} ON source_ingestions {condition}
-        BEGIN
-            UPDATE learner_checks SET result='void',version=version+1
-              WHERE owner_user_id=OLD.owner_user_id AND id IN (SELECT check_id FROM learner_memory_media
-              WHERE owner_user_id=OLD.owner_user_id AND source_id=OLD.id);
-            DELETE FROM learner_memory_media WHERE owner_user_id=OLD.owner_user_id AND source_id=OLD.id;
-        END""")
-
-
 def review(owner, req):
     if (
         not req.confirmed
@@ -204,12 +198,27 @@ def review(owner, req):
     ):
         raise HTTPException(422, "Confirm your transcription and the skill first")
     area = encode(req.bounds)
-    key = digest([req.lesson_id, req.source_id, req.fingerprint, area])
+    if req.attempt_id and req.new_attempt:
+        raise conflict("Choose a supplement or a new attempt")
+    identity = [req.lesson_id, req.source_id, req.fingerprint, area]
+    if req.attempt_id or req.new_attempt:
+        identity.append(req.attempt_id or req.new_attempt)
+    key = digest(identity)
     with lock(owner, key):
         region(owner, req)
         with connection() as db:
             initial = settings(db, owner, req.lesson_id)
+            use = work_regions.version(db, owner, req)
             if req.retain:
+                work_regions.supplement(db, owner, req)
+                if (
+                    present(db, "learner_memory_media")
+                    and db.execute(
+                        "SELECT id FROM learner_memory_media WHERE owner_user_id=? AND id=?",
+                        (owner, key),
+                    ).fetchone()
+                ):
+                    raise conflict("Already recorded")
                 if (
                     not initial["collect"]
                     or initial["paused"]
@@ -244,7 +253,9 @@ def review(owner, req):
             ensure(db)
             if settings(db, owner, req.lesson_id) != initial:
                 raise conflict("Memory authorization changed")
-            watch_source(db)
+            if work_regions.version(db, owner, req) != use:
+                raise conflict("Image use changed")
+            work_regions.watch_source(db)
             live = db.execute(
                 """SELECT metadata_json FROM source_ingestions
                 WHERE owner_user_id=? AND id=?""",
@@ -259,26 +270,43 @@ def review(owner, req):
             ).fetchone():
                 raise conflict("Assessment already exists")
             good = result.result == "correct"
-            check = classroom.record(
-                db,
-                owner,
-                lesson=req.lesson_id,
-                goal_key="area-" + key,
-                title=skill,
-                request_key="area-" + key,
-                fingerprint=digest([key, req.skill]),
-                content=dict(
-                    question=skill, choices=[], reference="", hint="", feedback=""
-                ),
-                answer="",
-                result="partial" if good else "incorrect",
-                method="step" if good else "rubric",
-                assisted=False,
-                feedback="",
-                language=req.language,
-                time=stamp(),
-            )
-            skills.link(db, owner, check, req.skill)
+            linked = work_regions.supplement(db, owner, req)
+            if linked:
+                if good != (linked["result"] in ("correct", "partial")):
+                    return dict(summary, disputed=True)
+                check = linked["id"]
+            else:
+                check = classroom.record(
+                    db,
+                    owner,
+                    lesson=req.lesson_id,
+                    goal_key="area-" + key,
+                    title=skill,
+                    request_key="area-" + key,
+                    fingerprint=digest([key, req.skill]),
+                    content=dict(
+                        question=skill, choices=[], reference="", hint="", feedback=""
+                    ),
+                    answer="",
+                    result="partial" if good else "incorrect",
+                    method="step" if good else "rubric",
+                    assisted=False,
+                    feedback="",
+                    language=req.language,
+                    time=stamp(),
+                )
+                skills.link(
+                    db,
+                    owner,
+                    check,
+                    req.skill,
+                    criterion=req.criterion,
+                    origin="region",
+                )
+                db.execute(
+                    "INSERT INTO learner_memory_attempts VALUES(?,?,?,?)",
+                    (owner, req.lesson_id, key, check),
+                )
             db.execute(
                 "INSERT INTO learner_memory_media VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (
@@ -295,26 +323,15 @@ def review(owner, req):
                 ),
             )
             bump(db, owner)
-        return dict(summary, retained=True, id=key)
+        return dict(
+            summary, retained=True, id=key, attempt_id=check, supplement=bool(linked)
+        )
 
 
 def revoke(owner, key):
     with connection(True, owner=owner) as db:
         if not present(db):
             raise missing()
-        row = db.execute(
-            "SELECT check_id FROM learner_memory_media WHERE id=? AND owner_user_id=?",
-            (key, owner),
-        ).fetchone()
-        if not row:
-            raise missing()
-        db.execute(
-            "UPDATE learner_checks SET result='void',version=version+1 WHERE owner_user_id=? AND id=?",
-            (owner, row[0]),
-        )
-        db.execute(
-            "DELETE FROM learner_memory_media WHERE id=? AND owner_user_id=?",
-            (key, owner),
-        )
+        work_regions.remove(db, owner, key)
         bump(db, owner)
     return {"removed": True}

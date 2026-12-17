@@ -3,7 +3,13 @@
 import { useInterfaceLanguage } from "../../contexts/interface-language-context";
 import { useState } from "react";
 import type { AIModelSelection } from "../../types";
-import type { MemoryView, SkillView, WorkRegion } from "../../lib/learner-api";
+import { PointPicker, points } from "./memory-controls";
+import type {
+  AssessmentPoint,
+  MemoryView,
+  SkillView,
+  WorkRegion,
+} from "../../lib/learner-api";
 import {
   button,
   field,
@@ -133,13 +139,16 @@ function LinkAttempt({
     cmd = useCommand();
   const [chosen, pick] = useState(""),
     [skill, setSkill] = useState(""),
+    [criterion, setCriterion] = useState<AssessmentPoint>("whole"),
     [family, setFamily] = useState(""),
     [saved, mark] = useState(false);
   const record = data.checks.find((c) => c.id === chosen);
   return (
     <div className={itemStyle}>
       <h4 className="font-semibold">{t("linkAttempt")}</h4>
-      <p className="text-xs">{t("linkHelp")}</p>
+      <p className="text-xs">
+        {t("linkHelp")} {t("pendingCourseOnly")}
+      </p>
       <label className={itemStyle}>
         {t("pickAnswer")}
         <select
@@ -149,6 +158,10 @@ function LinkAttempt({
             pick(e.target.value);
             setSkill(
               data.checks.find((c) => c.id === e.target.value)?.skill ?? "",
+            );
+            setCriterion(
+              data.checks.find((c) => c.id === e.target.value)?.criterion ??
+                "whole",
             );
             setFamily("");
             mark(false);
@@ -175,6 +188,15 @@ function LinkAttempt({
             }}
           />
           {skill && (
+            <PointPicker
+              value={criterion}
+              change={(v) => {
+                setCriterion(v);
+                mark(false);
+              }}
+            />
+          )}
+          {skill && (
             <label>
               {t("itemFamily")}
               <input
@@ -194,7 +216,7 @@ function LinkAttempt({
             disabled={cmd.busy}
             onClick={() =>
               void cmd.run(async () => {
-                await api.linkSkill(record, skill, family);
+                await api.linkSkill(record, skill, family, criterion);
                 await reload();
                 mark(true);
               })
@@ -237,10 +259,19 @@ function Handwriting({
     fingerprint: string;
   } | null>(null);
   const [purpose, setPurpose] = useState<WorkRegion["purpose"]>("unknown");
+  const [criterion, setCriterion] = useState<AssessmentPoint>("whole");
+  const [attach, setAttach] = useState("");
   const [coords, setCoords] = useState([5, 30, 90, 25]);
   const [text, setText] = useState(""),
     [question, setQuestion] = useState(""),
     [skill, setSkill] = useState("");
+  const choices = data.checks.filter(
+    (c) =>
+      c.lesson_id === lesson &&
+      c.skill === skill &&
+      (c.criterion ?? "whole") === criterion,
+  );
+  const attempt = choices.find((c) => c.id === attach);
   const [confirmed, confirmText] = useState(false),
     [retain, setRetain] = useState(false);
   const [notice, setNotice] = useState("");
@@ -256,6 +287,7 @@ function Handwriting({
       }
     : null;
   function clear() {
+    setAttach("");
     confirmText(false);
     setRetain(false);
     setText("");
@@ -321,8 +353,30 @@ function Handwriting({
                   value={purpose}
                   className={inputStyle}
                   onChange={(e) => {
-                    clear();
-                    setPurpose(e.target.value as WorkRegion["purpose"]);
+                    const next = e.target.value as WorkRegion["purpose"];
+                    const saved = view.media?.some(
+                      (m) =>
+                        m.lesson_id === lesson &&
+                        m.source_id === photo.id &&
+                        m.source_hash === photo.fingerprint &&
+                        JSON.stringify(JSON.parse(m.region)) ===
+                          JSON.stringify(coords),
+                    );
+                    if (next !== "own" && purpose === "own" && saved) {
+                      if (!window.confirm(t("undoOwnership"))) return;
+                      void cmd.run(async () => {
+                        await api.changePurpose(
+                          { ...region, purpose: next },
+                          view.settings.version,
+                        );
+                        clear();
+                        setPurpose(next);
+                        await reload();
+                      });
+                    } else {
+                      clear();
+                      setPurpose(next);
+                    }
                   }}
                 >
                   <option value="unknown">{t("uncertainOwner")}</option>
@@ -432,9 +486,20 @@ function Handwriting({
                     value={skill}
                     change={(s) => {
                       setSkill(s);
+                      setAttach("");
                       confirmText(false);
                     }}
                   />
+                  {skill && (
+                    <PointPicker
+                      value={criterion}
+                      change={(v) => {
+                        setCriterion(v);
+                        setAttach("");
+                        confirmText(false);
+                      }}
+                    />
+                  )}
                   <label className="text-xs">
                     <input
                       type="checkbox"
@@ -453,10 +518,30 @@ function Handwriting({
                       {t("retainStep")}
                     </label>
                   )}
+                  {retain && skill && (
+                    <label className={itemStyle}>
+                      {t("supplementTo")}
+                      <select
+                        className={inputStyle}
+                        value={attach}
+                        onChange={(e) => setAttach(e.target.value)}
+                      >
+                        <option value="">{t("newAttempt")}</option>
+                        {choices.map((c, i) => (
+                          <option key={c.id} value={c.id}>
+                            {i + 1}. {c.question}
+                          </option>
+                        ))}
+                        <option value="retry">{t("separateRetry")}</option>
+                      </select>
+                      <span className="text-xs">{t("linkStepHelp")}</span>
+                    </label>
+                  )}
                   <button
                     type="button"
                     className={primary}
                     disabled={
+                      (retain && !!attach && attach !== "retry" && !attempt) ||
                       !confirmed ||
                       !skill ||
                       !question.trim() ||
@@ -464,8 +549,17 @@ function Handwriting({
                       w * h === 10000
                     }
                     onClick={() =>
-                      void cmd.run(async () => {
+                      void cmd.run(async (attemptId) => {
                         const result = await api.reviewStep(region, {
+                          criterion,
+                          attempt_id: retain ? attempt?.id : undefined,
+                          attempt_version: retain
+                            ? attempt?.version
+                            : undefined,
+                          new_attempt:
+                            retain && attach === "retry"
+                              ? attemptId
+                              : undefined,
                           confirmed,
                           retain:
                             retain &&
@@ -480,9 +574,18 @@ function Handwriting({
                         setNotice(
                           result.feedback +
                             " " +
-                            t(result.retained ? "stepRetained" : "stepPrivate"),
+                            t(
+                              result.disputed
+                                ? "disputedStep"
+                                : result.supplement
+                                  ? "joinedStep"
+                                  : result.retained
+                                    ? "stepRetained"
+                                    : "stepPrivate",
+                            ),
                         );
                         setRetain(false);
+                        setAttach("");
                         confirmText(false);
                         await reload();
                       })
@@ -522,7 +625,9 @@ export function ProgressPanel({ lesson, model, view, refresh }: Props) {
     setData(await api.skills());
     await refresh();
   }
-  const displayed = data?.skills.filter((x) => all || x.evidence > 0) ?? [];
+  const displayed =
+    data?.skills.filter((x) => all || x.evidence > 0 || !!x.criteria?.length) ??
+    [];
   return (
     <section className={itemStyle}>
       <button
@@ -557,9 +662,18 @@ export function ProgressPanel({ lesson, model, view, refresh }: Props) {
                     <span>{t(s.state)}</span>
                   </div>
                   <p className="text-xs">
+                    {!!s.criteria?.length && (
+                      <strong>{t("pointWhole")}　</strong>
+                    )}
                     {t("attemptCount")} {s.evidence}　{t("independentCount")}{" "}
                     {s.days}
                   </p>
+                  {s.criteria?.map((c) => (
+                    <p key={c.criterion} className="text-xs">
+                      {t(points[c.criterion])}　{t(c.state)}　
+                      {t("attemptCount")} {c.evidence_count}
+                    </p>
+                  ))}
                   {!!s.requires.length && (
                     <p className="text-xs">
                       {t("requiresSkill")}{" "}
@@ -598,6 +712,32 @@ export function ProgressPanel({ lesson, model, view, refresh }: Props) {
               <span>
                 {m.title}　{new Date(m.created_at).toLocaleDateString()}
               </span>
+              {model && m.lesson_id === lesson && (
+                <button
+                  type="button"
+                  className={button}
+                  disabled={cmd.busy}
+                  onClick={() => {
+                    if (window.confirm(t("undoOwnership")))
+                      void cmd.run(async () => {
+                        await api.changePurpose(
+                          {
+                            lesson_id: m.lesson_id,
+                            source_id: m.source_id,
+                            fingerprint: m.source_hash,
+                            bounds: JSON.parse(m.region),
+                            model,
+                            purpose: "textbook",
+                          },
+                          view.settings.version,
+                        );
+                        await reload();
+                      });
+                  }}
+                >
+                  {t("markMaterial")}
+                </button>
+              )}
               <button
                 type="button"
                 className={button}

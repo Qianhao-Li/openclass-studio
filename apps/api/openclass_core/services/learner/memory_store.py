@@ -67,6 +67,9 @@ def ensure(conn):
         for statement in _SCHEMA.split(";"):
             if statement.strip():
                 conn.execute(statement)
+    from .evidence_versions import install
+
+    install(conn)
 
 
 def settings(conn, owner, lesson=None):
@@ -107,6 +110,9 @@ def update_settings(owner, req):
         owned_lesson(owner, req.lesson_id)
     with connection(True, owner=owner) as conn:
         ensure(conn)
+        from .evidence_versions import enroll
+
+        enroll(conn, owner)
         current = settings(conn, owner, req.lesson_id)
         if req.expected_version != current["version"]:
             raise conflict("Learning memory settings have changed. Reopen to refresh.")
@@ -123,6 +129,9 @@ def update_settings(owner, req):
             if req.transfer != current.get("transfer", False):
                 schema.revoke(conn, owner)
         if not req.enabled:
+            conn.execute(
+                "DELETE FROM learner_memory_receipts WHERE owner_user_id=?", (owner,)
+            )
             conn.execute(
                 "DELETE FROM learner_memory_use WHERE owner_user_id=?", (owner,)
             )
@@ -148,6 +157,10 @@ def update_settings(owner, req):
 
 
 def clear_receipts(conn, owner):
+    if schema.present(conn, "learner_memory_receipts"):
+        conn.execute(
+            "DELETE FROM learner_memory_receipts WHERE owner_user_id=?", (owner,)
+        )
     if schema.present(conn):
         conn.execute("DELETE FROM learner_memory_use WHERE owner_user_id=?", (owner,))
     conn.execute(
@@ -273,8 +286,8 @@ def recent(conn, owner, limit=160):
 def record_use(conn, owner, lesson, entries, slot="", node=""):
     ensure(conn)
     conn.execute(
-        """INSERT INTO learner_memory_use VALUES(?,?,?,?,?)
-        ON CONFLICT(owner_user_id,lesson_id,slot) DO UPDATE SET node=excluded.node,used=excluded.used""",
+        """INSERT INTO learner_memory_receipts VALUES(?,?,?,?,?)
+        ON CONFLICT(owner_user_id,lesson_id,slot,node) DO UPDATE SET used=excluded.used""",
         (owner, lesson, slot or lesson, node if slot else "", encode(entries)),
     )
 
@@ -282,8 +295,13 @@ def record_use(conn, owner, lesson, entries, slot="", node=""):
 def last_use(conn, owner, lesson, slot="", node=""):
     if not lesson or not schema.present(conn):
         return []
+    table = (
+        "learner_memory_receipts"
+        if schema.present(conn, "learner_memory_receipts")
+        else "learner_memory_use"
+    )
     row = conn.execute(
-        """SELECT used FROM learner_memory_use WHERE owner_user_id=? AND lesson_id=? AND slot=? AND node=?""",
+        f"""SELECT used FROM {table} WHERE owner_user_id=? AND lesson_id=? AND slot=? AND node=?""",
         (owner, lesson, slot or lesson, node),
     ).fetchone()
     return json.loads(row[0]) if row else []

@@ -94,6 +94,7 @@ def record(
     language,
     time,
     bound_goal=None,
+    criterion="whole",
 ):
     forgotten = conn.execute(
         "SELECT 1 FROM learner_forgotten WHERE owner_user_id=? AND ((kind='learner_checks' AND request_id=?) OR (kind='learner_goals' AND request_id=?))",
@@ -147,7 +148,7 @@ def record(
         ),
     )
     from .skills import infer
-    infer(conn, owner, check_id, title, content["question"], trusted=method == "rubric")
+    infer(conn, owner, check_id, title, content["question"], trusted=method == "rubric", criterion=criterion)
     return check_id
 
 

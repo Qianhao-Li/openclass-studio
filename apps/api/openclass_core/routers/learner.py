@@ -8,7 +8,8 @@ from openclass_core.studio_dependencies import current_user
 from openclass_core.services.learner import memory_store, memory_read, memory_history, memory_lifecycle
 from fastapi import Query
 from pydantic import BaseModel,Field
-from openclass_core.services.learner import skills,memory_media
+from typing import Literal
+from openclass_core.services.learner import skills,memory_media,deadlines,work_regions
 from openclass_core.services.learner import assessment, materials, records, review
 from openclass_core.services.learner.models import (
     AnswerInput,
@@ -75,6 +76,11 @@ def decide_memory(key: str, request:memory_lifecycle.Decision, user=Depends(curr
     return memory_lifecycle.decide(user.id,key,request)
 
 
+@router.post("/memory/deadlines/{key}")
+def decide_deadline(key: str, request: deadlines.Decision, user=Depends(current_user)):
+    return deadlines.decide(user.id,key,request)
+
+
 @router.get("/memory/images")
 def list_memory_images(lesson_id:str,user=Depends(current_user)):
     return memory_media.images(user.id,lesson_id)
@@ -83,6 +89,11 @@ def list_memory_images(lesson_id:str,user=Depends(current_user)):
 @router.get("/memory/images/{source_id}")
 def preview_memory_image(lesson_id:str,source_id:str,user=Depends(current_user)):
     return memory_media.preview(user.id,lesson_id,source_id)
+
+
+@router.post("/memory/media-purpose")
+def change_image_purpose(body:memory_media.Purpose,user=Depends(current_user)):
+    return work_regions.reclassify(user.id,body)
 
 
 @router.post("/memory/media/read")
@@ -101,6 +112,7 @@ def revoke_memory_step(key:str,user=Depends(current_user)):
 
 
 class SkillLink(BaseModel):
+    criterion:Literal["whole","concept","interpretation","units","direction","calculation","diagnose"]="whole"
     skill:str=Field(default="",max_length=120)
     family:str=Field(default="",max_length=120)
     version:int=Field(ge=1)

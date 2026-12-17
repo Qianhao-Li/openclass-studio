@@ -133,7 +133,7 @@ def _initialize(conn):
 @contextmanager
 def _database(path, write, owner):
     from .memory_access import read_deadline, remaining
-    bounded_read = not write and read_deadline()
+    bounded_read = read_deadline()
     conn = sqlite3.connect(path, timeout=remaining() if bounded_read else 15)
     if bounded_read:
         conn.set_progress_handler(lambda: int(remaining() <= 0), 5000)
@@ -147,6 +147,10 @@ def _database(path, write, owner):
         if version < 2:
             _initialize(conn)
         conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        if write and owner:
+            from . import memory_schema, evidence_versions
+            if memory_schema.present(conn) and memory_schema.present(conn,"learner_memory_schema"):
+                evidence_versions.enroll(conn,owner)
         yield conn
         conn.commit()
     finally:

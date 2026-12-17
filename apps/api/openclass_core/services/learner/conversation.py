@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 
 class ClassroomVerdict(Input):
+    criterion: Literal["whole","concept","interpretation","units","direction","calculation","diagnose"] = "whole"
     response_scope: Literal["reasoning_step", "complete_answer", "no_attempt"]
     student_claim: str = Field(default="", max_length=1200)
     question: str = Field(default="", max_length=1200)
@@ -34,7 +35,7 @@ class ClassroomVerdict(Input):
 
 CLASSROOM_EVIDENCE_INSTRUCTIONS = """
 Read this committed classroom exchange as a teacher documenting a student's thinking.
-Find the concrete claim, method, calculation, or final answer the student personally offered
+Use criterion to distinguish a directly assessed specific issue: the meaning of a quantity, its units, a calculation or the direction of a difference. Mark diagnose if the cause of an error is unclear. Use whole for a whole exercise assessed as such.\nFind the concrete claim, method, calculation, or final answer the student personally offered
 about the tutor's exercise. Copy it verbatim into student_claim. A student can propose
 a rule and ask whether it works. If the tutor evaluates that proposed step, record
 reasoning_step even when the exercise asked for a number and no final value was supplied.
@@ -169,6 +170,7 @@ def retain_committed_answer(fn):
             not kwargs.get("_ridoc_scoped")
             and not getattr(response, "lesson_arranged", False)
             and request.turn_id
+            and not any(getattr(request,name,None) for name in ("selection","selections","attachments","formula_ink","source_query_scope"))
             and not workspace_state.current_ridoc_turn_workspace_scope()
             and any(
                 getattr(response.turn_decision, field, False)
@@ -478,6 +480,8 @@ def capture(owner, lesson, request, response):
             if marker:
                 content["assessed_objective"] = marker
         with connection(True, owner=owner) as conn:
+            from .exercise_choice import repeated
+            repeat=grade=="correct" and repeated(conn,owner,lesson,prior[ask]["id"])
             record(
                 conn,
                 owner,
@@ -489,7 +493,8 @@ def capture(owner, lesson, request, response):
                 content=content,
                 answer=student,
                 result=grade,
-                method="step" if verdict.response_scope == "reasoning_step" and verdict.result == "correct" and feedback else "rubric",
+                criterion=verdict.criterion,
+                method="step" if verdict.response_scope == "reasoning_step" and verdict.result == "correct" and feedback else ("repeat" if repeat else "rubric"),
                 assisted=assisted,
                 feedback=feedback,
                 language="und",

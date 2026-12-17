@@ -67,7 +67,7 @@ def signature(row):
     return digest([row["question_key"], row["content_json"], row["goal_id"]])
 
 
-def link(db, owner, key, skill, *, family=""):
+def link(db, owner, key, skill, *, family="", criterion="whole", origin="learner"):
     if skill not in catalog()[1]:
         return
     row = db.execute(
@@ -75,7 +75,15 @@ def link(db, owner, key, skill, *, family=""):
     ).fetchone()
     if not row:
         return
-    memory_schema.install(db)
+    from .memory_store import ensure
+    from .evidence_versions import enroll
+
+    ensure(db)
+    enroll(db, owner)
+    db.execute(
+        "INSERT OR REPLACE INTO learner_memory_evaluations VALUES(?,?,?,?)",
+        (owner, key, origin, criterion),
+    )
     db.execute(
         """INSERT OR REPLACE INTO learner_memory_links VALUES(?,?,?,?,?,?)""",
         (
@@ -89,16 +97,18 @@ def link(db, owner, key, skill, *, family=""):
     )
 
 
-def infer(db, owner, key, title, question, *, trusted=False):
+def infer(db, owner, key, title, question, *, trusted=False, criterion="whole"):
     # Arbitrary identifiers supplied by imported interactive artifacts never confer equivalence.
+    if not trusted:
+        return
     exact = resolve(title)
     subject = resolve(question, phrase=True)
     focus = exact or (resolve(title, phrase=True) if trusted else None)
-    if focus and (not subject or focus == subject) and (trusted or subject == focus):
-        link(db, owner, key, focus)
+    if focus and (not subject or focus == subject):
+        link(db, owner, key, focus, origin="rubric", criterion=criterion)
 
 
-def approve(owner, check, skill, family, version, fingerprint):
+def approve(owner, check, skill, family, version, fingerprint, criterion="whole"):
     from .memory_store import ensure, bump
 
     with connection(True, owner=owner) as db:
@@ -122,9 +132,16 @@ def approve(owner, check, skill, family, version, fingerprint):
                 owner,
                 check,
                 skill,
-                family=digest([skill, normalized(family)]) if family.strip() else "",
+                family=digest([skill, criterion, normalized(family)])
+                if family.strip()
+                else "",
+                criterion=criterion,
             )
         else:
+            db.execute(
+                "DELETE FROM learner_memory_evaluations WHERE owner_user_id=? AND check_id=?",
+                (owner, check),
+            )
             db.execute(
                 "DELETE FROM learner_memory_links WHERE owner_user_id=? AND check_id=?",
                 (owner, check),
@@ -134,11 +151,12 @@ def approve(owner, check, skill, family, version, fingerprint):
 
 
 def lookup(db, owner, skill, limit=120):
-    if not skill or not memory_schema.present(db):
+    if not skill or not memory_schema.present(db, "learner_memory_evaluations"):
         return []
     rows = db.execute(
         """SELECT c.id,c.goal_id,c.question_key,c.content_json,c.result,c.method,c.answered_at,
-        c.hint_used,g.title,l.fingerprint AS binding,l.family FROM learner_memory_links l
+        c.hint_used,g.title,l.fingerprint AS binding,l.family,e.criterion FROM learner_memory_links l
+        JOIN learner_memory_evaluations e ON e.owner_user_id=l.owner_user_id AND e.check_id=l.check_id
         JOIN learner_checks c ON c.id=l.check_id AND c.owner_user_id=l.owner_user_id
         JOIN learner_goals g ON g.id=c.goal_id AND g.owner_user_id=c.owner_user_id
         WHERE l.owner_user_id=? AND l.skill=? AND l.catalog=? AND g.retained=1
@@ -150,7 +168,7 @@ def lookup(db, owner, skill, limit=120):
 
 
 def status(db, owner, skill, zone):
-    rows = lookup(db, owner, skill)
+    rows = [row for row in lookup(db, owner, skill) if row["criterion"] == "whole"]
     return (
         next_step([{**r, "question_key": r["family"]} for r in reversed(rows)], zone)
         if rows
@@ -183,11 +201,21 @@ def overview(owner):
         states = []
         for key, item in items.items():
             step = status(db, owner, key, zone)
+            grouped = {}
+            for entry in reversed(lookup(db, owner, key)):
+                if entry["criterion"] != "whole":
+                    grouped.setdefault(entry["criterion"], []).append(
+                        {**entry, "question_key": entry["family"]}
+                    )
             states.append(
                 {
                     "id": key,
                     "names": item["names"],
                     "requires": item["requires"],
+                    "criteria": [
+                        dict(criterion=k, **next_step(v, zone))
+                        for k, v in grouped.items()
+                    ],
                     "state": step["state"] if step else "unchecked",
                     "next": step["next"] if step else None,
                     "evidence": step["evidence_count"] if step else 0,
@@ -195,11 +223,13 @@ def overview(owner):
                 }
             )
         index = {}
-        if memory_schema.present(db):
+        if memory_schema.present(db, "learner_memory_evaluations"):
             index = {
-                r[0]: r[1]
+                r[0]: r
                 for r in db.execute(
-                    "SELECT check_id,skill FROM learner_memory_links WHERE owner_user_id=? AND catalog=?",
+                    """SELECT l.check_id,l.skill,l.fingerprint,e.criterion,e.origin FROM learner_memory_links l
+                    JOIN learner_memory_evaluations e ON e.owner_user_id=l.owner_user_id AND e.check_id=l.check_id
+                    WHERE l.owner_user_id=? AND l.catalog=?""",
                     (owner, catalog()[0]),
                 )
             }
@@ -218,7 +248,12 @@ def overview(owner):
                     version=r["version"],
                     fingerprint=signature(r),
                     question=json.loads(r["content_json"])["question"][:240],
-                    skill=index.get(r["id"], ""),
+                    lesson_id=r["lesson_id"],
+                    skill=linked[1]
+                    if (linked := index.get(r["id"])) and signature(r) == linked[2]
+                    else "",
+                    criterion=linked[3] if linked else "whole",
+                    origin=linked[4] if linked else "unconfirmed",
                 )
                 for r in attempts
             ],
@@ -235,6 +270,24 @@ FORMS = (
 )
 
 
+def parameter_key(text):
+    values = re.findall(r"[+\-]?\d+(?:\.\d+)?", normalized(text).replace("−", "-"))
+    return digest(values) if len(values) >= 3 else ""
+
+
+def encountered(db, owner, skill, text):
+    if not skill or not memory_schema.present(db):
+        return False
+    values = parameter_key(text)
+    return bool(
+        db.execute(
+            """SELECT 1 FROM learner_memory_issued WHERE owner_user_id=? AND skill=?
+        AND (shape=? OR (params<>'' AND params=?)) LIMIT 1""",
+            (owner, skill, shape(text), values),
+        ).fetchone()
+    )
+
+
 def remember_exercise(db, owner, src, request, answer):
     skill = resolve(request, phrase=True)
     if not skill or not answer.strip():
@@ -248,13 +301,13 @@ def remember_exercise(db, owner, src, request, answer):
             src.node,
             skill,
             shape(answer),
-            digest(re.findall(r"[+-]?\d+", answer)),
+            parameter_key(answer),
             stamp(),
         ),
     )
     db.execute(
         """DELETE FROM learner_memory_issued WHERE owner_user_id=? AND skill=? AND rowid NOT IN
-        (SELECT rowid FROM learner_memory_issued WHERE owner_user_id=? AND skill=? ORDER BY created DESC LIMIT 10)""",
+        (SELECT rowid FROM learner_memory_issued WHERE owner_user_id=? AND skill=? ORDER BY created DESC,rowid DESC LIMIT 50)""",
         (owner, skill, owner, skill),
     )
 
@@ -267,7 +320,7 @@ def variation(db, owner, skill):
     previous = (
         db.execute(
             """SELECT shape,params FROM learner_memory_issued WHERE owner_user_id=? AND skill=?
-        ORDER BY created DESC LIMIT 10""",
+        ORDER BY created DESC,rowid DESC LIMIT 50""",
             (owner, skill),
         ).fetchall()
         if memory_schema.present(db)
@@ -288,5 +341,5 @@ def variation(db, owner, skill):
         )
         % 79
         + 11,
-        "instruction": "Choose a different setting, representation and input values. Ask one fresh question, then wait.",
+        "instruction": "Use the supplied parameter_seed to vary your numerical inputs and the requested form to vary the setting. Ask one fresh question, then wait.",
     }

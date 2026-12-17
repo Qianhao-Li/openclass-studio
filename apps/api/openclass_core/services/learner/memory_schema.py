@@ -91,3 +91,10 @@ def revoke(conn, owner):
         (owner,),
     )
     conn.execute("DELETE FROM learner_memory_use WHERE owner_user_id=?", (owner,))
+    if present(conn, "learner_memory_receipts"):
+        conn.execute(
+            "DELETE FROM learner_memory_receipts WHERE owner_user_id=?", (owner,)
+        )
+        conn.execute(
+            "DELETE FROM learner_memory_deadlines WHERE owner_user_id=?", (owner,)
+        )

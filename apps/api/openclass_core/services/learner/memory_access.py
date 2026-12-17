@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextvars import copy_context, ContextVar
 from threading import BoundedSemaphore
 from time import monotonic
+from contextlib import contextmanager
 
 from . import memory_schema as schema
 from .store import connection, digest, preferences
@@ -41,15 +42,24 @@ def bounded(fn, *args, default=None):
         return default
 
 
-def project(fn, *args):
-    token = _DEADLINE.set(monotonic() + schema.READ_SECONDS)
+@contextmanager
+def budget(seconds=None):
+    duration = remaining() if seconds is None else min(remaining(), seconds)
+    if duration <= 0:
+        raise TimeoutError("Teaching memory read deadline")
+    token = _DEADLINE.set(monotonic() + duration)
     try:
-        return fn(*args)
+        yield
     finally:
         _DEADLINE.reset(token)
 
 
-def identity(selection):
+def project(fn, *args):
+    with budget():
+        return fn(*args)
+
+
+def identity(selection, owner=None):
     if selection is None or not getattr(selection, "provider", None):
         return ""
     access = getattr(selection, "access_method", None) or (
@@ -57,12 +67,32 @@ def identity(selection):
         if selection.provider == "openai_codex"
         else "platform_credits"
     )
+    generation = getattr(selection, "generation", None)
+    connection_id = getattr(selection, "connection_id", None)
+    if owner and connection_id:
+        from ..codex_connections import resolve_codex_lease
+
+        lease = resolve_codex_lease(owner, connection_id)
+        if not lease:
+            raise RuntimeError("Model connection is unavailable.")
+        lease.check()
+        generation = lease.generation
+    elif owner and access == "personal_api":
+        from ..pi_agent_runtime import read_pi_personal_api_key
+
+        credential = read_pi_personal_api_key(
+            owner_user_id=owner, provider=selection.provider
+        )
+        if not credential:
+            raise RuntimeError("Model connection is unavailable.")
+        generation = digest([owner, credential])
     return digest(
         [
             selection.provider,
             selection.model,
             access,
-            getattr(selection, "connection_id", None),
+            connection_id,
+            *([generation] if generation is not None else []),
         ]
     )
 
@@ -70,7 +100,7 @@ def identity(selection):
 def pin(turn, selection):
     from .memory_store import ensure, settings
 
-    target = identity(selection)
+    target = identity(selection, turn.owner)
     turn.destination = target
     if not target:
         return
@@ -120,8 +150,7 @@ def minimize(context):
 
 
 def check_destination(adapter, kwargs):
-    from .memory import _current, enabled
-    from .memory_store import settings
+    from .memory import _current
 
     turn = _current.get()
     if not turn or not turn.destination:
@@ -133,17 +162,51 @@ def check_destination(adapter, kwargs):
         return
     if not turn.projected and not turn.review:
         return
+    validate(turn, adapter)
+    return turn
+
+
+def validate(turn, adapter):
+    from .memory import enabled
+
     if (
         not enabled()
-        or identity(adapter) != turn.destination
+        or identity(adapter, turn.owner) != turn.destination
         or getattr(adapter, "owner_user_id", None) != turn.owner
     ):
         raise RuntimeError(
             "The destination of the private lesson changed. Retry the question."
         )
-    with connection() as db:
-        if (
-            settings(db, turn.owner, turn.lesson) != turn.state
-            or not preferences(db, turn.owner)["personalize"]
-        ):
+    from .evidence_versions import current
+
+    with budget(), connection() as db:
+        if not current(db, turn) or not preferences(db, turn.owner)["personalize"]:
             raise RuntimeError("Learning permissions changed. Retry the question.")
+
+
+_ACTIVE_SEND = ContextVar("learning_memory_send", default=None)
+
+
+def guarded_call(method):
+    """Keep a typed permission check alive until the last transport attempt."""
+    from functools import wraps
+
+    @wraps(method)
+    def checked(self, *args, **kwargs):
+        turn = check_destination(self, kwargs)
+        if turn is None:
+            return method(self, *args, **kwargs)
+        token = _ACTIVE_SEND.set((turn, self))
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            _ACTIVE_SEND.reset(token)
+
+    return checked
+
+
+def verify_attempt():
+    active = _ACTIVE_SEND.get()
+    if active:
+        validate(*active)
+    return bool(active)
