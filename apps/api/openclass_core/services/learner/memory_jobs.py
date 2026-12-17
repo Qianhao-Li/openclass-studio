@@ -204,6 +204,8 @@ def sweep():
             (now - schema.SIGNAL_DAYS * 86400,),
         )
         db.execute("DELETE FROM learner_memory_dismissals WHERE until<=?", (now,))
+        if schema.present(db, "learner_memory_deadlines"):
+            db.execute("DELETE FROM learner_memory_deadlines WHERE expires<=?", (now,))
 
 
 async def worker():

@@ -88,7 +88,11 @@ def confirmed(owner, lesson, request, response):
 def verified(owner, rows, max_lessons=8):
     # Re-open by owner and the currently visible path. Do not rely on cached node ids alone.
     seen = {}
+    from .memory_access import remaining, read_deadline
+
     for row in rows:
+        if read_deadline() and not remaining():
+            break
         lesson = row["lesson_id"]
         if not lesson:
             yield row
@@ -107,12 +111,23 @@ def verified(owner, rows, max_lessons=8):
 
 def safe_text(text):
     # Do not infer personal identifiers, contact details, credentials or tool directives.
+    # A validated, standalone ISO study date contains eight digits but is not a phone number.
+    from datetime import date
+
+    def mask_date(match):
+        try:
+            date.fromisoformat(match[0])
+        except ValueError:
+            return match[0]
+        return "DATE"
+
+    checked = re.sub(r"(?<![\d-])\d{4}-\d{2}-\d{2}(?![\d-])", mask_date, text or "")
     return bool(
         text
         and len(text) <= 180
         and not re.search(
             r"[<>\x00-\x1f@]|(?:https?|file)://|\d(?:[ +().-]*\d){6}|[a-zA-Z0-9_/-]{32,}",
-            text,
+            checked,
         )
     )
 
@@ -126,6 +141,7 @@ def capture_facts(conn, owner, source, signal, *, historical=False, zone=None):
 
     ensure(conn)
     observe(conn, owner, source, signal)
+    event_zone = zone
     zone = zone or preferences(conn, owner)["timezone"]
     saved = 0
     for item in signal.facts:
@@ -163,6 +179,12 @@ def capture_facts(conn, owner, source, signal, *, historical=False, zone=None):
             continue
         until = expiry(item, source.occurred, zone)
         if until is not None and until <= time.time():
+            continue
+        if item.kind in ("goal", "budget") and item.timing != "unspecified":
+            from .deadlines import propose
+
+            if not historical or event_zone:
+                propose(conn, owner, source, item, key, zone, until)
             continue
         key_id, version = new_key("mem"), 1
         # Keep identity across replacements. Pinned, hand-entered settings win.

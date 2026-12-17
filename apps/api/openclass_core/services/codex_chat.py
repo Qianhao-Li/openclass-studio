@@ -767,8 +767,9 @@ def _process_structured_existing_board_turn(*, lesson_id: str, request: ChatRequ
                 return
             chatbot_streamed = True
             on_delta(delta)
-        response = complete_text(system_prompt=EXISTING_BOARD_CHAT_INSTRUCTIONS, user_prompt=json.dumps(turn_payload, ensure_ascii=False), image_inputs=image_inputs, **{'source_delivery': original_delivery} if original_delivery is not None else {}, is_cancelled=is_cancelled, on_activity=on_agent_activity, on_text_delta=publish_chat_delta, **{'preserve_image_bytes': True} if preserve_image_bytes else {})
-        chatbot_message = response.output_text.strip()
+        from .learner import exercise_choice
+        response = complete_text(system_prompt=EXISTING_BOARD_CHAT_INSTRUCTIONS+exercise_choice.instructions(turn_payload), user_prompt=json.dumps(turn_payload, ensure_ascii=False), image_inputs=image_inputs, **{'source_delivery': original_delivery} if original_delivery is not None else {}, is_cancelled=is_cancelled, on_activity=on_agent_activity, on_text_delta=None if exercise_choice.fresh_request(turn_payload) else publish_chat_delta, **{'preserve_image_bytes': True} if preserve_image_bytes else {})
+        chatbot_message = exercise_choice.choose(response.output_text.strip(),turn_payload,request.message)
         candidate_markdown = codex_board_text
     else:
         response = adapter.parse_structured(system_prompt=STRUCTURED_EXISTING_BOARD_INSTRUCTIONS, user_prompt=json.dumps({**turn_payload, 'response_contract': _StructuredExistingBoardTurn.model_json_schema()}, ensure_ascii=False), schema=_StructuredExistingBoardTurn, image_inputs=image_inputs, **{'source_delivery': original_delivery} if original_delivery is not None else {}, on_activity=on_agent_activity, **{'preserve_image_bytes': True} if preserve_image_bytes else {}, **{'is_cancelled': is_cancelled} if is_cancelled is not None else {})

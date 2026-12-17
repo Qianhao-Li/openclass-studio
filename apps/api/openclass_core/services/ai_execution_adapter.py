@@ -45,10 +45,10 @@ def _bind_model_originals(method):
     from inspect import signature
     accepts_images = 'preserve_image_bytes' in signature(method).parameters
 
+    from .learner.memory_access import guarded_call
+    @guarded_call
     @wraps(method)
     def call(self, *args, **kwargs):
-        from .learner.memory_access import check_destination
-        check_destination(self, kwargs)
         delivery = kwargs.get('source_delivery')
         if delivery is None:
             return method(self, *args, **kwargs)

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 class LearningFact(BaseModel):
     kind: Literal["preference", "background", "goal", "difficulty", "budget"]
-    timing: Literal["unspecified", "this_week", "next_weekday", "date", "turn_only"] = (
+    timing: Literal["unspecified", "this_week", "next_weekday", "date", "turn_only", "uncertain"] = (
         "unspecified"
     )
     weekday: int | None = Field(default=None, ge=1, le=7)

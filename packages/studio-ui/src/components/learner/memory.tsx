@@ -20,6 +20,7 @@ import {
   useLearning,
   useStudyText,
 } from "./common";
+import { DeadlineCard } from "./memory-controls";
 import { StudyDesk } from "./desk";
 import { ProgressPanel, SuggestedStyle } from "./progress-panel";
 
@@ -296,6 +297,19 @@ function Contents({ lesson, model }: Context) {
             </ul>
           </Section>
         )}
+      {s.collect && !s.paused && !!view.proposals?.length && (
+        <Section title={t("confirmLimits")}>
+          <p className="text-xs">{t("limitNotice")}</p>
+          {view.proposals.map((item) => (
+            <DeadlineCard
+              key={item.id}
+              item={item}
+              version={s.version}
+              refresh={refresh}
+            />
+          ))}
+        </Section>
+      )}
       {!!view.suggestions?.length && !s.paused && (
         <Section title={t("memorySuggestions")}>
           {view.suggestions.map((item) => (

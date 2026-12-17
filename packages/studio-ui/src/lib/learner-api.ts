@@ -75,6 +75,23 @@ type Results = {
 };
 export type MemoryKind =
   "preference" | "goal" | "background" | "difficulty" | "budget";
+export type AssessmentPoint =
+  | "whole"
+  | "units"
+  | "interpretation"
+  | "concept"
+  | "direction"
+  | "calculation"
+  | "diagnose";
+export type StudyDeadline = {
+  id: string;
+  content: string;
+  kind: "budget" | "goal";
+  topic: string;
+  zone: string;
+  last_day: string;
+  minutes: number | null;
+};
 export type SkillView = {
   catalog: string;
   skills: {
@@ -84,10 +101,18 @@ export type SkillView = {
     evidence: number;
     days: number;
     requires: string[];
+    criteria?: {
+      criterion: AssessmentPoint;
+      state: Goal["state"];
+      evidence_count: number;
+      independent_days: number;
+    }[];
   }[];
   checks: {
     id: string;
     skill: string;
+    criterion?: AssessmentPoint;
+    lesson_id?: string;
     version: number;
     fingerprint: string;
     question: string;
@@ -121,8 +146,19 @@ export type MemorySettings = {
   paused: boolean;
 };
 export type MemoryView = {
+  proposals?: StudyDeadline[];
   suggestions?: { id: string; topic: string; count: number }[];
-  media?: { id: string; title: string; created_at: string }[];
+  media?: {
+    id: string;
+    title: string;
+    created_at: string;
+    lesson_id: string;
+    check_id: string;
+    version: number;
+    source_id: string;
+    source_hash: string;
+    region: string;
+  }[];
   settings: MemorySettings;
   notes: MemoryNote[];
   preferences: Preferences;
@@ -192,17 +228,34 @@ export function learningApi(session?: string) {
         topic,
         content,
       }),
+    decideDeadline: (
+      key: string,
+      expected_version: number,
+      action: "accept" | "dismiss",
+      content?: string,
+      last_day?: string,
+    ) =>
+      send("/memory/deadlines/" + encodeURIComponent(key), {
+        expected_version,
+        action,
+        content,
+        last_day,
+      }),
+    changePurpose: (area: WorkRegion, expected_version: number) =>
+      send("/memory/media-purpose", { ...area, expected_version }),
     skills: () => request<SkillView>(root + "/memory/skills"),
     linkSkill: (
       record: SkillView["checks"][number],
       skill: string,
       family: string,
+      criterion: AssessmentPoint = "whole",
     ) =>
       send(
         "/memory/skills/" + encodeURIComponent(record.id),
         {
           skill,
           family,
+          criterion,
           version: record.version,
           fingerprint: record.fingerprint,
         },
@@ -233,14 +286,21 @@ export function learningApi(session?: string) {
         skill: string;
         confirmed: boolean;
         retain: boolean;
+        attempt_id?: string;
+        attempt_version?: number;
+        new_attempt?: string;
+        criterion?: AssessmentPoint;
         expected_version: number;
         language: string;
       },
     ) =>
-      send<{ feedback: string; certain: boolean; retained: boolean }>(
-        "/memory/media-grants",
-        { ...area, ...data },
-      ),
+      send<{
+        feedback: string;
+        certain: boolean;
+        retained: boolean;
+        disputed?: boolean;
+        supplement?: boolean;
+      }>("/memory/media-grants", { ...area, ...data }),
     withdrawStep: (key: string) =>
       request(root + "/memory/media-grants/" + encodeURIComponent(key), {
         method: "DELETE",

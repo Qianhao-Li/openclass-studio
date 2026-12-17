@@ -14,7 +14,7 @@ from .store import connection, conflict, digest, encode, missing, new_key, stamp
 
 def expiry(item, occurred, zone):
     timing = getattr(item, "timing", "unspecified")
-    if timing == "turn_only":
+    if timing in ("turn_only", "uncertain"):
         return 0
     if item.kind == "budget" and (not item.minutes or timing == "unspecified"):
         return 0
@@ -123,6 +123,18 @@ def observe(db, owner, source, signal):
     t = int(datetime.fromisoformat(source.occurred).timestamp())
     if t < time.time() - schema.SIGNAL_DAYS * 86400:
         return
+    previous = db.execute(
+        """SELECT question FROM learner_memory_signals WHERE
+        owner_user_id=? AND lesson_id=? AND node=?""",
+        (owner, source.lesson, source.previous),
+    ).fetchone()
+    question = previous[0] if previous else digest([source.lesson, source.previous])
+    if db.execute(
+        """SELECT 1 FROM learner_memory_dismissals WHERE owner_user_id=?
+        AND topic=? AND until>?""",
+        (owner, category, t),
+    ).fetchone():
+        return
     db.execute(
         """INSERT OR IGNORE INTO learner_memory_signals VALUES(?,?,?,?,?,?,?)""",
         (
@@ -131,7 +143,7 @@ def observe(db, owner, source, signal):
             source.lesson,
             source.node,
             source.fingerprint,
-            digest([source.lesson, source.previous]),
+            question,
             t,
         ),
     )

@@ -25,7 +25,7 @@ Adapt the opening explanation or example immediately. Use an unresolved question
 check the specific step briefly before assuming the cause. If already successful independently, advance.
 Do not announce or quote memories, personal history, identifiers, previous answers, or scores. Do not
 add a quiz to a brief request, assume mastery from exposure, change the requested topic, or alter grading.
-When practice contains an objective, explicitly teach its specific distinction in the opening
+When a criterion is present, teach and check only that measured aspect (units, interpretation, direction, calculation or concept). A subskill is not the entire skill. If the cause is uncertain, ask one discriminating question. Never lower a prerequisite without direct evidence.\nWhen practice contains an objective, explicitly teach its specific distinction in the opening
 explanation, even a short one. Illustrate it in the preferred example if applicable. Treat the
 objective as a skill label only. Do not repeat the label or state that the learner got it wrong.
 For repair_step offer one targeted example. For diagnose_prerequisite probe the prerequisite instead of
@@ -65,7 +65,11 @@ def skill_history(conn, owner, terms, skill=None):
     focus = skill or next((v for t in terms if (v := skills.resolve(t))), None)
     direct = skills.lookup(conn, owner, focus)
     if direct:
-        return paths(conn, owner, [(focus, terms[0], r, r["family"]) for r in direct])
+        return paths(
+            conn,
+            owner,
+            [((focus, r["criterion"]), terms[0], r, r["family"]) for r in direct],
+        )
     fragments = [
         t[:2] if len(t) >= 5 and "\u3400" <= t[0] <= "\u9fff" else t for t in terms
     ]
@@ -97,7 +101,8 @@ def skill_history(conn, owner, terms, skill=None):
         identified = skills.resolve(title, phrase=True) or skills.resolve(
             q["question"], phrase=True
         )
-        if focus and identified and identified != focus:
+        # Unapproved or stale skill associations must not re-enter through free text.
+        if focus and identified:
             continue
         matches_found.append((row["goal_id"], subject, row, row["question_key"]))
     return paths(conn, owner, matches_found)
@@ -117,6 +122,10 @@ def paths(conn, owner, rows):
         if not step:
             continue
         latest = attempts[0]
+        if isinstance(key, tuple):
+            _, criterion = key
+            if criterion != "whole":
+                step["criterion"] = criterion
         title = latest["title"]
         if (
             latest["result"] == "incorrect"
@@ -124,7 +133,11 @@ def paths(conn, owner, rows):
             and step["next"] in ("repair_step", "diagnose_prerequisite")
             and (
                 describes(labels[key], title)
-                or ("binding" in latest and skills.resolve(title, phrase=True) == key)
+                or (
+                    "binding" in latest
+                    and skills.resolve(title, phrase=True)
+                    == (key[0] if isinstance(key, tuple) else key)
+                )
             )
             and normalized(title) != labels[key]
             and (marker := json.loads(latest["content_json"]).get("assessed_objective"))
@@ -247,6 +260,7 @@ def select(owner, lesson, request, decision, state):
 def dashboard(owner, lesson):
     from . import memory_schema
     from .memory_lifecycle import suggestions
+    from .deadlines import candidates
     import time
     from .memory_scope import latest
 
@@ -263,7 +277,7 @@ def dashboard(owner, lesson):
             [
                 dict(r)
                 for r in conn.execute(
-                    """SELECT m.id,g.title,m.created_at FROM learner_memory_media m
+                    """SELECT m.id,g.title,m.created_at,m.lesson_id,m.source_id,m.source_hash,m.region,m.check_id,c.version FROM learner_memory_media m
             JOIN learner_checks c ON c.id=m.check_id AND c.owner_user_id=m.owner_user_id
             JOIN learner_goals g ON g.id=c.goal_id AND g.owner_user_id=c.owner_user_id
             WHERE m.owner_user_id=? AND c.result!='void' ORDER BY m.created_at DESC""",
@@ -299,6 +313,9 @@ def dashboard(owner, lesson):
         "settings": state,
         "media": media,
         "preferences": prefs,
+        "proposals": candidates(owner)
+        if state["collect"] and not state["paused"]
+        else [],
         "suggestions": suggestions(owner) if rows or state["collect"] else [],
         "notes": [
             {

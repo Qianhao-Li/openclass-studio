@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from functools import wraps
 import logging
 import os
+from time import monotonic
+from . import evidence_versions, memory_access, memory_schema
 
 from .classroom import private_classroom
 from .memory_read import GUIDANCE, select
@@ -38,7 +40,7 @@ Use facet sequence for durable requests to change the order of explanation.
 For a concrete personal deadline, give a separate goal and its timing. For a daily time budget
 lasting this week give a separate budget with minutes, timing this_week. For a specific day of
 NEXT week use next_weekday with ISO weekday (Mon 1 to Sun 7). Only use date and until_date
-for explicit YYYY-MM-DD dates. Do not infer dates. Leave out ambiguous or same-turn deadlines.
+for explicit YYYY-MM-DD dates. Do not infer dates. Omit ambiguous or same-turn deadlines. Use timing uncertain when the timing of a goal is ambiguous.
 Set example_request when the learner requests another worked example for themselves,
 not for quotations or merely discussing an example. This alone is not a permanent preference.
 Return an empty list when uncertain. Never claim that a memory was saved or erased."""
@@ -60,6 +62,8 @@ class Turn:
     external: bool = False
     denied: bool = False
     review: bool = False
+    evidence_version: int = 0
+    spent: float = 0.0
 
 
 _current = ContextVar("personal_teaching_turn", default=None)
@@ -92,13 +96,27 @@ def routing_instructions(owner, lesson):
 def start(owner, lesson):
     if not enabled() or not private_classroom():
         return None
+    started = monotonic()
     try:
-        with connection() as conn:
+        with memory_access.budget(), connection() as conn:
             state = settings(conn, owner, lesson)
+            evidence = evidence_versions.revision(conn, owner)
         if not state["paused"] and (state["enabled"] or state["collect"]):
-            return Turn(owner, lesson, state)
+            return Turn(
+                owner,
+                lesson,
+                state,
+                evidence_version=evidence,
+                spent=monotonic() - started,
+            )
     except Exception:
         log.warning("Personal memory controls unavailable")
+        return Turn(
+            owner,
+            lesson,
+            dict(enabled=False, collect=False, paused=True, version=-1),
+            denied=True,
+        )
     return None
 
 
@@ -124,6 +142,9 @@ def prepare(owner, lesson, request, decision, selected=None):
         if turn:
             turn.signal = None
         return False
+    if turn and turn.denied:
+        turn.signal = None
+        return False
     if not turn or decision.intent != "learning_need":
         return True
     if (
@@ -138,7 +159,12 @@ def prepare(owner, lesson, request, decision, selected=None):
     try:
         from .memory_access import pin, project, minimize
 
-        pin(turn, selected)
+        with memory_access.budget(memory_schema.READ_SECONDS - turn.spent):
+            pin(turn, selected)
+            if not turn.denied and turn.state["enabled"]:
+                turn.context, turn.used = project(
+                    select, owner, lesson, request, decision, turn.state
+                )
         if turn.external:
             # Statements made on a different account/connection are not exported back to the pinned one.
             turn.signal = None
@@ -146,9 +172,6 @@ def prepare(owner, lesson, request, decision, selected=None):
             return False
         if not turn.state["enabled"]:
             return not turn.external
-        turn.context, turn.used = project(
-            select, owner, lesson, request, decision, turn.state
-        )
         if turn.external:
             turn.context = minimize(turn.context)
             turn.used = [key for key in turn.used if key.startswith("check_")]
@@ -167,8 +190,8 @@ def teacher_input():
         return {}
     # A learner can revoke consent, edit or forget between routing and teacher execution.
     try:
-        with connection() as conn:
-            if settings(conn, turn.owner, turn.lesson) != turn.state:
+        with memory_access.budget(), connection() as conn:
+            if not evidence_versions.current(conn, turn):
                 return {}
     except Exception:
         return {}
@@ -192,7 +215,12 @@ def strategy():
 
 
 def finish(turn, request, response):
-    if getattr(response, "lesson_arranged", False) or not request.turn_id or not getattr(response, "turn_decision", None):
+    if (
+        turn.denied
+        or getattr(response, "lesson_arranged", False)
+        or not request.turn_id
+        or not getattr(response, "turn_decision", None)
+    ):
         return
     signal = turn.signal
     source = confirmed(turn.owner, turn.lesson, request, response)
@@ -205,6 +233,7 @@ def finish(turn, request, response):
         ensure(conn)
         if settings(conn, turn.owner, turn.lesson) != turn.state:
             return
+        fresh = evidence_versions.current(conn, turn)
         if turn.state["collect"] and not getattr(signal, "skip", False):
             capture_facts(conn, turn.owner, source, signal, zone=turn.zone)
             if getattr(signal, "practice", False) and not signal.private:
@@ -214,6 +243,8 @@ def finish(turn, request, response):
                     conn, turn.owner, source, request.message, response.chatbot_message
                 )
             acknowledge(conn, turn.owner, turn.lesson, turn.job)
+        if not fresh and turn.used:
+            return
         record_use(
             conn,
             turn.owner,
