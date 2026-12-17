@@ -226,7 +226,17 @@ def finish(turn, request, response):
     source = confirmed(turn.owner, turn.lesson, request, response)
     if not source:
         return
-    with connection(True, owner=turn.owner) as conn:
+    from .memory_sources import locked_sources
+    from contextlib import nullcontext
+
+    guard = (
+        locked_sources(turn.owner, turn.lesson, [(source.node, source.fingerprint)])
+        if source.turn
+        else nullcontext(True)
+    )
+    with guard as valid_source, connection(True, owner=turn.owner) as conn:
+        if not valid_source:
+            return
         from .memory_store import ensure
         from .memory_jobs import acknowledge
 

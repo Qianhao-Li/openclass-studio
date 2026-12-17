@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import time
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, suppress, nullcontext
 
 from openclass_core.learning_memory_models import LearningSignal
 from openclass_core.services import workspace_state
@@ -128,7 +128,14 @@ def reconcile(key, now, force=False):
             )
     except Exception:
         log.info("Waiting for an available memory source")
-    with connection(True, owner=owner) as db:
+    from .memory_sources import locked_sources
+
+    guard = (
+        locked_sources(owner, lesson, [(src.node, src.fingerprint)])
+        if src
+        else nullcontext(False)
+    )
+    with guard as valid_source, connection(True, owner=owner) as db:
         if not db.execute(
             "SELECT 1 FROM learner_memory_jobs WHERE rowid=? AND lease=? AND due>?",
             (key[1], ticket, int(time.time())),
@@ -142,7 +149,7 @@ def reconcile(key, now, force=False):
             or state["paused"]
         ):
             db.execute("DELETE FROM learner_memory_jobs WHERE rowid=?", (key[1],))
-        elif src:
+        elif src and valid_source:
             sig = LearningSignal(
                 facts=[
                     dict(meta, quote=src.message[start : start + n])

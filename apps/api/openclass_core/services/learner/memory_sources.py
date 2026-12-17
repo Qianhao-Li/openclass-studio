@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 import re
 import time
@@ -70,6 +71,29 @@ def sources(owner, lesson, *, limit=None):
         # Only a newly completed local turn can create a legacy note. No inferred authors on import.
         for key, msg, _, at in _legacy_pairs(owned_lesson(owner, lesson)):
             yield Source(lesson, key, msg, at, "")
+
+
+@contextmanager
+def locked_sources(owner, lesson, expected):
+    """Hold the native history lock through the private write, never across model work."""
+    from ..ridoc_lock import ridoc_file_lock
+
+    if not expected:
+        yield False
+        return
+    store = workspace_state.get_ridoc_workspace_store()
+    with store._lock:
+        package = store.package_id_for_lesson(owner, lesson)
+        if not package:
+            yield False
+            return
+        with ridoc_file_lock(store.package_path(owner, package)):
+            remaining = set(expected)
+            for source in sources(owner, lesson):
+                remaining.discard((source.node, source.fingerprint))
+                if not remaining:
+                    break
+            yield not remaining
 
 
 def confirmed(owner, lesson, request, response):
