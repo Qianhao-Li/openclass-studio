@@ -7,7 +7,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 
 from openclass_core.models import BoardDocument, now_iso
-from openclass_core.services.board_change_review import review_board_change
+from openclass_core.services.board_change_review import BoardValidationError, review_board_change
 from openclass_core.services.rich_document import (
     build_document,
     document_changed,
@@ -248,7 +248,15 @@ def prepare(turn, script, increments):
             if is_document_empty(fragment):
                 raise RidocV3Error("Empty lesson board increment.")
             blocks.extend(fragment.content_json["content"])
-            board(_extend(base, blocks), transaction, prompt[:100])
+            try:
+                board(_extend(base, blocks), transaction, prompt[:100])
+            except BoardValidationError as exc:
+                exc.lesson_step = index
+                raise
+            # Subsequent increments must extend the validated rich blocks, including
+            # any already repaired formulas, not a fresh projection of their sources.
+            offset = 0 if is_document_empty(base) else len(base.content_json.get("content", []))
+            blocks[:] = deepcopy(state["document"].content_json["content"][offset:])
     if not answer:
         raise RidocV3Error("Missing lesson result.")
     graph.updated_at = timestamp
@@ -297,4 +305,6 @@ def commit(store, owner, package, lesson, transaction, revision):
         ):
             setattr(archive, field, getattr(result.candidate, field))
 
+    if turn.job:
+        turn.job.committing()
     return store.mutate(owner, package, revision, apply)

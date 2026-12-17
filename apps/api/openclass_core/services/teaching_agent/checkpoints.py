@@ -26,7 +26,11 @@ def bind_turn(context, archive, request):
     try:
         yield _turn.get()
     finally:
-        _turn.reset(token)
+        try:
+            if _turn.get().job:
+                _turn.get().job.close()
+        finally:
+            _turn.reset(token)
 
 
 def current():
@@ -39,6 +43,7 @@ class Turn:
     archive: object
     request: object
     arrangement: object | None = None
+    job: object | None = None
     additional: dict = field(default_factory=dict)
     pending: str = ""
     consumed: str = ""
@@ -94,6 +99,8 @@ class Turn:
     def saved(self, revision):
         # A checkpoint write failure after durable CAS must not report a failed save.
         try:
+            if self.job:
+                self.job.complete(revision)
             self._finish(revision)
         except sqlite3.Error:
             import logging

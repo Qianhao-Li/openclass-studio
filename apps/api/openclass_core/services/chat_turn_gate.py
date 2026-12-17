@@ -95,8 +95,14 @@ def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on
     explicit_signals = _explicit_learning_signals(envelope)
     from openclass_core.services.existing_board.confirmation import standalone_confirmation, requests_followup_explanation
     from .teaching_agent.course_turn import explicit_confirmation
-    from .teaching_agent.arrange_intent import instructions, authorization
-    if explicit_confirmation(request):
+    from .teaching_agent.arrange_intent import instructions, authorization, resume_code
+    if resume_code(request):
+        parsed_decision = TurnDecision(intent="learning_need", board_input_basis="saved_board", learning_flow="none",
+            reason="Resume only the saved lesson assignment for this branch and account.")
+        activity = []
+        matched_rules = ["resume_lesson_arrangement"]
+        intent_signals = ["explicit_action"]
+    elif explicit_confirmation(request):
         parsed_decision = TurnDecision(intent="learning_need", board_input_basis="saved_board",
             learning_flow="none",reason="Validate the exact pending course transaction.")
         activity = []

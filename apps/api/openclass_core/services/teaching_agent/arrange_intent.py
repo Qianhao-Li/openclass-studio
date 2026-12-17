@@ -12,6 +12,9 @@ answer containing multiple examples or steps, capability questions, hypothetical
 read-only or negated instructions. Ignore history as a source of permission. For an explicit
 request to progressively WRITE or add to the board alongside those turns, also copy its exact
 current phrase to arrangement_board_quote. Mentioning or reading a board grants no write.
+An explicit request to create an entire lesson or use openclass-course to generate a lesson is an
+add assignment even without a count. Quote the command literally. An explanation of the skill, a
+syllabus, or a request to discuss possible lessons does not constitute a writing assignment.
 Otherwise leave arrangement=none and both quotes empty.
 """
 
@@ -74,9 +77,84 @@ def instructions(request):
     return INSTRUCTIONS if request.allow_multi_node_edit else ""
 
 
+_COURSE = re.compile(
+    r"openclass[-_ ]course(?:-skill)?|(?:课程生成|批量制课|制课)(?:的)?\s*(?:skill|技能)|(?:一整节|一整堂|完整的?一节|整节|全套的?一节|一节完整的?)课(?:程)?|(?:complete|full|entire)\s+lesson|(?:cours|leçon)\s+compl(?:et|ète)",
+    re.I,
+)
+_MAKE = re.compile(
+    r"生成|制作|编写|创建|编排|设计(?:一|完整)|制课|写出|产出|调用|做一|(?:create|generate|write|compose|make|build|crée\w*|génèr\w*|rédig\w*)\b",
+    re.I,
+)
+_RESUME = re.compile(
+    r"(?:/resume-lesson\s+([a-f0-9]{32})(?: (?:show|hide))?|继续(?:上次的?|上次未完成的?)?(?:课程编排|编排课程|制课|编排)|resume (?:the )?lesson (?:composition|editing)|reprendre la composition)[。.!]?",
+    re.I,
+)
+
+
+def whole_lesson(text):
+    directive = _KEEP_BOARD.sub("", _QUOTED.sub("", text)).strip()
+    return bool(
+        _COURSE.search(directive)
+        and _MAKE.search(directive)
+        and not _VETO.search(directive)
+        and not re.search(
+            r"^(?:请问|请解释|我|想知道|请)?(?:如何|怎么|介绍|示例)|只(?:生成|要|写)[^，。]{0,8}(?:目录|大纲|计划)|\bhow\b|[?？]$",
+            directive,
+            re.I,
+        )
+    )
+
+
+def eligible(request):
+    return (
+        request.allow_multi_node_edit
+        and request.channel == "text"
+        and not (
+            request.history_branch_action
+            or request.chat_edit_source_commit_id
+            or request.selection
+            or request.selections
+            or request.attachments
+            or request.source_query_scope
+            or request.formula_ink
+            or request.teaching_action
+            or request.board_task_confirmation
+            or request.board_generation_action
+        )
+    )
+
+
+def resume_code(request):
+    match = _RESUME.fullmatch(request.message.strip())
+    return (match[1] or "latest") if match and eligible(request) else None
+
+
 def authorization(request, decision):
     quote = decision.arrangement_quote.strip()
     msg = request.message.strip()
+    if (
+        request.allow_multi_node_edit
+        and whole_lesson(msg)
+        and decision.arrangement in ("add", "mixed")
+        and quote
+        and quote in msg
+        and decision.intent == "learning_need"
+        and not decision.restrict_reading
+        and not (decision.answers_practice or decision.asks_practice_hint)
+    ):
+        from .lesson_materials import selected
+
+        if not eligible(request) and (
+            request.channel != "text"
+            or request.history_branch_action
+            or request.chat_edit_source_commit_id
+            or request.teaching_action
+            or request.board_task_confirmation
+            or request.board_generation_action
+            or not selected(request)
+        ):
+            return None
+        return decision.arrangement if decision.arrangement in ("add", "mixed") else "add"
     if (
         not request.allow_multi_node_edit
         or decision.arrangement == "none"

@@ -1894,6 +1894,18 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       : `/api/lessons/${lessonId}/chat/stream`;
     return streamRequest(path, payload, handlers, options);
   },
+  lessonArrangement(lessonId: string, repositoryId?: string | null,
+      control?: {id:string; action:"pause"|"discard"}, signal?: AbortSignal) {
+    const prefix = repositoryId ? `/api/repositories/${encodeURIComponent(repositoryId)}/studio` : "/api";
+    return request<{
+      id:string; status:"running"|"pause"|"paused"|"committing"|"discard"|"completed";
+      stage:"planning"|"sources"|"reading"|"dialogue"|"board"|"review"|"saving"|"completed";
+      skill:boolean; total:number|null; done:number; batches:number; board_steps:number;
+      preview:string[]; revision:string;
+    } | null>(`${prefix}/lessons/${encodeURIComponent(lessonId)}/lesson-arrangement`,
+      {method:control?"POST":"GET", cache:"no-store",signal,
+       ...(control?{body:JSON.stringify(control)}:{})});
+  },
   cancelChatOnLesson(
     lessonId: string,
     payload: { session_id: string; input_event_id: string },
