@@ -1,3 +1,4 @@
+import { BoardExportMenu } from "./board-export-menu";
 import { useBoardZoom } from "../../hooks/course-studio/use-board-zoom";
 import "./board-layout.css";
 import { useBoardLayout } from "./studio-panel-grid";
@@ -36,7 +37,8 @@ import {
   ClipboardList,
   Columns2,
   Columns3,
-  Download,
+  FileCode2,
+  Package,
   FilePlus,
   Files,
   FileText,
@@ -1934,24 +1936,6 @@ export function WordBoardEditor({
 
                 Import DOCX
               </button>
-              <button
-                type="button"
-                onClick={onExportDocx}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-[11px] font-bold uppercase tracking-wider text-gray-600 transition hover:border-gray-300"
-              >
-                <Download className="h-4 w-4" />
-
-                Export DOCX
-              </button>
-              <button
-                type="button"
-                onClick={onExportHtml}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-[11px] font-bold uppercase tracking-wider text-gray-600 transition hover:border-gray-300"
-              >
-                <FileText className="h-4 w-4" />
-
-                Export HTML
-              </button>
               <input
                 ref={ridocImportRef}
                 type="file"
@@ -1965,15 +1949,16 @@ export function WordBoardEditor({
                   event.currentTarget.value = "";
                 }}
               />
-              <button
-                type="button"
-                onClick={onExportRidoc}
+              <BoardExportMenu
+                key={document.id}
+                label="Export"
                 className="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 text-[11px] font-bold uppercase tracking-wider text-gray-600 transition hover:border-gray-300"
-              >
-                <Download className="h-4 w-4" />
-
-                Export course package
-              </button>
+                options={[
+                  { name: "DOCX", label: "Export DOCX", icon: FileText, run: onExportDocx },
+                  { name: "HTML", label: "Export HTML", icon: FileCode2, run: onExportHtml },
+                  { name: "RIDOC course package", label: "Export course package", icon: Package, separate: true, run: onExportRidoc },
+                ]}
+              />
             </div>
           </div>
         </div>

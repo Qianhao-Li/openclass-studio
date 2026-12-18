@@ -226,10 +226,19 @@ test("local Studio edits and reopens a course without any platform session or ne
   await page.reload();
   await expect(page.locator(".ProseMirror").first()).toContainText(marker);
   const url = page.url();
-  const downloaded = page.waitForEvent("download");
-  await page.getByRole("button", { name: /EXPORT COURSE PACKAGE/i }).click();
-  const archive = await downloaded;
-  expect(archive.suggestedFilename()).toMatch(/\.ridoc$/i);
+  const trigger = page.getByRole("button", { name: "Export", exact: true });
+  const menu = page.getByRole("menu", { name: "Export", exact: true });
+  await trigger.press("Enter");
+  await expect(menu.getByRole("menuitem")).toHaveText(["DOCX", "HTML", "RIDOC course package"]);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  for (const [label, extension] of [["DOCX", "docx"], ["HTML", "html"], ["course package", "ridoc"]]) {
+    await trigger.click();
+    const downloaded = page.waitForEvent("download");
+    await menu.getByRole("menuitem", { name: "Export " + label, exact: true }).click();
+    expect((await downloaded).suggestedFilename().toLowerCase().endsWith("." + extension)).toBe(true);
+    await expect(menu).toBeHidden();
+  }
   await expect(page.getByRole("button", { name: /Send message/i })).toBeDisabled();
   expect(platformCalls).toEqual([]);
   expect(errors).toEqual([]);
