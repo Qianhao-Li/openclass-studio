@@ -25,6 +25,20 @@ export function takeCourseHandoff(userId: string, lessonId: string | null): Cour
   return saved && saved.userId === userId && saved.lessonId === lessonId && saved.expires >= Date.now() ? saved.course : null;
 }
 
+// Publish an acknowledged selection before the board paints. An immediate
+// reload can use the lesson ID while its readable address is still pending.
+export function showStudioLessonId(lessonId: string) {
+  if (typeof window === "undefined" || !/^\/studio(?:\/|$)/.test(window.location.pathname)) return;
+  locationSequence += 1;
+  const params = new URLSearchParams(window.location.search);
+  params.set("lesson", lessonId);
+  studioLocation = { pathname: "/studio", lessonId };
+  const href = routeWithQuery("/studio", params.toString(), window.location.hash);
+  if (window.location.pathname + window.location.search + window.location.hash !== href) {
+    window.history.replaceState(null, "", href);
+  }
+}
+
 export function setStudioLessonLocation(lessonId: string) {
   if (typeof window === "undefined" || !/^\/studio(?:\/|$)/.test(window.location.pathname)) return;
   const sequence = ++locationSequence;
@@ -36,10 +50,6 @@ export function setStudioLessonLocation(lessonId: string) {
     window.history.replaceState(null, "", href);
   }).catch(() => {
     if (sequence !== locationSequence || window.location.href !== source) return;
-    // Keep the exact course destination if address metadata is temporarily unavailable.
-    const params = new URLSearchParams(window.location.search);
-    params.set("lesson", lessonId);
-    studioLocation = { pathname: "/studio", lessonId };
-    window.history.replaceState(null, "", routeWithQuery("/studio", params.toString(), window.location.hash));
+    showStudioLessonId(lessonId);
   });
 }

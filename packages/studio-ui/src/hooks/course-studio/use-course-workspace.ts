@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useStudioHost } from "../../contexts/studio-host-context";
-import { setStudioLessonLocation, studioLocationLesson, takeCourseHandoff } from "../../lib/course-handoff";
+import { setStudioLessonLocation, showStudioLessonId, studioLocationLesson, takeCourseHandoff } from "../../lib/course-handoff";
 import { workspaceRouteSegments } from "../../lib/course-routes";
 
 import { useStudioApi, useStudioContext } from "../../contexts/studio-api-context";
@@ -309,6 +309,10 @@ export function useCourseWorkspace(repositoryId?: string | null, initialPackage?
       rememberStandalonePackage(coursePackageRef.current);
       loadedScope.current = scopeKey;
       coursePackageRef.current = mergedPackage;
+      if (studioContext.kind === "workspace" && effectiveActiveLessonId &&
+          effectiveActiveLessonId !== currentPackage?.active_lesson_id) {
+        showStudioLessonId(effectiveActiveLessonId);
+      }
       setCoursePackage(mergedPackage);
       syncLessonMessages(mergedPackage, {
         blankLessonIds: options?.blankLessonIds,
@@ -321,7 +325,7 @@ export function useCourseWorkspace(repositoryId?: string | null, initialPackage?
 
       return { coursePackage: mergedPackage, activeLesson: nextActiveLesson };
     },
-    [rememberStandalonePackage, scopeKey, syncLessonComposerStates, syncLessonMessages]
+    [rememberStandalonePackage, scopeKey, studioContext.kind, syncLessonComposerStates, syncLessonMessages]
   );
 
   const applyAutoSavedCoursePackage = useCallback(

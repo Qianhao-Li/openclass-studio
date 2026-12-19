@@ -3363,7 +3363,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-course-workspace.ts",
-      "sha256": "bad5365030fe6e79d314c243a53b7322ad9cd0d39c0a875cc25aa4dbb6894ceb",
+      "sha256": "b65ae4ec1c72f6eda4d54101c5d348b27cc8a7ced872fa994dfc6b13221ad310",
       "source": "apps/web/src/hooks/course-studio/use-course-workspace.ts",
       "facade": true
     },
@@ -3519,7 +3519,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-workspace-actions.ts",
-      "sha256": "df5b8ebe24c0a5497f6748ce374246f614757d971671ced79eeeb5d92fb22393",
+      "sha256": "17b2a0a984a6db124c8b3e99d71733684f2e9ea2652f49ce4bb9c3f0a9c708d0",
       "source": "apps/web/src/hooks/course-studio/use-workspace-actions.ts",
       "facade": true
     },
@@ -3627,7 +3627,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/course-handoff.ts",
-      "sha256": "f1d3578ce243c80de2f97602516e15b7547d43456b72a68403b9e9f491b3755e",
+      "sha256": "2d62ceb2e1cc535c378cfd3f3359342940ed90bc32e37141abfcc29cf6b8afbd",
       "source": "apps/web/src/lib/course-handoff.ts",
       "facade": true
     },
