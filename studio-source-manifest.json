@@ -2745,7 +2745,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio.tsx",
-      "sha256": "c93527c00dc92097f97bdb42898ee02f90024309fa7e59a2700b5c4a10f57227",
+      "sha256": "c289becc7c84ef374a414e85f5fa2008ac2a5fa713f30872a0c91fc2218c1e24",
       "source": "apps/web/src/components/course-studio.tsx",
       "facade": true
     },
@@ -2781,7 +2781,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/board-editor-panel.tsx",
-      "sha256": "cf0e8ff2a8df62d0d6429ed4037c1be4a47310156f1558c05e63b4b1d054381a",
+      "sha256": "bcca74b748578256db02d8104be636673c385fcfb661669a2f0da4c1a972a811",
       "source": "apps/web/src/components/course-studio/board-editor-panel.tsx",
       "facade": true
     },
@@ -2804,6 +2804,12 @@
       "facade": true
     },
     {
+      "path": "packages/studio-ui/src/components/course-studio/chat-panel.tsx",
+      "sha256": "026a25806793d63718b332469315172569018d481e0a409e4989dcb2524b372d",
+      "source": "apps/web/src/components/course-studio/chat-panel.tsx",
+      "facade": true
+    },
+    {
       "path": "packages/studio-ui/src/components/course-studio/chat-selection-previews.tsx",
       "sha256": "74521e2eaaf7b34260b99bc1c883bb2599f0b967b314fa9eb12c0702f290917f",
       "source": "apps/web/src/components/course-studio/chat-selection-previews.tsx",
@@ -2811,7 +2817,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/chat-sidebar.tsx",
-      "sha256": "e747ea176ba715316d2779688bcf9ad4abd91c2d8a59b2bf92502969d8d83790",
+      "sha256": "96c87fe012234ce6ce207d76354cb468a6b1d29946a94bf53c57dbc0f151281a",
       "source": "apps/web/src/components/course-studio/chat-sidebar.tsx",
       "facade": true
     },
@@ -3224,6 +3230,12 @@
       "facade": true
     },
     {
+      "path": "packages/studio-ui/src/components/course-studio/studio-panel-grid.tsx",
+      "sha256": "f481a19ef270fd5e4ac06198c835671b80228db1d940ddcf8bde3cdfa9af80b2",
+      "source": "apps/web/src/components/course-studio/studio-panel-grid.tsx",
+      "facade": true
+    },
+    {
       "path": "packages/studio-ui/src/components/course-studio/studio-side-panel.tsx",
       "sha256": "427e8520c8e2fa7964888252a9aedc2fc92b5823575f82aaddae3efd9f38d3b4",
       "source": "apps/web/src/components/course-studio/studio-side-panel.tsx",
@@ -3345,9 +3357,15 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-board-draft.ts",
-      "sha256": "2d775820521b920f47aad1486d2d4490489cf25ba8abd771014b3ad67f31de3c",
+      "sha256": "d9b2a33f9e8fb55a1039409d052da358fabf0b31d89103b945fc01d05d90a59e",
       "source": "apps/web/src/hooks/course-studio/use-board-draft.ts",
       "facade": true
+    },
+    {
+      "path": "packages/studio-ui/src/hooks/course-studio/use-chat-scroll.ts",
+      "sha256": "e1432ff6f625bc954cb2223fa12b01ff7fd5dfb7b438594173a93ca96ab0eca5",
+      "source": "apps/web/src/hooks/course-studio/use-chat-scroll.ts",
+      "facade": false
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-chat-speech.ts",
@@ -3363,7 +3381,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-course-workspace.ts",
-      "sha256": "b65ae4ec1c72f6eda4d54101c5d348b27cc8a7ced872fa994dfc6b13221ad310",
+      "sha256": "07829ab5e7e3b9598c2fece8bd4bcadf841c52aeeb7c773d85e371e76e9248eb",
       "source": "apps/web/src/hooks/course-studio/use-course-workspace.ts",
       "facade": true
     },
@@ -3506,6 +3524,12 @@
       "facade": true
     },
     {
+      "path": "packages/studio-ui/src/hooks/course-studio/use-studio-layout.ts",
+      "sha256": "17690865123b8d640d46289c6d29df1f119bb18cdf5cca597781e90763fe37d2",
+      "source": "apps/web/src/hooks/course-studio/use-studio-layout.ts",
+      "facade": false
+    },
+    {
       "path": "packages/studio-ui/src/hooks/course-studio/use-studio-lifecycle.ts",
       "sha256": "5d717b6477a18ca1d6a8f1402bef99a49c87e2b1bbe06eeaa5e512b78fb67fa4",
       "source": "apps/web/src/hooks/course-studio/use-studio-lifecycle.ts",
@@ -3518,8 +3542,14 @@
       "facade": true
     },
     {
+      "path": "packages/studio-ui/src/hooks/course-studio/use-studio-panels.ts",
+      "sha256": "aab06edbbac2758746a1273659446a8945ba50c7f8c121670ba0e2e1a5ed2b73",
+      "source": "apps/web/src/hooks/course-studio/use-studio-panels.ts",
+      "facade": true
+    },
+    {
       "path": "packages/studio-ui/src/hooks/course-studio/use-workspace-actions.ts",
-      "sha256": "7eeb1226db19dab5463b2eebce8e1bb202d73104ce37c5bcc724fa3fdd569b16",
+      "sha256": "2c1392bf5cc4eaa834b730d50cbcd45900b058fcc262ed84a922cb084f3d6b79",
       "source": "apps/web/src/hooks/course-studio/use-workspace-actions.ts",
       "facade": true
     },
@@ -3530,10 +3560,10 @@
       "facade": true
     },
     {
-      "path": "packages/studio-ui/src/hooks/use-resizable-panel-width.ts",
-      "sha256": "6574a3a8ab29c74ef028d8e111603788ac67737376dc7e4091ed7b29cceb7694",
-      "source": "apps/web/src/hooks/use-resizable-panel-width.ts",
-      "facade": true
+      "path": "packages/studio-ui/src/hooks/use-resizable-panel-size.ts",
+      "sha256": "0a2bb920107705a06c11fb47eea5100766fae8bf6fa08a49d49026cde13b8380",
+      "source": "apps/web/src/hooks/use-resizable-panel-size.ts",
+      "facade": false
     },
     {
       "path": "packages/studio-ui/src/hooks/use-route-panel.ts",
@@ -3711,7 +3741,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/i18n/product-ui.ts",
-      "sha256": "a9f53f4043e3c9d242f6414736bc40c4b8159e9e6e0c990d6ee0df666a3bef70",
+      "sha256": "3b1f937ed95a5d461ce8eac042351587adc9c27ba40f811a680459391173d554",
       "source": "apps/web/src/lib/i18n/product-ui.ts",
       "facade": true
     },

@@ -18,6 +18,7 @@ type UseWorkspaceActionsOptions = {
   refreshCoursePackage: (course: CoursePackage, options?: CoursePackageApplyOptions) => void;
   getCoursePackageSnapshot: () => CoursePackage | null;
   getDraftVersion: () => number;
+  setCreatingIn: (file: Pick<CoursePackage, "id" | "ridoc_revision"> | null) => void;
   activeLesson: Lesson | null;
   lessonMap: Map<string, Lesson>;
   flushAutoSave: (reason: AutoSaveReason) => Promise<boolean>;
@@ -45,6 +46,7 @@ export function useWorkspaceActions({
   refreshCoursePackage,
   getCoursePackageSnapshot,
   getDraftVersion,
+  setCreatingIn,
   activeLesson,
   lessonMap,
   flushAutoSave,
@@ -83,6 +85,9 @@ export function useWorkspaceActions({
         return sequence === selectionSequenceRef.current && getDraftVersion() === version &&
           current?.id === base.id && current.active_lesson_id === selected;
       };
+      if (base.storage_kind === "ridoc" && !base.is_standalone) {
+        setCreatingIn({ id: base.id, ridoc_revision: base.ridoc_revision });
+      }
       const delta = await api.generateLesson({
         branchFromLessonId: base.storage_kind === "ridoc" || base.is_standalone ? null : selected,
         startBlank: true,
@@ -113,6 +118,7 @@ export function useWorkspaceActions({
       const apply = activate ? updateCoursePackage : refreshCoursePackage;
       apply(applyLessonWorkspaceDeltaToPackage(current, delta), {
         activeLessonId: activate ? createdId : current.active_lesson_id,
+        preserveError: !activate,
         blankLessonIds: createdId ? [createdId] : [],
       });
       return true;
@@ -120,6 +126,7 @@ export function useWorkspaceActions({
       setError(generationError instanceof Error ? generationError.message : "Failed to generate lesson");
       return false;
     } finally {
+      setCreatingIn(null);
       workspaceMutationInFlightRef.current = false;
       setBusyAction(current => current === "generate" ? null : current);
     }

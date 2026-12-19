@@ -120,6 +120,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     focus: BoardFocusRef;
   } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [creatingIn, setCreatingIn] = useState<Pick<CoursePackage, "id" | "ridoc_revision"> | null>(null);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(studioContext.kind === "review");
   const {
     mobile, topCollapsed, setTopCollapsed, chatCollapsed, setChatCollapsed,
@@ -131,8 +132,12 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
       pendingHistoricalFork: null,
     }));
   }
+  // A different lesson may already have loaded the new file revision.
+  const awaitingFolderRevision = creatingIn !== null && creatingIn.id === coursePackage?.id &&
+    creatingIn.ridoc_revision === coursePackage.ridoc_revision;
   const boardDraft = useBoardDraft({
     repositoryId,
+    awaitingFolderRevision,
     formatReviewModel: textModelReady ? selectedTextModel : null,
     storageKind: coursePackage?.storage_kind, ridocRevision: coursePackage?.ridoc_revision,
     activeLesson,
@@ -664,6 +669,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     coursePackage,
     getCoursePackageSnapshot: workspace.getCoursePackageSnapshot,
     getDraftVersion: boardDraft.getDraftVersion,
+    setCreatingIn,
     activeLesson,
     lessonMap,
     flushAutoSave,
@@ -763,6 +769,10 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
       onRightSidebarOpenChange={async (open) => { if (open || await historyOrder.guardNavigation()) setRightSidebarOpen(open); }}
       onClearError={() => setError(null)}
     >
+      {awaitingFolderRevision && boardDraft.isDocumentDirty &&
+        <p role="status" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-1 text-xs text-amber-900">
+          {studioTexts.unsavedChanges}
+        </p>}
       {activeLesson && studioContext.kind === "workspace" && !readOnly && <CourseReviewDialog key={activeLesson.id} lesson={activeLesson.id} model={textModelReady ? selectedTextModel : null} />}
       {host.collaborationChrome?.(navigation)}
       {!activeLesson || !displayedDocument ? (
