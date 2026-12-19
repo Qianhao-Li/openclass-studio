@@ -26,6 +26,7 @@ import type { CoursePackage, DocumentSaveDelta, Lesson } from "../../types";
 
 export type CoursePackageApplyOptions = {
   blankLessonIds?: string[];
+  preserveError?: boolean;
   activeLessonId?: string | null;
   rebuildMessageLessonIds?: string[];
   mergeLessonId?: string;
@@ -319,7 +320,7 @@ export function useCourseWorkspace(repositoryId?: string | null, initialPackage?
         rebuildLessonIds: options?.rebuildMessageLessonIds,
       });
       syncLessonComposerStates(mergedPackage.lessons);
-      if (!options?.mergeLessonId || mergedPackage.active_lesson_id === options.mergeLessonId) {
+      if (!options?.preserveError && (!options?.mergeLessonId || mergedPackage.active_lesson_id === options.mergeLessonId)) {
         setError(null);
       }
 

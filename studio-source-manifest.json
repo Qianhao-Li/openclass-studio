@@ -2745,7 +2745,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio.tsx",
-      "sha256": "c93527c00dc92097f97bdb42898ee02f90024309fa7e59a2700b5c4a10f57227",
+      "sha256": "025365c705faa6ebc8fd2a265173efb3e18be1a6b82d1fab45b0d49fd7dc1527",
       "source": "apps/web/src/components/course-studio.tsx",
       "facade": true
     },
@@ -3345,7 +3345,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-board-draft.ts",
-      "sha256": "2d775820521b920f47aad1486d2d4490489cf25ba8abd771014b3ad67f31de3c",
+      "sha256": "d9b2a33f9e8fb55a1039409d052da358fabf0b31d89103b945fc01d05d90a59e",
       "source": "apps/web/src/hooks/course-studio/use-board-draft.ts",
       "facade": true
     },
@@ -3363,7 +3363,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-course-workspace.ts",
-      "sha256": "b65ae4ec1c72f6eda4d54101c5d348b27cc8a7ced872fa994dfc6b13221ad310",
+      "sha256": "07829ab5e7e3b9598c2fece8bd4bcadf841c52aeeb7c773d85e371e76e9248eb",
       "source": "apps/web/src/hooks/course-studio/use-course-workspace.ts",
       "facade": true
     },
@@ -3519,7 +3519,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-workspace-actions.ts",
-      "sha256": "7eeb1226db19dab5463b2eebce8e1bb202d73104ce37c5bcc724fa3fdd569b16",
+      "sha256": "2c1392bf5cc4eaa834b730d50cbcd45900b058fcc262ed84a922cb084f3d6b79",
       "source": "apps/web/src/hooks/course-studio/use-workspace-actions.ts",
       "facade": true
     },
@@ -3711,7 +3711,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/i18n/product-ui.ts",
-      "sha256": "a9f53f4043e3c9d242f6414736bc40c4b8159e9e6e0c990d6ee0df666a3bef70",
+      "sha256": "e9aa69ddf0da6c443fcd2a03ef906ff9f606c85d39c8fc347712323b9d6cefe3",
       "source": "apps/web/src/lib/i18n/product-ui.ts",
       "facade": true
     },
