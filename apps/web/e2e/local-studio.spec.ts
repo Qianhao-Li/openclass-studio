@@ -1155,7 +1155,8 @@ async function openLocalPair(page: Page) {
         start_blank: true, target_package_id: course.id, expected_ridoc_revision: course.ridoc_revision, topic,
       });
     }
-    return { active: course.active_lesson_id, other: course.lessons.find((item: { id: string }) => item.id !== course.active_lesson_id).id };
+    return { packageId: course.id as string, active: course.active_lesson_id as string,
+      other: course.lessons.find((item: { id: string }) => item.id !== course.active_lesson_id).id as string };
   }, { api: origin, current, previous });
   await page.goto("/studio?lesson=" + sample.active);
   await expect(page.locator(".ProseMirror").first()).toHaveAttribute("contenteditable", "true");
@@ -1401,6 +1402,16 @@ test("local recovery protects unsaved board text and requires a fresh confirmati
   await expect(sample.tab(sample.other)).toHaveCount(0);
   const board = page.locator(".ProseMirror").first();
   const note = "Keep my edit in the surviving local page.";
+  type LocalCourse = {
+    id: string; active_lesson_id: string; ridoc_revision: string;
+    lessons: { id: string; board_document: { content_text: string } }[];
+  };
+  const savedCourse = async (): Promise<LocalCourse> => {
+    const response = await page.request.get(`${sample.origin}/api/course-package?lesson_id=${sample.active}`);
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const successful: { package_id: string; lesson_id: string }[] = [];
   const failedSave = "**/document/save*";
   await page.route(failedSave, route => route.fulfill({ status: 503, json: { detail: "Write temporarily unavailable" } }));
   await board.fill(note);
@@ -1423,6 +1434,10 @@ test("local recovery protects unsaved board text and requires a fresh confirmati
   const conflict = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/restore"));
   await restore.click();
   expect((await conflict).status()).toBe(409);
+  const beforeRestore = await savedCourse();
+  expect(beforeRestore.id).toBe(sample.packageId);
+  expect(beforeRestore.lessons.map(item => item.id)).toEqual([sample.active]);
+  expect(beforeRestore.lessons[0].board_document.content_text).toContain(note);
   await expect(dialog.getByRole("alert")).toContainText("Refresh the list");
   await expect(restore).toHaveCount(0);
   expect(restores).toHaveLength(1);
@@ -1432,7 +1447,9 @@ test("local recovery protects unsaved board text and requires a fresh confirmati
   const hold = Promise.withResolvers<void>();
   await page.route("**/api/account/recently-deleted/*/restore", async route => {
     await hold.promise;
-    await route.continue();
+    const response = await route.fetch();
+    if (response.ok()) successful.push(await response.json());
+    await route.fulfill({ response });
   });
   try {
     await restore.click();
@@ -1448,10 +1465,55 @@ test("local recovery protects unsaved board text and requires a fresh confirmati
   expect(restores).toHaveLength(2);
   expect(restores[0].revision).toBe(restores[1].revision);
   expect(restores[0].target).not.toBe(restores[1].target);
-  await sample.tab(sample.active).getByRole("button", { name: /^Current/ }).click();
+  expect(restores[1].target).toBe(beforeRestore.ridoc_revision);
+  expect(successful).toEqual([{ package_id: sample.packageId, lesson_id: sample.other }]);
+  const restored = await savedCourse();
+  expect(restored.id).toBe(sample.packageId);
+  expect(restored.ridoc_revision).not.toBe(beforeRestore.ridoc_revision);
+  expect(restored.lessons.map(item => item.id).sort()).toEqual([sample.active, sample.other].sort());
+  expect(restored.lessons.find(item => item.id === sample.active)?.board_document.content_text).toContain(note);
+
+  // Keep address resolution pending through reload, after the editor has switched.
+  const release = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<void>();
+  await page.route("**/api/workspace/routes?*", async route => {
+    if (new URL(route.request().url()).searchParams.get("lesson_id") !== sample.active) return route.continue();
+    pending.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  try {
+    await sample.tab(sample.active).getByRole("button", { name: /^Current/ }).click();
+    await expect(board).toContainText(note);
+    await pending.promise;
+    const address = new URL(page.url());
+    const read = page.waitForResponse(r => r.request().method() === "GET" && new URL(r.url()).pathname === "/api/course-package");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    const response = await read;
+    const reopened = await response.json() as LocalCourse;
+    const requested = new URL(response.url()).searchParams.get("lesson_id");
+    const evidence = { priorLesson: sample.other, selectedLesson: sample.active, address: address.pathname + address.search,
+      requested, loaded: reopened.active_lesson_id, beforeRestore: beforeRestore.ridoc_revision, restored: restored.ridoc_revision,
+      reloaded: reopened.ridoc_revision, successCount: successful.length, storedTextMatches: reopened.lessons.some(
+        item => item.id === sample.active && item.board_document.content_text.includes(note)) };
+    await info.attach("restored lesson and reload", { body: JSON.stringify(evidence), contentType: "application/json" });
+    console.log("RESTORE-RELOAD", JSON.stringify(evidence));
+    expect(requested).toBe(sample.active);
+    expect(reopened.active_lesson_id).toBe(sample.active);
+    expect(reopened.ridoc_revision).toBe(restored.ridoc_revision);
+    expect(address.searchParams.get("lesson")).toBe(sample.active);
+  } finally {
+    release.resolve();
+  }
+  const canonical = await page.request.get(`${sample.origin}/api/workspace/routes?lesson_id=${sample.active}`);
+  expect(canonical.ok(), await canonical.text()).toBeTruthy();
+  const route = await canonical.json();
+  expect(route.lesson_id).toBe(sample.active);
+  await expect(page).toHaveURL(url => url.pathname === route.canonical_path);
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.current);
   await expect(board).toContainText(note);
-  await page.reload();
-  await expect(board).toContainText(note);
+  expect(restores).toHaveLength(2);
+  expect(successful).toHaveLength(1);
 });
 
 for (const lost of ["tabs", "open"]) {
@@ -1579,4 +1641,49 @@ test("local recovery protects an unsent message and lets the reader retry a fail
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(input).toHaveValue("Do not discard my unsubmitted question.");
   expect(restores).toBe(0);
+});
+
+test("a new local lesson immediately gets its own address and late metadata cannot undo another switch", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const previous = await page.request.get(`${sample.origin}/api/workspace/routes?lesson_id=${sample.other}`);
+  const previousAddress = (await previous.json()).canonical_path;
+  await page.goto(`/studio?lesson=${sample.active}&tag=a&tag=b#board`);
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.current);
+  const release = Promise.withResolvers<void>();
+  const writingAddress = Promise.withResolvers<string>();
+  const completed = Promise.withResolvers<void>();
+  await page.route("**/api/workspace/routes?*", async route => {
+    const id = new URL(route.request().url()).searchParams.get("lesson_id");
+    if (!id || id === sample.active || id === sample.other) return route.continue();
+    const response = await route.fetch();
+    writingAddress.resolve(id);
+    await release.promise;
+    await route.fulfill({ response });
+    completed.resolve();
+  });
+  try {
+    const created = page.waitForResponse(r => r.request().method() === "POST" &&
+      new URL(r.url()).pathname === "/api/lessons/generate");
+    await page.getByRole("button", { name: "Create page", exact: true }).click();
+    const receipt = await (await created).json();
+    const id = receipt.created_lesson.id;
+    expect(await writingAddress.promise).toBe(id);
+    await expect(sample.tab(id).locator('[aria-current="page"]')).toBeVisible();
+    const url = new URL(page.url());
+    expect(url.pathname).toBe("/studio");
+    expect(url.searchParams.get("lesson")).toBe(id);
+    expect(url.searchParams.getAll("tag")).toEqual(["a", "b"]);
+    expect(url.hash).toBe("#board");
+    await sample.tab(sample.other).getByRole("button", { name: /^Previous/ }).click();
+    await expect(page.getByLabel("Document title")).toHaveValue(sample.previous);
+    await expect(page).toHaveURL(next => next.pathname === previousAddress);
+  } finally {
+    release.resolve();
+  }
+  await completed.promise;
+  await page.reload();
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.previous);
+  await expect(page).toHaveURL(url => url.pathname === previousAddress && !url.searchParams.has("lesson"));
+  expect(new URL(page.url()).searchParams.getAll("tag")).toEqual(["a", "b"]);
+  expect(new URL(page.url()).hash).toBe("#board");
 });

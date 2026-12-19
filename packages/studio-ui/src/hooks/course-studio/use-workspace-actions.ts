@@ -5,7 +5,7 @@ import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { useStudioApi } from "../../contexts/studio-api-context";
 import { notifyWorkspaceTabsChanged } from "./use-standalone-lesson-tabs";
 import { applyLessonWorkspaceDeltaToPackage } from "../../lib/workspace-delta";
-import { clearCourseHandoff, setStudioLessonLocation } from "../../lib/course-handoff";
+import { clearCourseHandoff } from "../../lib/course-handoff";
 import type { AutoSaveReason } from "./use-board-draft";
 import type { CoursePackageApplyOptions } from "./use-course-workspace";
 import type { CoursePackage, Lesson } from "../../types";
@@ -203,8 +203,7 @@ export function useWorkspaceActions({
         }
       }
       updateCoursePackage(nextPackage, { activeLessonId: nextId });
-      if (nextId) setStudioLessonLocation(nextId);
-      else window.history.replaceState(window.history.state, "", "/studio");
+      if (!nextId) window.history.replaceState(window.history.state, "", "/studio");
       notifyWorkspaceTabsChanged();
     } catch (closeError) {
       setError(closeError instanceof Error ? closeError.message : "Failed to delete course");
@@ -231,7 +230,6 @@ export function useWorkspaceActions({
         const nextPackage = await api.openLesson(lessonId);
         if (sequence === selectionSequenceRef.current) {
           updateCoursePackage(nextPackage, { activeLessonId: lessonId });
-          setStudioLessonLocation(lessonId);
         }
       } catch (openError) {
         if (sequence === selectionSequenceRef.current) setError(openError instanceof Error ? openError.message : "Failed to open course");
