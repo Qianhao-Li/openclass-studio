@@ -10,14 +10,13 @@ function subscribeViewport(listener: () => void) {
 
 export function useStudioPanels(lessonId: string | undefined) {
   const mobile = useSyncExternalStore(subscribeViewport, () => window.matchMedia(MOBILE_LAYOUT).matches, () => true);
-  // Start each mobile lesson in reading mode. Keep desktop choices across resizes and lesson changes.
+  // Start with both reading areas visible and keep the toolbar out of the way on phones.
   const [desktop, setDesktop] = useState({ topCollapsed: false, chatCollapsed: false });
-  const [phone, setPhone] = useState({ lessonId, topCollapsed: true, chatCollapsed: true });
-  if (phone.lessonId !== lessonId) setPhone({ lessonId, topCollapsed: true, chatCollapsed: true });
+  const [phone, setPhone] = useState({ lessonId, topCollapsed: true, chatCollapsed: false });
+  if (phone.lessonId !== lessonId) setPhone({ lessonId, topCollapsed: true, chatCollapsed: false });
   const { topCollapsed, chatCollapsed } = mobile ? phone : desktop;
   function setTopCollapsed(collapsed: boolean) {
-    // On a phone, opening the editor tools must also reveal the board beneath the chat.
-    if (mobile) setPhone(current => ({ ...current, topCollapsed: collapsed, chatCollapsed: !collapsed || current.chatCollapsed }));
+    if (mobile) setPhone(current => ({ ...current, topCollapsed: collapsed }));
     else setDesktop(current => ({ ...current, topCollapsed: collapsed }));
   }
   const setChatCollapsed = useCallback((collapsed: boolean) => {

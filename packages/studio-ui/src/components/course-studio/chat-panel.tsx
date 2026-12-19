@@ -1,6 +1,6 @@
 import clsx from "clsx";
-import { PanelSeparator } from "./studio-panel-grid";
-import { ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
+import { PanelSeparator, useStackedChat } from "./studio-panel-grid";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MessageSquare } from "lucide-react";
 import { useInterfaceLanguage } from "../../contexts/interface-language-context";
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
@@ -15,7 +15,8 @@ export function ChatPanel({ mobile, collapsed, onCollapsedChange, children }:
   const { texts } = useInterfaceLanguage();
   const id = useId();
   const toggle = useRef<HTMLButtonElement>(null);
-  const Chevron = collapsed ? ChevronRight : ChevronLeft;
+  const stacked = useStackedChat();
+  const Chevron = stacked ? (collapsed ? ChevronUp : ChevronDown) : collapsed ? ChevronRight : ChevronLeft;
   const label = collapsed ? texts.studio.expandChat : texts.studio.collapseChat;
 
   function handleEscape(event: KeyboardEvent<HTMLElement>) {
@@ -36,7 +37,16 @@ export function ChatPanel({ mobile, collapsed, onCollapsedChange, children }:
       title={label}
       onClick={() => onCollapsedChange(!collapsed)}
       onKeyDown={handleEscape}
-      className="absolute left-0 top-1/2 z-40 flex h-16 w-6 -translate-y-1/2 flex-col items-center justify-center gap-1 rounded-r-lg border border-l-0 border-gray-200 bg-white text-gray-500 shadow-sm transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
+      className={clsx(
+        "absolute z-40 flex items-center justify-center gap-1 border border-gray-200 bg-white text-gray-500 shadow-sm transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500",
+        stacked ? [
+          "left-2 h-8 w-14",
+          collapsed ? "bottom-0 rounded-t-lg border-b-0" : "bottom-[calc(var(--chat-panel-size)-2rem)] rounded-b-lg border-t-0",
+        ] : [
+          "top-1/2 h-16 w-6 -translate-y-1/2 flex-col",
+          "left-0 rounded-r-lg border-l-0",
+        ],
+      )}
     >
       <MessageSquare className="size-3.5" aria-hidden />
       <Chevron className="size-4" aria-hidden />
@@ -46,15 +56,16 @@ export function ChatPanel({ mobile, collapsed, onCollapsedChange, children }:
       inert={collapsed}
       onKeyDown={handleEscape}
       className={clsx(
-        "flex h-full min-h-0 min-w-0 flex-col border-gray-200 bg-white",
-        mobile ? "absolute inset-0 z-20" : [
-          collapsed ? "absolute inset-y-0 w-[var(--chat-panel-width)]" : "relative",
+        "flex min-h-0 min-w-0 flex-col border-gray-200 bg-white",
+        collapsed ? "invisible absolute" : "relative",
+        stacked ? "order-last inset-x-0 bottom-0 h-[var(--chat-panel-size)] border-t pt-8" : [
+          "h-full",
+          collapsed && "inset-y-0 w-[var(--chat-panel-size)]",
           "left-0 border-r",
         ],
-        collapsed && "invisible",
       )}
     >
-      {!mobile && <PanelSeparator panel="chat" />}
+      <PanelSeparator panel="chat" />
       {children}
     </aside>
   </>;
