@@ -86,6 +86,8 @@ def build_routing_payload(envelope: TurnEnvelope, *, answering=False) -> dict[st
     """Return only facts allowed into the board-free Turn Router prompt."""
     return {'message': envelope.message, 'conversation': [turn.model_dump(mode='json') for turn in role_conversation(envelope.conversation, selected=answering)], 'explicit_action': envelope.explicit_action, 'interaction_mode': envelope.interaction_mode, 'board_generation_action': envelope.board_generation_action, 'teaching_action': envelope.teaching_action, 'board_task_confirmation': envelope.board_task_confirmation, 'reference_count': len(envelope.references), 'reference_kinds': [reference.kind for reference in envelope.references], 'has_formula_ink': envelope.has_formula_ink, 'has_attachments': envelope.has_attachments, 'has_source_query_scope': envelope.has_source_query_scope}
 
+TURN_DECISION_INSTRUCTIONS += '\nA request to apply formatting, page layout, a style template or layout repairs to the current\ndocument is a work request. Set intent=learning_need, board_input_basis=saved_board and extract\ndocument_format_quote from the current user message. Preserving the words while changing their\nappearance is permission to format only. Use board_write_opt_out=false for this limited edit.\nForbidding all edits or asking only how to do something never grants write access.\n'
+
 def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None) -> TurnGateResult:
     selection = resolve_text_model_selection(request.text_model, user_id=user_id)
     from .course_summary import prepare
@@ -148,6 +150,11 @@ def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on
                 explicit_teaching = True
             elif envelope.explicit_action == 'board_generation':
                 learning_flow = 'teach' if explicit_teaching and learning_flow != 'generate_only' else 'generate_only'
+    from .formatting.intent import current_format_request
+    if current_format_request(envelope.message, parsed_decision):
+        intent = "learning_need"
+        matched_rules.append("current_document_format_request")
+        intent_signals.append("format_request")
     if learning_flow == 'generate_only':
         explicit_teaching = False
     decision = parsed_decision.model_copy(update={"practice_follow_up": False, 'intent': intent, 'learning_flow': learning_flow, 'explicit_teaching_request': explicit_teaching, 'continuation': 'none', 'board_access': 'state_check_only' if intent == 'learning_need' else 'forbidden', 'relation_to_active': parsed_decision.relation_to_active if intent == 'learning_need' else 'none'})

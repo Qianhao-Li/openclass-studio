@@ -3,7 +3,7 @@
 import re
 
 _ACTION = re.compile(
-    r"^(?:请你?|麻烦|帮我|直接|给我|再|现在|能否请你)*\s*(?:把|将|让|用|为|给|对|修改|调整|更改|改成|换成|设为|设置|应用|套用|统一|排版|加粗|取消|清除|优化|修复|自动|检查并|全文|正文|标题|选中|这段)|^(?:please\s+)?(?:set|format|style|apply|change|make|align|bold|italicize|highlight|adjust|use|fix|reformat)\b",
+    r"^(?:请你?|麻烦|帮我|直接|给我|再|现在|能否请你)*\s*(?:在(?:当前|本|这)(?:页|文档|板书|讲义)|把|将|让|用|为|给|对|修改|调整|更改|改成|换成|设为|设置|应用|套用|统一|排版|加粗|取消|清除|优化|修复|自动|检查并|全文|正文|标题|选中|这段)|^(?:please\s+)?(?:set|format|style|apply|change|make|align|bold|italicize|highlight|adjust|use|fix|reformat)\b",
     re.I,
 )
 _STYLE = re.compile(
@@ -70,3 +70,11 @@ def bind_request(draft, request, refs, opt_out):
                 update={"extent": "paragraph", "location_kind": "target_range"}
             )
     return draft
+
+
+def current_format_request(message, decision):
+    """Classify the turn only. The task and confirmation stages still own authorization."""
+    if decision.board_write_opt_out:
+        return False
+    quote = decision.document_format_quote.strip()
+    return bool(quote and quote in message) or formatting_request(message)

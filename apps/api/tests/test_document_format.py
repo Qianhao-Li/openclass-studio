@@ -3,12 +3,11 @@
 from copy import deepcopy
 
 import pytest
-
+from openclass_core.format_models import FormatPlan, FormatStep
 from openclass_core.models import DocumentPageSettings
+from openclass_core.services.formatting.operations import apply_plan
 from openclass_core.services.rich_document import build_document, export_docx
 from openclass_core.services.rich_document.word_import import import_word
-from openclass_core.services.formatting.operations import apply_plan
-from openclass_core.format_models import FormatPlan, FormatStep
 
 
 @pytest.mark.parametrize(
@@ -68,9 +67,9 @@ def test_bound_rich_edit():
 
 
 def test_sections_and_word(tmp_path):
+    from openclass_core.services.html_document_export import standalone_html
     from docx import Document
     from docx.oxml.ns import qn
-    from openclass_core.services.html_document_export import standalone_html
 
     d = run(
         article(),
@@ -94,8 +93,8 @@ def test_sections_and_word(tmp_path):
 
 
 def test_reusable_template_and_preflight():
-    from openclass_core.services.formatting.preview import preview, FormatPreview
     from openclass_core.services.formatting.layout import inspect_layout
+    from openclass_core.services.formatting.preview import FormatPreview, preview
 
     doc = run(
         article(),
@@ -117,8 +116,8 @@ def test_reusable_template_and_preflight():
 
 
 def test_nested_template_rejected():
-    from openclass_core.services.formatting.preview import FormatPreview, preview
     from openclass_core.format_models import StyleTemplate
+    from openclass_core.services.formatting.preview import FormatPreview, preview
 
     with pytest.raises(ValueError):
         preview(
@@ -198,3 +197,41 @@ def test_paragraph_styles_and_format_painter_preserve_body():
         == "#336699"
     )
     assert painted.content_text == d.content_text
+
+
+@pytest.mark.parametrize(
+    ("positive", "negative", "question"),
+    [
+        (
+            "请在本页应用以下排版，保持原文字句不变。正文行距 1.5 倍。",
+            "本页不要应用以下排版。",
+            "请问在本页如何应用以下排版？",
+        ),
+        (
+            "请给我把选中段落的行距改为两倍。",
+            "不要改动选中段落的行距。",
+            "怎样设置两倍行距？",
+        ),
+    ],
+)
+def test_format_directives_in_course_chat(positive, negative, question):
+    from openclass_core.services.formatting.intent import formatting_request
+
+    assert formatting_request(positive)
+    assert not formatting_request(negative)
+    assert not formatting_request(question)
+
+
+def test_format_routing_needs_current_turn_evidence():
+    from openclass_core.services.formatting.intent import current_format_request
+    from openclass_core.models import TurnDecision
+
+    text = "Passe les titres en bleu."
+    decision = TurnDecision(
+        intent="learning_need", document_format_quote=text, reason="style"
+    )
+    assert current_format_request(text, decision)
+    assert not current_format_request("Bonjour", decision)
+    assert not current_format_request(
+        text, decision.model_copy(update={"board_write_opt_out": True})
+    )

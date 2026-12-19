@@ -1860,6 +1860,9 @@ class PassageInstruction(BaseModel):
 
 
 class TurnDecision(BaseModel):
+    document_format_quote: str = Field(default="", max_length=512, exclude=True, description=(
+        "Verbatim current user words requesting application of typography, page layout or a style template "
+        "to the current document. Leave empty for questions, examples, quoted text and no-write requests."))
     arrangement: Literal["none", "add", "revise", "mixed", "order"] = Field(default="none", exclude=True)
     arrangement_quote: str = Field(default="", max_length=600, exclude=True)
     arrangement_board_quote: str = Field(default="", max_length=300, exclude=True)
