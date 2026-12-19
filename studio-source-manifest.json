@@ -2745,7 +2745,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio.tsx",
-      "sha256": "0b2fddca6fae4b64063be5f68dc4bcee350a68dead961b386e042706babd796d",
+      "sha256": "c93527c00dc92097f97bdb42898ee02f90024309fa7e59a2700b5c4a10f57227",
       "source": "apps/web/src/components/course-studio.tsx",
       "facade": true
     },
@@ -3345,7 +3345,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-board-draft.ts",
-      "sha256": "db809d272194e5be9c482b5108624fc009ed3db07362d0c811bf8e413102e83a",
+      "sha256": "2d775820521b920f47aad1486d2d4490489cf25ba8abd771014b3ad67f31de3c",
       "source": "apps/web/src/hooks/course-studio/use-board-draft.ts",
       "facade": true
     },
@@ -3519,7 +3519,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-workspace-actions.ts",
-      "sha256": "17b2a0a984a6db124c8b3e99d71733684f2e9ea2652f49ce4bb9c3f0a9c708d0",
+      "sha256": "7eeb1226db19dab5463b2eebce8e1bb202d73104ce37c5bcc724fa3fdd569b16",
       "source": "apps/web/src/hooks/course-studio/use-workspace-actions.ts",
       "facade": true
     },
