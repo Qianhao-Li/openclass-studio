@@ -551,13 +551,23 @@ test("selected equations open interactive plots with the local renderer", async 
       await equations.nth(index % 2).click();
       await expect(plotButton).toBeEnabled();
       if (index === 1) {
-        // Reproduce a late native caret reset after the previous dialog closes.
-        await board.evaluate(element => {
-          const text = element.querySelector("p")?.firstChild;
-          if (!text) throw new Error("Missing introductory paragraph");
-          element.ownerDocument.getSelection()?.collapse(text, 0);
+        // Wait for focus and the new equation's selection to settle. The plot command
+        // can still be enabled from the previous equation while a click is being applied.
+        await expect(board).toBeFocused();
+        await expect(equations.nth(index)).toHaveClass(/ProseMirror-selectednode/);
+        await board.evaluate(async element => {
+          await new Promise<void>(painted => requestAnimationFrame(() => requestAnimationFrame(() => painted())));
+          const text = element.querySelector(":scope > p")?.firstChild;
+          const selection = element.ownerDocument.getSelection();
+          if (!text || !selection) throw new Error("Missing introductory paragraph or native selection");
+          selection.collapse(text, 0);
         });
         await expect(board.locator(".ProseMirror-selectednode")).toHaveCount(0);
+        expect(await board.evaluate(element => {
+          const selection = element.ownerDocument.getSelection();
+          return selection?.isCollapsed && selection.anchorOffset === 0 &&
+            selection.anchorNode === element.querySelector(":scope > p")?.firstChild;
+        })).toBe(true);
         await expect(plotButton).toBeEnabled();
       }
       if (index === 2) await plotButton.press("Enter");
