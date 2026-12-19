@@ -223,8 +223,8 @@ def test_format_directives_in_course_chat(positive, negative, question):
 
 
 def test_format_routing_needs_current_turn_evidence():
-    from openclass_core.services.formatting.intent import current_format_request
     from openclass_core.models import TurnDecision
+    from openclass_core.services.formatting.intent import current_format_request
 
     text = "Passe les titres en bleu."
     decision = TurnDecision(
@@ -234,4 +234,60 @@ def test_format_routing_needs_current_turn_evidence():
     assert not current_format_request("Bonjour", decision)
     assert not current_format_request(
         text, decision.model_copy(update={"board_write_opt_out": True})
+    )
+
+
+def test_multiple_appearance_excerpts_are_verified_before_freeze():
+    from openclass_core.services.formatting.intent import grounded_style_request
+
+    message = "分为甲、乙两节，使用二级标题。每组观察十次。用A4纸，栏距7毫米。"
+    assert (
+        grounded_style_request(
+            message, "分为甲、乙两节，使用二级标题。用A4纸，栏距7毫米。"
+        )
+        == "分为甲、乙两节，使用二级标题。\n用A4纸，栏距7毫米。"
+    )
+    assert not grounded_style_request(message, "用A4纸，栏距14毫米。")
+    assert not grounded_style_request("只解释列的含义。", "用A4纸，栏距7毫米。")
+    assert (
+        grounded_style_request(
+            "Use blue headings. Keep the numbers. Set line spacing to 1.5.",
+            "Use blue headings. Set line spacing to 1.5.",
+        )
+        == "Use blue headings.\nSet line spacing to 1.5."
+    )
+
+
+def test_typography_enriches_only_the_frozen_work_request():
+    from types import SimpleNamespace
+
+    from openclass_core.models import TurnDecision
+    from openclass_core.services.formatting.intent import freeze_appearance
+
+    class State(SimpleNamespace):
+        def model_copy(self, *, update):
+            return State(**{**vars(self), **update})
+
+    text = "Create an outline. Use two columns."
+    turn = TurnDecision(
+        intent="learning_need",
+        document_format_quote="Use two columns.",
+        reason="requested",
+    )
+    original = State(
+        requirement=State(format_request=""),
+        teaching_plan="Write the draft.",
+        ready_for_board=True,
+    )
+    after = freeze_appearance(original, turn, text, False)
+    assert after.requirement.format_request == turn.document_format_quote
+    assert after.teaching_plan.endswith(turn.document_format_quote)
+    assert original.requirement.format_request == ""
+    assert freeze_appearance(original, turn, text, True) is original
+    assert freeze_appearance(original, turn, "Hello", False) is original
+    assert (
+        freeze_appearance(
+            original, turn.model_copy(update={"board_write_opt_out": True}), text, False
+        )
+        is original
     )

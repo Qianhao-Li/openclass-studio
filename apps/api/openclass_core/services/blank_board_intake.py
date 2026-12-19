@@ -359,8 +359,10 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
         parsed = adapter.parse_structured(system_prompt=BLANK_BOARD_INTAKE_INSTRUCTIONS, user_prompt=prompt + scope_context(active_state, turn), schema=BlankBoardTurnDecision, on_activity=record_activity)
         merge_unreported_activity(getattr(parsed, 'activity', []))
         decision = BlankBoardTurnDecision.model_validate(parsed.output_parsed)
-        if decision.format_request not in request.message:
-            decision=decision.model_copy(update={"format_request":""})
+        from .formatting.intent import grounded_style_request
+        decision=decision.model_copy(update={
+            "format_request":grounded_style_request(request.message,decision.format_request)
+        })
         raw_decision = decision
         decision = bind_scope(raw_decision, request, active_state, turn)
         decision = ensure_guidance(raw_decision, decision, request, active_state, turn,
@@ -394,6 +396,8 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
             if not chatbot_message:
                 raise CodexAppServerError('The network-enabled Chatbot completed without a learner-facing response')
             outcome = outcome.model_copy(update={'chatbot_message': chatbot_message, 'follow_up_suggestions': ordinary_follow_up_suggestions})
+    from .formatting.intent import freeze_appearance
+    outcome=freeze_appearance(outcome,turn,request.message,frozen_retry)
     if source_grounding is not None and source_plan is None and (outcome.requirement is not None) and (not frozen_retry):
         updates = {'source_grounding': source_grounding.model_copy(deep=True)}
         outcome = outcome.model_copy(update={'requirement': outcome.requirement.model_copy(update=updates)})

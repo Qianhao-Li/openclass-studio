@@ -34,13 +34,9 @@ def has_layout_terms(text):
 
 
 def bind_request(draft, request, refs, opt_out):
-    typed = draft.format_request.strip()
-    if (
-        opt_out
-        or draft.action not in ("write", "edit")
-        or not typed
-        or typed not in request.message
-    ):
+    typed = grounded_style_request(request.message, draft.format_request)
+    draft = draft.model_copy(update={"format_request": typed})
+    if opt_out or draft.action not in ("write", "edit") or not typed:
         if draft.format_only and not opt_out and draft.action == "edit":
             # A non-verbatim directive cannot fall back to rewriting the content.
             return draft.model_copy(
@@ -78,3 +74,59 @@ def current_format_request(message, decision):
         return False
     quote = decision.document_format_quote.strip()
     return bool(quote and quote in message) or formatting_request(message)
+
+
+def grounded_style_request(message: str, quote: str) -> str:
+    """Match separate literal sentences in order. Never accept substituted settings."""
+    text = quote.strip()
+    if not text or len(text) > 4000:
+        return ""
+    if text in message:
+        return text
+    # Do not split decimal point sizes, names, or comma-separated constraints.
+    parts = [
+        part.strip()
+        for part in re.split(r"(?<=[。；;！？!?])|(?<=\.)\s+|[\r\n]+", text)
+        if part.strip()
+    ]
+    if len(parts) < 2 or len(parts) > 64:
+        return ""
+    offset = 0
+    for part in parts:
+        start = message.find(part, offset)
+        if start < 0:
+            return ""
+        offset = start + len(part)
+    verified = "\n".join(parts)
+    return verified if len(verified) <= 4000 else ""
+
+
+def freeze_appearance(outcome, turn, message, retry):
+    """Only supplement an existing requirement, never change readiness or grant a write."""
+    if (
+        retry
+        or outcome.requirement is None
+        or getattr(turn, "board_write_opt_out", False)
+    ):
+        return outcome
+    req = outcome.requirement
+    quote = grounded_style_request(message, getattr(turn, "document_format_quote", ""))
+    if not req.format_request and quote:
+        req = req.model_copy(update={"format_request": quote})
+    if not req.format_request:
+        return outcome
+    plan = outcome.teaching_plan
+    if outcome.ready_for_board:
+        plan = (
+            (plan or "")
+            + "\n"
+            + (
+                "The document editor applies typography and layout after writing. Use actual Markdown "
+                "heading levels (#, ##, ###) for all declared headings in order. Each named section "
+                "must have its own heading and content. Never simulate columns with tables, spaces, "
+                "bold paragraphs, or HTML. Use tables only for tabular data. Do not print formatting "
+                "instructions as prose. Frozen appearance requirements: "
+                + req.format_request
+            )
+        )
+    return outcome.model_copy(update={"requirement": req, "teaching_plan": plan})
