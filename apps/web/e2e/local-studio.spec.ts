@@ -956,9 +956,17 @@ test("a saved history quote keeps its own line beside the reference controls", a
   await page.getByRole("button", { name: "History", exact: true }).click();
   const row = page.locator("[data-history-node-id]").filter({ hasText: "Document edit" });
   await expect(row).toBeVisible();
-  for (const width of [1042, 1440]) {
+  for (const width of [320, 1042, 1440]) {
     await page.setViewportSize({ width, height: 860 });
     const graph = page.getByTestId("history-graph-viewport");
+    await expect(graph).toBeVisible();
+    if (width === 320) {
+      await expect(graph.getByRole("columnheader")).toHaveCount(3);
+      await expect(row.getByRole("cell")).toHaveCount(3);
+      await row.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: test.info().outputPath("local-history-narrow.png") });
+      await expect(row.getByRole("button", { name: "Preview", exact: true })).toBeInViewport({ ratio: 0.95 });
+    }
     await expect.poll(() => graph.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     const name = row.locator("[title]").filter({ hasText: "Document edit" }).first();
     await expect(name).toBeVisible();

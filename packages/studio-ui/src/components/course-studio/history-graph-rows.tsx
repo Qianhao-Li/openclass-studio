@@ -139,11 +139,11 @@ export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, in
                         ) : null}
                       </button>
                     </span>
-                    <span role="cell" className="flex min-w-0 items-center gap-1 overflow-hidden">
-                      {showRefs && isCurrentHead ? (
+                    {showRefs && <span role="cell" className="flex min-w-0 items-center gap-1 overflow-hidden">
+                      {isCurrentHead ? (
                         <span className="shrink-0 rounded bg-black px-1 py-0.5 font-mono text-[9px] font-bold text-white">HEAD</span>
                       ) : null}
-                      {showRefs && node.refs.map((ref) => (
+                      {node.refs.map((ref) => (
                         <button
                           type="button"
                           key={`${node.id}:${ref.branchName}`}
@@ -160,7 +160,7 @@ export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, in
                           {ref.branchName}
                         </button>
                       ))}
-                    </span>
+                    </span>}
                     {showMetadataColumns ? (
                       <span role="cell" className="truncate font-mono text-[10px] text-gray-500">{node.actor}</span>
                     ) : null}

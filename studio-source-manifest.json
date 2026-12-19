@@ -2937,7 +2937,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/history-git-graph.tsx",
-      "sha256": "c748954bb3b915a96c1b80c632fc851db49cf592bc30e8e9be5ad705bb179d41",
+      "sha256": "707ce9083d27c05a4a9d037c2d4e50d7a7efc678ce966bdf87d86de0382342a2",
       "source": "apps/web/src/components/course-studio/history-git-graph.tsx",
       "facade": true
     },
@@ -2949,7 +2949,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/history-graph-rows.tsx",
-      "sha256": "5f0944d09897bb7b4a2787a3f61771de2ffb3ef4f4b76e36cd9ea8b8a788ca9e",
+      "sha256": "50aedf4dcf5159678bc6278b5a14e3efc8cb6179c5d5d567d9e62f509b550933",
       "source": "apps/web/src/components/course-studio/history-graph-rows.tsx",
       "facade": true
     },

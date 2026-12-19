@@ -192,19 +192,23 @@ export function HistoryGitGraph({
   const refsColumnWidth = showMetadataColumns ? 96 : compact || reviewContext ? 0 : 64;
   const showRefs = refsColumnWidth > 0;
   const actionsColumnWidth = showMetadataColumns ? 176 : sorting ? 106 : 92;
-  const spacing = showMetadataColumns ? 64 : compact ? 28 : 48;
+  const gaps = 2 + (showRefs ? 1 : 0) + (showMetadataColumns ? 2 : 0);
+  const spacing = compact ? 8 + gaps * 4 : 24 + gaps * 8;
   const fixedWidth = actionsColumnWidth + refsColumnWidth + spacing + (showMetadataColumns ? 112 : 0);
-  const descriptionWidth = compact ? 84 : 100;
+  const descriptionWidth = compact ? 76 : 100;
   const labelWidth = compact ? 24 : 30;
   const graphSpace = Math.max(28, tableWidth - fixedWidth - descriptionWidth - labelWidth);
   const graphWidth = sorting ? 32 : Math.min(140, graphSpace, Math.max(44, historyGraphWidth(columnCount)));
   const typeColumnWidth = graphWidth + labelWidth;
   const graphGeometry = fitHistoryGraphGeometry(columnCount, graphWidth);
   const bodyHeight = Math.max(nodes.length * HISTORY_GRAPH_ROW_HEIGHT, 1);
-  const rowSpacing = compact ? "gap-1 px-2" : "gap-2 px-3";
-  const gridTemplate = showMetadataColumns
-    ? `${typeColumnWidth}px minmax(0,1fr) ${refsColumnWidth}px 54px 58px ${actionsColumnWidth}px`
-    : `${typeColumnWidth}px minmax(0,1fr) ${refsColumnWidth}px ${actionsColumnWidth}px`;
+  const rowSpacing = compact ? "gap-1 px-1" : "gap-2 px-3";
+  const gridTemplate = [
+    `${typeColumnWidth}px`, "minmax(0,1fr)",
+    showRefs && `${refsColumnWidth}px`,
+    showMetadataColumns && "54px 58px",
+    `${actionsColumnWidth}px`,
+  ].filter(Boolean).join(" ");
 
   const hasTable = nodes.length > 0;
   useEffect(() => {
@@ -425,7 +429,7 @@ export function HistoryGitGraph({
       </div>
 
       {hasTable ? (
-        <div className="p-3">
+        <div className="px-1 py-3 sm:px-3">
           <div
             ref={tableRef}
             data-testid={sorting ? "history-order-list" : "history-graph-viewport"}
@@ -439,8 +443,8 @@ export function HistoryGitGraph({
               className={clsx("grid h-9 items-center border-b border-gray-100 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-gray-400", rowSpacing)}
             >
               <span role="columnheader">Type</span>
-              <span role="columnheader">Description</span>
-              <span role="columnheader">{refsColumnWidth ? "Refs" : ""}</span>
+              <span role="columnheader" className="truncate" title="Description">Description</span>
+              {showRefs && <span role="columnheader">Refs</span>}
               {showMetadataColumns ? <span role="columnheader">Actor</span> : null}
               {showMetadataColumns ? <span role="columnheader">Date</span> : null}
               <span role="columnheader" className="text-right">Actions</span>
@@ -450,7 +454,7 @@ export function HistoryGitGraph({
               <svg
                 aria-hidden="true"
                 data-history-graph-canvas="true"
-                className={clsx("pointer-events-none absolute top-0 z-[2] overflow-visible", compact ? "left-2" : "left-3")}
+                className={clsx("pointer-events-none absolute top-0 z-[2] overflow-visible", compact ? "left-1" : "left-3")}
                 width={graphGeometry.width}
                 height={bodyHeight}
                 viewBox={`0 0 ${graphGeometry.width} ${bodyHeight}`}
