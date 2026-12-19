@@ -1,23 +1,25 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import type { ChatMessage } from "../../components/course-studio/history-utils";
 
 export function useChatScroll(packageId: string, lessonId: string, messages: ChatMessage[], busy: boolean) {
   const area = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const opening = useRef(true);
-  const lastContent = messages.at(-1)?.content;
+  const previous = useRef<{ packageId: string; lessonId: string; live: boolean } | null>(null);
+  const last = messages.at(-1);
+  const live = busy || last?.status === "pending";
 
   useLayoutEffect(() => {
-    opening.current = true;
-    if (area.current) area.current.scrollTop = 0;
-  }, [packageId, lessonId]);
-
-  // The first set of messages belongs to the saved lesson. Only follow subsequent updates.
-  useEffect(() => {
-    if (!opening.current) end.current?.scrollIntoView({ block: "end" });
-    opening.current = false;
-  }, [packageId, lessonId, messages.length, lastContent, busy]);
+    const prior = previous.current;
+    previous.current = { packageId, lessonId, live };
+    if (prior?.packageId !== packageId || prior.lessonId !== lessonId) {
+      if (area.current) area.current.scrollTop = 0;
+      return;
+    }
+    // Saved history may arrive in several batches. Only an active turn and its
+    // final reply should pull the reader down to the end of the conversation.
+    if (live || prior.live) end.current?.scrollIntoView({ block: "end" });
+  }, [packageId, lessonId, messages.length, last?.content, live]);
 
   return { area, end };
 }

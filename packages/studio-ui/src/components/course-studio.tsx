@@ -863,7 +863,6 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
         />
 
         <BoardEditorPanel
-          covered={mobile && !chatCollapsed}
           packageId={sourcePackageId}
           readOnly={readOnly || reviewOperationBusy || historyOrder.lockOfficialWrites || Boolean(lessonMerge.session?.event_plan) || historicalForkTransitioning || Boolean(historyDeletion.preview) || historyDeletion.phase !== "idle" || Boolean(busyAction?.startsWith("document-history-"))}
           activeLesson={activeLesson}

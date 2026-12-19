@@ -13,7 +13,6 @@ import type {
 
 
 type BoardEditorPanelProps = {
-  covered: boolean;
   historyPending?: boolean;
   readOnly?: boolean;
   packageId: string;
@@ -112,7 +111,6 @@ function currentTeachingFocus(lesson: Lesson, previewCommit: CommitRecord | null
 }
 
 export function BoardEditorPanel({
-  covered,
   historyPending = false,
   readOnly = false,
   packageId,
@@ -150,8 +148,7 @@ export function BoardEditorPanel({
   return (
     <section
       data-board-reader="inline"
-      inert={covered}
-      className="relative z-10 flex min-w-0 flex-col overflow-hidden bg-white shadow-[0_0_20px_rgba(0,0,0,0.02)] inert:invisible"
+      className="relative z-10 flex min-w-0 flex-col overflow-hidden bg-white shadow-[0_0_20px_rgba(0,0,0,0.02)]"
     >
       {historyPending ? <p data-testid="history-pending-banner" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">History has pending changes. New conversations and board edits are paused. Keep or discard these changes when leaving Studio.</p> : null}
       {pendingHistoricalFork ? (

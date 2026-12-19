@@ -623,7 +623,7 @@ export function CourseStudioChatSidebar({
 
   return (
     <ChatPanel {...panel}>
-      <div ref={chatAreaRef} data-chat-scroll-area className="flex-1 overflow-y-auto p-6 custom-scrollbar">
+      <div ref={chatAreaRef} data-chat-scroll-area className={clsx("min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar", panel.mobile ? "px-4 py-2" : "p-6")}>
         <div className="space-y-6">
           <CurrentNeedCard
             activeBoardTask={!isPreviewMode ? activeBoardTask : null}
@@ -799,7 +799,7 @@ export function CourseStudioChatSidebar({
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-gray-100 bg-white px-3 py-3">
+      <div className={clsx("shrink-0 border-t border-gray-100 bg-white", panel.mobile ? "p-2" : "p-3")}>
         <CodexLiveTaskQueuePanel
           state={codexLiveTaskState}
           onResolve={onResolveCodexLiveTask}

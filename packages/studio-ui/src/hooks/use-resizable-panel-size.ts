@@ -1,60 +1,62 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-type ResizablePanelWidthOptions = {
-  width: number;
-  minWidth: number;
-  maxWidth: number;
-  onChange: (width: number) => void;
-  dragDirection?: "grow-left" | "grow-right";
+type ResizablePanelSizeOptions = {
+  size: number;
+  minSize: number;
+  maxSize: number;
+  onChange: (size: number) => void;
+  dragDirection?: "grow-left" | "grow-right" | "grow-up";
   keyboardStep?: number;
   label: string;
 };
 
-export function useResizablePanelWidth({
-  width: preferredWidth,
-  minWidth,
-  maxWidth,
+export function useResizablePanelSize({
+  size: preferredSize,
+  minSize,
+  maxSize,
   onChange,
   dragDirection = "grow-right",
   keyboardStep = 24,
   label,
-}: ResizablePanelWidthOptions) {
-  // Constrain the displayed width without overwriting the preference in a smaller window.
-  const clamp = (value: number) => Math.min(maxWidth, Math.max(minWidth, Math.round(value)));
-  const width = clamp(preferredWidth);
-  const sign = dragDirection === "grow-left" ? -1 : 1;
+}: ResizablePanelSizeOptions) {
+  // Constrain the displayed size without overwriting the preference in a smaller window.
+  const clamp = (value: number) => Math.min(maxSize, Math.max(minSize, Math.round(value)));
+  const size = clamp(preferredSize);
+  const stacked = dragDirection === "grow-up";
+  const sign = dragDirection === "grow-right" ? 1 : -1;
+  const coordinate = stacked ? "clientY" : "clientX";
   const [isResizing, setIsResizing] = useState(false);
-  const dragStart = useRef<{ pointerId: number; x: number; width: number } | null>(null);
+  const dragStart = useRef<{ pointerId: number; position: number; size: number; axis: typeof coordinate } | null>(null);
 
-  function updateWidth(value: number) {
+  function updateSize(value: number) {
     const next = clamp(value);
-    if (next !== width) onChange(next);
+    if (next !== size) onChange(next);
   }
 
   useEffect(() => {
     if (!isResizing) return;
     const previousCursor = document.body.style.cursor;
     const previousUserSelect = document.body.style.userSelect;
-    document.body.style.cursor = "col-resize";
+    document.body.style.cursor = stacked ? "row-resize" : "col-resize";
     document.body.style.userSelect = "none";
     return () => {
       document.body.style.cursor = previousCursor;
       document.body.style.userSelect = previousUserSelect;
     };
-  }, [isResizing]);
+  }, [isResizing, stacked]);
 
   function handlePointerDown(event: PointerEvent<HTMLElement>) {
     if (event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragStart.current = { pointerId: event.pointerId, x: event.clientX, width };
+    dragStart.current = { pointerId: event.pointerId, position: event[coordinate], size, axis: coordinate };
     setIsResizing(true);
   }
 
   function handlePointerMove(event: PointerEvent<HTMLElement>) {
     const start = dragStart.current;
-    if (start?.pointerId !== event.pointerId) return;
-    updateWidth(start.width + sign * (event.clientX - start.x));
+    if (start?.pointerId !== event.pointerId || start.axis !== coordinate) return;
+    updateSize(start.size + sign * (event[coordinate] - start.position));
   }
 
   function stopDragging(event: PointerEvent<HTMLElement>) {
@@ -65,26 +67,26 @@ export function useResizablePanelWidth({
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     const target = {
-      ArrowLeft: width - sign * keyboardStep,
-      ArrowRight: width + sign * keyboardStep,
-      Home: minWidth,
-      End: maxWidth,
+      [stacked ? "ArrowUp" : "ArrowLeft"]: size - sign * keyboardStep,
+      [stacked ? "ArrowDown" : "ArrowRight"]: size + sign * keyboardStep,
+      Home: minSize,
+      End: maxSize,
     }[event.key];
     if (target === undefined) return;
     event.preventDefault();
-    updateWidth(target);
+    updateSize(target);
   }
 
   return {
-    width,
+    size,
     isResizing,
     dragHandleProps: {
       role: "separator",
       tabIndex: 0,
-      "aria-orientation": "vertical" as const,
-      "aria-valuemin": minWidth,
-      "aria-valuemax": maxWidth,
-      "aria-valuenow": width,
+      "aria-orientation": stacked ? "horizontal" as const : "vertical" as const,
+      "aria-valuemin": minSize,
+      "aria-valuemax": maxSize,
+      "aria-valuenow": size,
       "aria-label": label,
       title: label,
       style: { touchAction: "none" },

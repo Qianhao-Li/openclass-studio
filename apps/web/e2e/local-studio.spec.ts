@@ -96,7 +96,7 @@ test("opening a local course keeps the board at the top despite a saved teaching
 
 test.describe("narrow Studio", () => {
   test.use({ hasTouch: true });
-  test("local reading starts with the board on mobile and keeps the draft when toggling chat", async ({ page }) => {
+  test("local reading opens both panes on mobile and keeps the draft when toggling chat", async ({ page }) => {
     await page.goto("/studio");
     await openLocalCourses(page);
     await createLocalCourse(page);
@@ -121,24 +121,28 @@ test.describe("narrow Studio", () => {
     page.on("request", request => {
       if (request.method() === "POST" && /\/document\/save|\/chat\//.test(request.url())) writes.push(request.url());
     });
-    await expect(chat).toBeHidden();
+    await expect(chat).toBeInViewport();
     await expect(button("Expand top and editor toolbar")).toBeInViewport();
     expect((await board.boundingBox())!.width).toBe(390);
     expect(await board.evaluate(el => el.scrollWidth)).toBe(390);
+    const divider = page.getByRole("separator", { name: "Adjust Chatbot height" });
+    const initial = Number(await divider.getAttribute("aria-valuenow"));
+    await divider.press("ArrowUp");
+    await expect(divider).toHaveAttribute("aria-valuenow", String(initial + 24));
     await page.setViewportSize({ width: 844, height: 390 });
-    await expect(chat).toBeHidden();
-    expect((await board.boundingBox())!.width).toBe(844);
+    await expect(chat).toBeInViewport();
+    await expect(page.getByRole("separator", { name: "Adjust Chatbot width" })).toBeVisible();
+    expect((await board.boundingBox())!.width).toBeLessThan(844);
     await page.setViewportSize({ width: 390, height: 844 });
-    await button("Expand chat").click();
+    await expect(divider).toHaveAttribute("aria-valuenow", String(initial + 24));
     await input.fill("Unsent question");
     await input.press("Escape");
     await expect(button("Expand chat")).toBeFocused();
     await button("Expand chat").click();
     await button("Expand top and editor toolbar").click();
     await expect(page.locator(".word-editor__toolbar")).toBeInViewport();
-    await expect(chat).toBeHidden();
+    await expect(chat).toBeInViewport();
     await button("Collapse top and editor toolbar").click();
-    await button("Expand chat").click();
     await expect(input).toHaveValue("Unsent question");
     await button("Collapse chat").click();
     await expect(editor).toBeInViewport();

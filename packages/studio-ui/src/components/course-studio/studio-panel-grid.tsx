@@ -1,20 +1,23 @@
+import { useInterfaceLanguage } from "../../contexts/interface-language-context";
 import clsx from "clsx";
-import { createContext, useContext, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
 import { useStudioLayout, type BoardLayout } from "../../hooks/course-studio/use-studio-layout";
 
 export const HistoryVisibleContext = createContext(true);
 const BoardLayoutContext = createContext<BoardLayout | undefined>(undefined);
-const PanelContext = createContext<(ReturnType<typeof useStudioLayout> & { chatOnRight: boolean }) | null>(null);
+const PanelContext = createContext<(ReturnType<typeof useStudioLayout> & { chatOnRight: boolean; stacked: boolean; mobile: boolean }) | null>(null);
 
 export const useBoardLayout = () => useContext(BoardLayoutContext);
 
-function subscribeWidth(listener: () => void) {
+export const useStackedChat = () => useContext(PanelContext)?.stacked;
+
+function subscribeViewport(listener: () => void) {
   window.addEventListener("resize", listener);
   return () => window.removeEventListener("resize", listener);
 }
 
-// Keep the lesson tree as stable children. During a drag only the grid and its handles need new widths.
+// Keep the lesson tree as stable children. During a drag only the grid and its handles need new dimensions.
 export function StudioPanelGrid({ mobile, chatOnRight = false, chatCollapsed, sidebarOpen, historyVisible, children }: {
   mobile: boolean;
   chatOnRight?: boolean;
@@ -23,34 +26,51 @@ export function StudioPanelGrid({ mobile, chatOnRight = false, chatCollapsed, si
   historyVisible: boolean;
   children: ReactNode;
 }) {
-  const width = useSyncExternalStore(subscribeWidth, () => window.innerWidth, () => 0);
+  const { texts } = useInterfaceLanguage();
+  const width = useSyncExternalStore(subscribeViewport, () => window.innerWidth, () => 0);
+  const portrait = useSyncExternalStore(subscribeViewport, () => window.innerHeight >= window.innerWidth, () => true);
+  const stacked = mobile && (portrait || width < 600);
+  const grid = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const element = grid.current;
+    if (!stacked || !element) return;
+    // Banners and the toolbar can change the available space without resizing the window.
+    const measure = () => setHeight(element.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [stacked]);
   const panels = useStudioLayout({
-    desktopWidth: mobile ? null : width, chatOnRight, chatCollapsed, sidebarOpen,
-    chatLabel: "Adjust Chatbot width",
+    width, mobile, stackedHeight: stacked ? height : null, chatOnRight, chatCollapsed, sidebarOpen,
+    chatLabel: stacked ? texts.studio.adjustChatbotHeight : texts.studio.adjustChatbotWidth,
     sidebarLabel: "Adjust course workbench auxiliary width",
   });
-  const inlineChat = !mobile && !chatCollapsed;
+  const inlineChat = !stacked && !chatCollapsed;
 
   return (
-    <PanelContext.Provider value={{ ...panels, chatOnRight }}>
+    <PanelContext.Provider value={{ ...panels, chatOnRight, stacked, mobile }}>
       <BoardLayoutContext.Provider value={panels.layout}>
         <div
+          ref={grid}
           style={{
-            "--chat-panel-width": `min(${panels.chat.width}px, 100%)`,
-            "--sidebar-width": `${panels.sidebar.width}px`,
+            "--chat-panel-size": `min(${panels.chat.size}px, 100%)`,
+            "--sidebar-width": `${panels.sidebar.size}px`,
             "--board-outline-right": chatOnRight && chatCollapsed ? "28px" : undefined,
           } as CSSProperties}
           className={clsx(
             "relative grid min-h-0 flex-1 overflow-hidden [reading-flow:grid-rows]",
+            stacked && !chatCollapsed ? "grid-rows-[minmax(0,1fr)_var(--chat-panel-size)]" : "grid-rows-1",
             !inlineChat ? "grid-cols-[minmax(0,1fr)]" : chatOnRight
-              ? "grid-cols-[minmax(0,1fr)_var(--chat-panel-width)]"
-              : "grid-cols-[var(--chat-panel-width)_minmax(0,1fr)]",
+              ? "grid-cols-[minmax(0,1fr)_var(--chat-panel-size)]"
+              : "grid-cols-[var(--chat-panel-size)_minmax(0,1fr)]",
             sidebarOpen && !inlineChat && (chatOnRight
               ? "xl:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]"
               : "xl:grid-cols-[minmax(0,1fr)_var(--sidebar-width)]"),
             sidebarOpen && inlineChat && (chatOnRight
-              ? "xl:grid-cols-[var(--sidebar-width)_minmax(0,1fr)_var(--chat-panel-width)]"
-              : "xl:grid-cols-[var(--chat-panel-width)_minmax(0,1fr)_var(--sidebar-width)]"),
+              ? "xl:grid-cols-[var(--sidebar-width)_minmax(0,1fr)_var(--chat-panel-size)]"
+              : "xl:grid-cols-[var(--chat-panel-size)_minmax(0,1fr)_var(--sidebar-width)]"),
           )}
         >
           <HistoryVisibleContext.Provider value={historyVisible}>{children}</HistoryVisibleContext.Provider>
@@ -64,20 +84,26 @@ export function PanelSeparator({ panel }: { panel: "chat" | "sidebar" }) {
   const panels = useContext(PanelContext);
   if (!panels) return null;
   const { dragHandleProps, isResizing } = panels[panel];
+  const horizontal = panel === "chat" && panels.stacked;
+  const touch = panel === "chat" && panels.mobile;
   const right = panel === "chat" ? panels.chatOnRight : !panels.chatOnRight;
   return (
     <div
       {...dragHandleProps}
       className={clsx(
-        "group absolute inset-y-0 z-30 w-3 cursor-col-resize items-center justify-center outline-none",
+        "group absolute z-30 items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gray-500",
         panel === "chat" ? "flex" : "hidden xl:flex",
-        right ? "-left-1.5" : "-right-1.5",
+        horizontal ? "inset-x-0 top-0 h-8 cursor-row-resize" : [
+          "inset-y-0 cursor-col-resize",
+          touch ? ["w-6", right ? "-left-3" : "-right-3"] : ["w-3", right ? "-left-1.5" : "-right-1.5"],
+        ],
         isResizing && "bg-gray-100/60",
       )}
     >
       <span className={clsx(
-        "h-14 w-1 rounded-full bg-gray-200 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100",
-        isResizing && "bg-gray-400 opacity-100",
+        "rounded-full transition-colors group-hover:bg-gray-500 group-focus-visible:bg-gray-500",
+        horizontal ? "h-1 w-14" : "h-14 w-1",
+        touch || isResizing ? "bg-gray-400" : "bg-transparent",
       )} />
     </div>
   );
