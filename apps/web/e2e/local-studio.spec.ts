@@ -1516,25 +1516,30 @@ test("local recovery protects unsaved board text and requires a fresh confirmati
   expect(successful).toHaveLength(1);
 });
 
+async function openStandalonePair(page: Page) {
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "OpenClass User Avatar", exact: true }).waitFor();
+  const origin = process.env.OPENCLASS_STUDIO_E2E_API || "http://127.0.0.1:8510";
+  const pair = await page.evaluate(async api => {
+    const ids: string[] = [];
+    for (const topic of ["Keep locally", "Remove locally"]) {
+      const response = await fetch(api + "/api/lessons/generate", {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ start_blank: true, topic }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      ids.push((await response.json()).active_lesson_id);
+    }
+    return ids;
+  }, origin);
+  await page.goto(`/studio?lesson=${pair[1]}`);
+  await expect(page.locator(`[data-lesson-tab="${pair[0]}"]`)).toBeVisible();
+  return pair;
+}
+
 for (const lost of ["tabs", "open"]) {
   test(`a lost local ${lost} read after removing a standalone course cannot reopen the deleted editor`, async ({ page }) => {
-    await page.goto("/studio");
-    await page.getByRole("button", { name: "OpenClass User Avatar", exact: true }).waitFor();
-    const origin = process.env.OPENCLASS_STUDIO_E2E_API || "http://127.0.0.1:8510";
-    const pair = await page.evaluate(async api => {
-      const ids: string[] = [];
-      for (const topic of ["Keep locally", "Remove locally"]) {
-        const response = await fetch(api + "/api/lessons/generate", {
-          method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ start_blank: true, topic }),
-        });
-        if (!response.ok) throw new Error(await response.text());
-        ids.push((await response.json()).active_lesson_id);
-      }
-      return ids;
-    }, origin);
-    await page.goto(`/studio?lesson=${pair[1]}`);
-    await expect(page.locator(`[data-lesson-tab="${pair[0]}"]`)).toBeVisible();
+    const pair = await openStandalonePair(page);
     const removed = page.locator(`[data-lesson-tab="${pair[1]}"]`);
     await expect(page.getByLabel("Document title")).toHaveValue("Remove locally");
     let failed = 0;
@@ -1686,4 +1691,190 @@ test("a new local lesson immediately gets its own address and late metadata cann
   await expect(page).toHaveURL(url => url.pathname === previousAddress && !url.searchParams.has("lesson"));
   expect(new URL(page.url()).searchParams.getAll("tag")).toEqual(["a", "b"]);
   expect(new URL(page.url()).hash).toBe("#board");
+});
+
+test("local creation uses the revision returned by the board save it awaited", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const editor = page.locator(".ProseMirror").first();
+  const note = "Keep the edit that is saved by the create command.";
+  const hold = Promise.withResolvers<void>();
+  const saving = Promise.withResolvers<void>();
+  let creates = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/lessons/generate") creates++;
+  });
+  await page.route("**/document/save?*", async route => {
+    saving.resolve();
+    await hold.promise;
+    await route.continue();
+  });
+  const saved = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/document/save"));
+  const created = page.waitForResponse(response => new URL(response.url()).pathname === "/api/lessons/generate");
+  try {
+    await editor.fill(note);
+    await page.getByRole("button", { name: "Create page", exact: true }).click();
+    await saving.promise;
+    expect(creates).toBe(0);
+  } finally {
+    hold.resolve();
+  }
+  const save = await saved;
+  expect(save.ok(), await save.text()).toBeTruthy();
+  const revision = (await save.json()).ridoc_revision;
+  expect(revision).toBeTruthy();
+  const result = await created;
+  expect(result.request().postDataJSON().target_package_id).toBe(sample.packageId);
+  expect(result.request().postDataJSON().expected_ridoc_revision, `create returned ${result.status()}`).toBe(revision);
+  expect(result.ok(), await result.text()).toBeTruthy();
+  const receipt = await result.json();
+  expect(receipt.ridoc_revision).not.toBe(revision);
+  await expect(sample.tab(receipt.created_lesson.id).locator('[aria-current="page"]')).toBeVisible();
+  await expect(editor).toBeEmpty();
+  await sample.tab(sample.active).getByRole("button", { name: /^Current/ }).click();
+  await expect(editor).toContainText(note);
+  await page.reload();
+  await expect(editor).toContainText(note);
+  await expect(page.locator("[data-lesson-tab]")).toHaveCount(3);
+  expect(creates).toBe(1);
+});
+
+test("a delayed local creation receipt keeps the newer selection and its draft", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const editor = page.locator(".ProseMirror").first();
+  const hold = Promise.withResolvers<void>();
+  const committed = Promise.withResolvers<string>();
+  await page.route("**/api/lessons/generate?*", async route => {
+    const response = await route.fetch();
+    committed.resolve((await response.json()).created_lesson.id);
+    await hold.promise;
+    await route.fulfill({ response });
+  });
+  const create = page.getByRole("button", { name: "Create page", exact: true });
+  const received = page.waitForResponse(response => new URL(response.url()).pathname === "/api/lessons/generate");
+  const first = "Save this newer revision while creation is pending.";
+  const note = first + " Preserve this pending draft as well.";
+  let newId = "";
+  try {
+    await create.click();
+    newId = await committed.promise;
+    await sample.tab(sample.other).getByRole("button", { name: /^Previous/ }).click();
+    await expect(page.getByLabel("Document title")).toHaveValue(sample.previous);
+    await expect(create).toBeDisabled();
+    const firstSave = page.waitForResponse(response =>
+      new URL(response.url()).pathname === `/api/lessons/${sample.other}/document/save`);
+    await editor.fill(first);
+    const saved = await firstSave;
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+    await editor.fill(note);
+  } finally {
+    hold.resolve();
+  }
+  expect((await received).ok()).toBe(true);
+  await expect(create).toBeEnabled();
+  await expect(sample.tab(newId)).toHaveCount(1);
+  await expect(sample.tab(sample.other).locator('[aria-current="page"]')).toBeVisible();
+  await expect(editor).toContainText(note);
+  await expect.poll(async () => {
+    const snapshot = await page.request.get(`${sample.origin}/api/course-package?lesson_id=${sample.other}`);
+    const lessons = (await snapshot.json()).lessons;
+    return lessons.find((item: { id: string }) => item.id === sample.other)?.board_document.content_text;
+  }, { timeout: 8000 }).toContain(note);
+  await page.reload();
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.previous);
+  await expect(editor).toContainText(note);
+  await expect(sample.tab(newId)).toHaveCount(1);
+});
+
+test("a delayed open for a new standalone course cannot override a later local selection", async ({ page }) => {
+  const [kept, initial] = await openStandalonePair(page);
+  const title = page.getByLabel("Document title");
+  await expect(title).toHaveValue("Remove locally");
+  const hold = Promise.withResolvers<void>();
+  const opened = Promise.withResolvers<string>();
+  await page.route("**/api/lessons/*/open", async route => {
+    if (new URL(route.request().url()).pathname === `/api/lessons/${kept}/open`) return route.continue();
+    const response = await route.fetch();
+    opened.resolve((await response.json()).active_lesson_id);
+    await hold.promise;
+    await route.fulfill({ response });
+  });
+  const create = page.getByRole("button", { name: "Create page", exact: true });
+  const tab = (id: string) => page.locator(`[data-lesson-tab="${id}"]`);
+  let generated = "";
+  let refreshed: Promise<unknown>;
+  try {
+    await create.click();
+    generated = await opened.promise;
+    expect([initial, kept]).not.toContain(generated);
+    await tab(kept).getByRole("button", { name: /^Keep locally/ }).click();
+    await expect(title).toHaveValue("Keep locally");
+    await expect(create).toBeDisabled();
+    refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/workspace/tabs");
+  } finally {
+    hold.resolve();
+  }
+  await refreshed;
+  await expect(tab(generated)).toHaveCount(1);
+  await expect(tab(kept).locator('[aria-current="page"]')).toBeVisible({ timeout: 5000 });
+  await expect(title).toHaveValue("Keep locally");
+  await page.reload();
+  await expect(title).toHaveValue("Keep locally");
+  await expect(tab(generated)).toHaveCount(1);
+});
+
+test("local creation does not replace a board the reader continued typing on after the click", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const hold = Promise.withResolvers<void>();
+  const created = Promise.withResolvers<string>();
+  await page.route("**/api/lessons/generate?*", async route => {
+    const response = await route.fetch();
+    created.resolve((await response.json()).created_lesson.id);
+    await hold.promise;
+    await route.fulfill({ response });
+  });
+  const board = page.locator(".ProseMirror").first();
+  const note = "Continue this thought while the new page is being created.";
+  let nextId = "";
+  try {
+    await page.getByRole("button", { name: "Create page", exact: true }).click();
+    nextId = await created.promise;
+    await expect(board).toHaveAttribute("contenteditable", "true", { timeout: 3000 });
+    await board.fill(note);
+  } finally {
+    hold.resolve();
+  }
+  await expect(sample.tab(nextId)).toHaveCount(1);
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.current, { timeout: 3500 });
+  await expect(board).toContainText(note);
+  await sample.tab(nextId).locator('[aria-busy]').first().click();
+  await expect(board).toBeEmpty();
+  await sample.tab(sample.active).getByRole("button", { name: /^Current/ }).click();
+  await expect(board).toContainText(note);
+  await page.reload();
+  await expect(board).toContainText(note);
+});
+
+test("a failed local board save blocks creation and a retry adds exactly one page", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const editor = page.locator(".ProseMirror").first();
+  const create = page.getByRole("button", { name: "Create page", exact: true });
+  const note = "Do not create a page until the existing board is saved.";
+  let attempts = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/lessons/generate") attempts++;
+  });
+  const path = "**/document/save?*";
+  await page.route(path, route => route.fulfill({ status: 503, json: { detail: "Board write failed" } }));
+  await editor.fill(note);
+  await create.click();
+  await expect(page.getByText("Board write failed", { exact: true }).first()).toBeVisible();
+  await expect(editor).toContainText(note);
+  await expect(create).toBeEnabled();
+  expect(attempts).toBe(0);
+  await page.unroute(path);
+  await create.click();
+  await expect(page.locator("[data-lesson-tab]")).toHaveCount(3);
+  await sample.tab(sample.active).getByRole("button", { name: /^Current/ }).click();
+  await expect(editor).toContainText(note);
+  expect(attempts).toBe(1);
 });

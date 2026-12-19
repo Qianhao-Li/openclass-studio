@@ -17,6 +17,7 @@ type UseWorkspaceActionsOptions = {
   openLessons: LessonNavigationItem[];
   refreshCoursePackage: (course: CoursePackage, options?: CoursePackageApplyOptions) => void;
   getCoursePackageSnapshot: () => CoursePackage | null;
+  getDraftVersion: () => number;
   activeLesson: Lesson | null;
   lessonMap: Map<string, Lesson>;
   flushAutoSave: (reason: AutoSaveReason) => Promise<boolean>;
@@ -43,6 +44,7 @@ export function useWorkspaceActions({
   openLessons,
   refreshCoursePackage,
   getCoursePackageSnapshot,
+  getDraftVersion,
   activeLesson,
   lessonMap,
   flushAutoSave,
@@ -55,7 +57,6 @@ export function useWorkspaceActions({
 }: UseWorkspaceActionsOptions) {
   const api = useStudioApi();
   const activeLessonIdRef = useRef<string | null>(activeLesson?.id ?? null);
-  const coursePackageRef = useRef<CoursePackage | null>(coursePackage);
   const workspaceMutationInFlightRef = useRef(false);
   const selectionSequenceRef = useRef(0);
   const selectionQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -64,85 +65,77 @@ export function useWorkspaceActions({
     activeLessonIdRef.current = activeLesson?.id ?? null;
   }, [activeLesson?.id]);
 
-  useEffect(() => {
-    coursePackageRef.current = coursePackage;
-  }, [coursePackage]);
-
-  async function saveGeneratedLesson(): Promise<boolean> {
-    const initialActiveLessonId = activeLesson?.id ?? null;
+  async function handleCreateLesson(): Promise<boolean> {
+    if (workspaceMutationInFlightRef.current) return false;
+    const sequence = selectionSequenceRef.current;
+    const version = getDraftVersion();
+    workspaceMutationInFlightRef.current = true;
     setBusyAction("generate");
     try {
+      if (!(await flushAutoSave("create-lesson"))) return false;
+      // Saving the board can advance the file revision before React renders again.
+      const base = getCoursePackageSnapshot();
+      if (!base || base.id !== coursePackage?.id) return false;
+      const selected = base.active_lesson_id;
+      const stillSelected = () => {
+        const current = getCoursePackageSnapshot();
+        // Keep the reader on a newer selection or an edit made during the request.
+        return sequence === selectionSequenceRef.current && getDraftVersion() === version &&
+          current?.id === base.id && current.active_lesson_id === selected;
+      };
       const delta = await api.generateLesson({
-        branchFromLessonId:
-          coursePackage?.storage_kind === "ridoc" || coursePackage?.is_standalone
-            ? null
-            : activeLesson?.id,
+        branchFromLessonId: base.storage_kind === "ridoc" || base.is_standalone ? null : selected,
         startBlank: true,
-        targetPackageId: coursePackage?.is_standalone ? null : coursePackage?.id,
-        expectedRidocRevision:
-          coursePackage?.storage_kind === "ridoc" && !coursePackage.is_standalone ? coursePackage.ridoc_revision : null,
+        targetPackageId: base.is_standalone ? null : base.id,
+        expectedRidocRevision: base.storage_kind === "ridoc" && !base.is_standalone ? base.ridoc_revision : null,
       });
-      const currentPackage = coursePackageRef.current;
-      if (!currentPackage) {
-        throw new Error("Course workspace is not loaded");
-      }
-      const nextPackage = applyLessonWorkspaceDeltaToPackage(currentPackage, delta);
-      const generatedLessonId = delta.created_lesson?.id ?? delta.active_lesson_id ?? null;
-      const currentActiveLessonId = activeLessonIdRef.current;
-      if (delta.package_id !== currentPackage.id && generatedLessonId) {
-        if (currentActiveLessonId === initialActiveLessonId) {
-          updateCoursePackage(await api.openLesson(generatedLessonId), {
-            activeLessonId: generatedLessonId,
-            blankLessonIds: [generatedLessonId],
-          });
+      const createdId = delta.created_lesson?.id ?? delta.active_lesson_id ?? null;
+      if (delta.package_id !== base.id) {
+        // A standalone page lives in a separate file. Its open can finish after a later switch.
+        try {
+          if (createdId && stillSelected()) {
+            const opened = await api.openLesson(createdId);
+            if (stillSelected()) {
+              updateCoursePackage(opened, { activeLessonId: createdId, blankLessonIds: [createdId] });
+            }
+          }
+        } finally {
+          notifyWorkspaceTabsChanged();
         }
-        notifyWorkspaceTabsChanged();
         return true;
       }
-      const shouldPreserveCurrentLesson =
-        currentActiveLessonId !== null &&
-        currentActiveLessonId !== initialActiveLessonId &&
-        nextPackage.workspace_tab_order.includes(currentActiveLessonId);
-      updateCoursePackage(nextPackage, {
-        activeLessonId: shouldPreserveCurrentLesson ? currentActiveLessonId : generatedLessonId,
-        blankLessonIds: generatedLessonId ? [generatedLessonId] : [],
+      const current = getCoursePackageSnapshot();
+      if (!current || current.id !== base.id) return true;
+      const activate = stillSelected();
+      // The newer switch may have loaded the new page and saved additional edits.
+      // Do not replay an older receipt over its document or revision.
+      if (!activate && createdId && current.lessons.some(item => item.id === createdId)) return true;
+      const apply = activate ? updateCoursePackage : refreshCoursePackage;
+      apply(applyLessonWorkspaceDeltaToPackage(current, delta), {
+        activeLessonId: activate ? createdId : current.active_lesson_id,
+        blankLessonIds: createdId ? [createdId] : [],
       });
       return true;
     } catch (generationError) {
       setError(generationError instanceof Error ? generationError.message : "Failed to generate lesson");
       return false;
     } finally {
-      setBusyAction(null);
-    }
-  }
-
-  async function handleCreateLesson() {
-    if (workspaceMutationInFlightRef.current) {
-      return false;
-    }
-    workspaceMutationInFlightRef.current = true;
-    try {
-      if (!(await flushAutoSave("create-lesson"))) {
-        return false;
-      }
-      return await saveGeneratedLesson();
-    } finally {
       workspaceMutationInFlightRef.current = false;
+      setBusyAction(current => current === "generate" ? null : current);
     }
   }
 
   async function handleOpenLesson(lessonId: string) {
-    if (!(await flushAutoSave("open-lesson"))) {
-      return;
-    }
-    setBusyAction("open-lesson");
+    const sequence = ++selectionSequenceRef.current;
+    if (!(await flushAutoSave("open-lesson")) || sequence !== selectionSequenceRef.current) return;
+    setBusyAction(current => current === "generate" ? current : "open-lesson");
     try {
       const nextPackage = await api.openLesson(lessonId);
-      updateCoursePackage(nextPackage);
+      if (sequence === selectionSequenceRef.current) updateCoursePackage(nextPackage);
     } catch (openError) {
-      setError(openError instanceof Error ? openError.message : "Failed to open course");
+      if (sequence === selectionSequenceRef.current) setError(openError instanceof Error ? openError.message : "Failed to open course");
     } finally {
-      setBusyAction(null);
+      setBusyAction(current => current === "open-lesson" ? null : current);
     }
   }
 
@@ -225,7 +218,7 @@ export function useWorkspaceActions({
         resetDraftToLesson(lessonMap.get(lessonId) ?? null);
         return;
       }
-      setBusyAction("open-lesson");
+      setBusyAction(current => current === "generate" ? current : "open-lesson");
       try {
         const nextPackage = await api.openLesson(lessonId);
         if (sequence === selectionSequenceRef.current) {
@@ -234,7 +227,7 @@ export function useWorkspaceActions({
       } catch (openError) {
         if (sequence === selectionSequenceRef.current) setError(openError instanceof Error ? openError.message : "Failed to open course");
       } finally {
-        setBusyAction(null);
+        setBusyAction(current => current === "open-lesson" ? null : current);
       }
     };
     const pending = selectionQueueRef.current.then(run, run);

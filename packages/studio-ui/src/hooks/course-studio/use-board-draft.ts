@@ -1070,6 +1070,7 @@ export function useBoardDraft({
     setStreamingDocumentPreview,
     flushAutoSave,
     getLatestRidocRevision,
+    getDraftVersion: () => documentDraftVersionRef.current,
     flushAutoSaveWithBeacon,
     handleLocalDocumentChange,
     markStructureRemovalIntent,

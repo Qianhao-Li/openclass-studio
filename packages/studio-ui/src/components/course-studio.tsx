@@ -663,6 +663,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     refreshCoursePackage: applyWorkspaceCoursePackage,
     coursePackage,
     getCoursePackageSnapshot: workspace.getCoursePackageSnapshot,
+    getDraftVersion: boardDraft.getDraftVersion,
     activeLesson,
     lessonMap,
     flushAutoSave,
