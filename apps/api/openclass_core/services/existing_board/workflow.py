@@ -85,12 +85,14 @@ def process_existing_board_workflow(lesson_id: str, request: ChatRequest, *, acc
         manager_response = adapter.parse_structured(system_prompt=task_manager.TASK_MANAGER_INSTRUCTIONS, user_prompt=json.dumps(manager_payload, ensure_ascii=False, separators=(',', ':')), schema=task_manager.BoardTaskManagerDraft, allow_live_web_search=False, on_activity=on_agent_activity)
         draft = task_manager.BoardTaskManagerDraft.model_validate(manager_response.output_parsed)
     draft = _apply_explicit_controls(draft, manager_input.explicit_controls)
+    from ..formatting.intent import bind_request
+    draft=bind_request(draft,request,_frozen_references(request),board_write_opt_out)
     if board_write_opt_out and draft.action in {'write', 'edit', 'delete'}:
         draft = draft.model_copy(update={'action': 'explain', 'location_kind': 'target_range', 'insertion_position': None})
     decision = task_manager._finalize_decision(draft)
     activity = list(getattr(manager_response, 'activity', []))
     passage = None
-    if (not board_write_opt_out and not _frozen_references(request)
+    if (not draft.format_only and not board_write_opt_out and not _frozen_references(request)
             and decision.action == "edit"
             and decision.destination == "current_lesson" and decision.extent == "paragraph"):
         from .passage_target import resolve_passage
@@ -253,7 +255,7 @@ def _build_task_sheet(lesson: Lesson, decision: task_manager.BoardTaskManagerDec
         location_status = 'resolved'
     else:
         location_status = 'resolved' if focus is not None else 'ambiguous' if candidates else 'missing'
-    return BoardTaskRequirementSheet(task_id=task_id, teach_after_mutation=decision.teach_after_mutation, location_kind=location_kind, target_hint=decision.target_hint.strip(), insertion_position=decision.insertion_position, target_location=focus, location_status=location_status, requested_action=action, question_or_topic=decision.question_or_topic.strip(), special_interaction_requirements=decision.special_interaction_requirements.strip(), content_extent=None if inferred_extent == 'unresolved' else inferred_extent, topic_relation=decision.topic_relation, document_destination=decision.destination, target_candidates=candidates, target_resolution_reason=resolution.machine_reason, base_commit_id=base_commit_id, base_document_hash=_document_hash(lesson), missing_items=missing, progress=100 if not missing else min(decision.completeness, 99), confirmation_status='awaiting' if decision.requires_confirmation else 'none')
+    return BoardTaskRequirementSheet(format_only=decision.format_only and action=="edit",format_request=decision.format_request,task_id=task_id, teach_after_mutation=decision.teach_after_mutation, location_kind=location_kind, target_hint=decision.target_hint.strip(), insertion_position=decision.insertion_position, target_location=focus, location_status=location_status, requested_action=action, question_or_topic=decision.question_or_topic.strip(), special_interaction_requirements=decision.special_interaction_requirements.strip(), content_extent=None if inferred_extent == 'unresolved' else inferred_extent, topic_relation=decision.topic_relation, document_destination=decision.destination, target_candidates=candidates, target_resolution_reason=resolution.machine_reason, base_commit_id=base_commit_id, base_document_hash=_document_hash(lesson), missing_items=missing, progress=100 if not missing else min(decision.completeness, 99), confirmation_status='awaiting' if decision.requires_confirmation else 'none')
 
 def _next_phase(task: BoardTaskRequirementSheet, requires_confirmation: bool) -> BoardTaskRunStatus:
     target_required = not (task.document_destination == 'new_lesson' or task.content_extent == 'whole_board')
@@ -341,7 +343,7 @@ def _process_active_task_confirmation(*, lesson_id: str, lesson: Lesson, request
     decision = decision.model_copy(update={'teach_after_mutation': bool(getattr(task, 'teach_after_mutation', False) or (base_metadata.get('board_task_decision') or {}).get('teach_after_mutation'))})
     roles = [_role_execution('confirmation_gate', None, ['explicit_confirmation', 'active_board_task', 'current_version_identity'])]
     if confirmed:
-        if task.document_destination == 'new_lesson' or task.content_extent == 'whole_board':
+        if task.document_destination == 'new_lesson' or (task.content_extent == 'whole_board' and not task.format_only):
             return _execute_confirmed_document_destination(lesson_id=lesson_id, request=request, user_id=user_id, adapter=adapter, selected_model=selected_model, decision=decision, task=task, base_head_id=base_head_id, run_id=run_id, version_id=version_id, on_delta=on_delta, on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
         return _execute_ready_mutation(lesson_id=lesson_id, lesson=lesson, request=request, user_id=user_id, adapter=adapter, selected_model=selected_model, decision=decision, task=task, branch_name=branch_name, base_head_id=base_head_id, run_id=run_id, version_id=version_id, roles=roles, activity=[], teach_after_mutation=decision.teach_after_mutation, on_delta=on_delta, on_board_task_update=on_board_task_update, on_agent_activity=on_agent_activity, is_cancelled=is_cancelled)
     chatbot_message, chatbot_activity = _generate_task_message(adapter, task, mode='confirmation_declined', on_activity=on_agent_activity, is_cancelled=is_cancelled, status_context={'execution_status': 'declined', 'document_changed': False})
@@ -372,6 +374,12 @@ def _execute_confirmed_document_destination(*, lesson_id: str, request: ChatRequ
     return _build_response(lesson_id=lesson_id, user_id=user_id, task=task, active_task=None, phase=phase, run_id=run_id, version_id=version_id, chatbot_message=result.chatbot_message, activity=result.activity, decision_reason=decision.reason, needs_clarification=False, document_changed=True, document_operation_status='succeeded')
 
 def _execute_ready_mutation(*, optional_sources=None, accepted_expansion=False, lesson_id: str, lesson: Lesson, request: ChatRequest, user_id: str, adapter: AIExecutionAdapter, selected_model: AIModelSelection, decision: task_manager.BoardTaskManagerDecision, task: BoardTaskRequirementSheet, branch_name: str, base_head_id: str, run_id: str, version_id: str, roles: list[dict[str, object]], activity: list[AgentActivityEvent], on_delta: Callable[[str], None] | None, on_board_task_update: Callable[[dict[str, object]], None] | None, on_agent_activity: Callable[[AgentActivityEvent], None] | None, is_cancelled: Callable[[], bool] | None, teach_after_mutation: bool=False) -> ChatResponse:
+    if task.format_only and task.requested_action=="edit":
+        from ..formatting.workflow import execute
+        return execute(lesson=lesson,request=request,user_id=user_id,adapter=adapter,selected_model=selected_model,
+            decision=decision,task=task,branch_name=branch_name,base_head_id=base_head_id,run_id=run_id,
+            version_id=version_id,roles=roles,activity=activity,on_delta=on_delta,on_board_task_update=on_board_task_update,
+            on_agent_activity=on_agent_activity,is_cancelled=is_cancelled)
     focus = task.target_location
     if focus is None:
         raise ExistingBoardWorkflowError('A ready mutation requires one resolved target')
@@ -537,9 +545,20 @@ def _persist_task_phase(lesson: Lesson, *, user_id: str, expected_branch: str, e
         raise ExistingBoardWorkflowError('The lesson changed while the existing-board workflow was working')
     return current_head_commit(lesson).id
 
-def _persist_mutation(lesson: Lesson, *, user_id: str, expected_branch: str, expected_head: str, task: BoardTaskRequirementSheet, run_id: str, version_id: str, request: ChatRequest, chatbot_message: str, selected_model: AIModelSelection, decision: task_manager.BoardTaskManagerDecision, trace: dict[str, object], roles: list[dict[str, object]], next_document: BoardDocument, mutation_audit: dict[str, object], explanation_directive: dict[str, object] | None=None) -> str:
+def _persist_mutation(lesson: Lesson, *, user_id: str, expected_branch: str, expected_head: str, task: BoardTaskRequirementSheet, run_id: str, version_id: str, request: ChatRequest, chatbot_message: str, selected_model: AIModelSelection, decision: task_manager.BoardTaskManagerDecision, trace: dict[str, object], roles: list[dict[str, object]], next_document: BoardDocument, mutation_audit: dict[str, object], format_plan=None, explanation_directive: dict[str, object] | None=None) -> str:
     from .write_scope import verify_write_result
-    verify_write_result(lesson.board_document, next_document, mutation_audit)
+    if format_plan is not None:
+        from ..formatting.workflow import resolve_scope
+        from ..formatting.operations import apply_plan
+        if not task.format_only or task.requested_action != "edit" or not task.format_request:
+            raise ExistingBoardWorkflowError("Unauthorized format plan")
+        scope,exact=resolve_scope(lesson.board_document,task)
+        replay=apply_plan(lesson.board_document,format_plan,allowed=scope,exact=exact)
+        if (next_document!=replay or _document_hash(lesson)!=mutation_audit.get("document_hash_before")
+                or board_document_hash(replay)!=mutation_audit.get("document_hash_after")):
+            raise ExistingBoardWorkflowError("Style plan failed replay")
+    else:
+        verify_write_result(lesson.board_document, next_document, mutation_audit)
     lesson.board_document = next_document.model_copy(deep=True)
     lesson.board_task_requirements = None
     commit_operations(lesson, operations=[], label='Board mutation consumed', message='Applied one bounded atomic board mutation plan.', new_document=lesson.board_document, metadata={'kind': 'board_document_mutation', 'user_message': request.message, 'assistant_message': chatbot_message, 'assistant_message_source': 'existing_board_workflow', 'document_changed': True, 'document_write_authorized': True, 'document_hash_before': mutation_audit['document_hash_before'], 'document_hash_after': mutation_audit['document_hash_after'], 'board_task_run_id': run_id, 'board_task_version_id': version_id, 'board_task_phase': 'consumed', 'board_task_route': task.requested_action, 'board_task_decision': decision.model_dump(mode='json'), 'board_task_cleared': True, 'active_board_task_sheet_after': None, 'resolved_focus': task.target_location.model_dump(mode='json') if task.target_location is not None else None, 'board_mutation_plan': task.mutation_plan, 'board_mutation_audit': mutation_audit, 'board_explanation_directive': explanation_directive, 'board_content_extent': task.content_extent, 'board_topic_relation': task.topic_relation, 'board_document_destination': task.document_destination, 'decision_trace': trace, 'selected_model': selected_model.model_dump(mode='json'), 'ai_provider': selected_model.provider, 'ai_model': selected_model.model, 'agent_backend': selected_model.agent_backend, 'role_executions': roles})

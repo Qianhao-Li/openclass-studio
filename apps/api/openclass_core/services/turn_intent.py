@@ -53,6 +53,9 @@ def board_write_decision_trace(decision: BoardWriteDecision, *, document_write_a
     return {'intent_signals': list(decision.intent_signals), 'matched_rules': list(decision.matched_rules), 'selected_action': decision.action, 'target_resolver': 'current_board' if document_write_authorized else 'none', 'sequence_mode': 'single_turn', 'role_executed': 'board_editor' if document_changed else 'chatbot', 'document_changed': document_changed, 'reason': decision.reason}
 
 def has_explicit_document_mutation_request(message: str, *, has_board_selection: bool=False) -> bool:
+    from .formatting.intent import formatting_request
+    if formatting_request(message):
+        return True
     normalized = re.sub('[\\s，。！？,.!?、；;：:]+', '', message or '').casefold()
     if not normalized:
         return False

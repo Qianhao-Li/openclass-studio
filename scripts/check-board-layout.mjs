@@ -83,6 +83,10 @@ function prepare({ html, width, settings, margin }) {
   page.classList.toggle("word-editor__page--columns-2", settings.columns === 2);
   root.style.padding = margin.paddingY + "px " + margin.paddingX + "px";
   root.innerHTML = html;
+  root.style.columnGap = settings.column_gap_mm == null ? "" : settings.column_gap_mm + "mm";
+  for (const index of settings.single_blocks ?? []) {
+    if (root.children[index]) root.children[index].style.columnSpan = "all";
+  }
   root.querySelectorAll("table").forEach(table => {
     const wrapper = document.createElement("div");
     wrapper.className = "tableWrapper";

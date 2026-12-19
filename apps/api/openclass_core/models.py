@@ -1,5 +1,6 @@
 from __future__ import annotations
 from openclass_core.learning_memory_models import LearningSignal
+from openclass_core.format_models import StyleTemplate
 from pydantic import PrivateAttr
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
@@ -98,6 +99,8 @@ class BoardBlock(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 class DocumentPageSettings(BaseModel):
+    column_gap_mm: float | None = Field(default=None, ge=0, le=40, exclude_if=lambda v: v is None)
+    style_templates: list[StyleTemplate] = Field(default_factory=list, max_length=16, exclude_if=lambda v: not v)
     margin_preset: DocumentMarginPreset = 'normal'
     orientation: DocumentOrientation = 'portrait'
     page_size: DocumentPageSize = 'a4'
@@ -238,6 +241,8 @@ class AgentActivityEvent(BaseModel):
     created_at: str = Field(default_factory=now_iso)
 
 class BoardFocusRef(BaseModel):
+    node_paths: list[list[int]] = Field(default_factory=list, exclude_if=lambda v:not v)
+    exact_selection: bool = Field(default=False, exclude_if=lambda v:not v)
     source: BoardFocusSource = 'board'
     lesson_id: str | None = None
     document_id: str | None = None
@@ -314,6 +319,7 @@ class ConceptObservation(BaseModel):
 
 
 class LearningRequirementSheet(BaseModel):
+    format_request: str = Field(default="", max_length=4000, exclude_if=lambda v: not v)
     concept_observation: ConceptObservation | None = Field(default=None, exclude_if=lambda v: v is None)
     teaching_type: LearningTeachingType | None = None
     learning_content: str = ''
@@ -368,6 +374,8 @@ class BoardPresentationDirectives(BaseModel):
 
 
 class BoardTaskRequirementSheet(BaseModel):
+    format_only: bool = Field(default=False, exclude_if=lambda v:not v)
+    format_request: str = Field(default="", max_length=4000, exclude_if=lambda v: not v)
     refresh_bound_data: bool = Field(default=False, exclude_if=lambda flag: not flag)
     teach_after_mutation: bool = False
     task_id: str = Field(default_factory=lambda: new_id('boardtask'))

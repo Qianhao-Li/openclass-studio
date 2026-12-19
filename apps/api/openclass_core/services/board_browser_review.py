@@ -121,6 +121,11 @@ def inspect_board(document: BoardDocument, *, responsive: bool = False) -> dict:
     # Use the structured document directly. The HTML export intentionally
     # repairs older files during rendering and would hide an incomplete conversion.
     settings = document.page_settings.model_dump(mode="json")
+    from .formatting.layout import sections
+    counts = [count for count,_ in sections(document)]
+    if 2 in counts:
+        settings["columns"] = 2
+        settings["single_blocks"] = [i for i,c in enumerate(counts) if c==1]
     if responsive:
         settings["responsive_review"] = True
     return _inspect_projection(html, json.dumps(settings))

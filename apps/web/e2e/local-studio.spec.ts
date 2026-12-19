@@ -1974,3 +1974,34 @@ for (const outcome of ["created", "rejected", "concurrent edit", "failed switch"
     }
   });
 }
+
+test("portable styles and sections stay editable after reopening a local course", async ({page})=>{
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const editor=page.locator(".ProseMirror").first();
+  const save=()=>page.waitForResponse(r=>r.request().method()==="POST" && r.url().includes("/document/save"));
+  await editor.fill("First paragraph");
+  await editor.press("End");
+  await editor.press("Enter");
+  await editor.pressSequentially("Second paragraph");
+  const open=()=>page.getByRole("button",{name:"Layout",exact:true}).click({timeout:12000});
+  await open();
+  const dialog=page.getByRole("dialog",{name:"Layout"});
+  await dialog.getByRole("button",{name:"Two columns from here"}).click();
+  const paragraph=editor.locator("p").last();
+  await expect(paragraph).toHaveAttribute("data-oc-flow","2");
+  await dialog.getByRole("button",{name:"Styles & templates"}).click();
+  await dialog.getByLabel("Template name").fill("Device");
+  const saved=save();
+  await dialog.getByRole("button",{name:"Save template"}).click();
+  await expect(dialog.getByText("Device",{exact:true})).toBeVisible();
+  expect((await saved).ok()).toBeTruthy();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Second paragraph",{exact:true}).first()).toBeVisible();
+  await page.reload();
+  await expect(paragraph).toHaveAttribute("data-oc-flow","2");
+  await open();
+  await dialog.getByRole("button",{name:"Styles & templates"}).click();
+  await expect(dialog.getByText("Device",{exact:true})).toBeVisible();
+});

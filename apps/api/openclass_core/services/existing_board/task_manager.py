@@ -29,6 +29,8 @@ even when a single paragraph will become several paragraphs. An accepted offer g
 permission to delete, replace the whole document, or consult other files.
 """
 
+TASK_MANAGER_INSTRUCTIONS += 'For explicit formatting, style, layout or template actions, put the requested appearance changes\nand their intended scope in format_request as an exact verbatim excerpt of the current user turn.\nLeave this empty for questions about editing, examples, quoted instructions and requests not to edit.\nIf only presentation changes, set format_only=true, action=edit, current_lesson, current_document.\nFor page settings, a named template, all matches, multiple separate regions or document-wide formatting\nuse extent=whole_board with no target_hint. A selection or a named individual passage must remain\na target_range, never whole_board. Preserve the style request in question_or_topic.\nFor a new or rewritten document with style requirements keep format_only=false.\n\n'
+
 class BoardTaskReferenceIdentity(BaseModel):
     """Allowlisted identity and location metadata; content fields do not exist."""
     model_config = ConfigDict(extra='forbid', frozen=True)
@@ -95,6 +97,8 @@ TASK_MANAGER_INSTRUCTIONS += (
 TASK_MANAGER_INSTRUCTIONS += '\nIf the learner explicitly asks to trace definitions, compare another passage or check effects elsewhere\non this saved lesson, copy a verbatim quote of that request into consult_lesson. It grants only supporting\nreading within this lesson. Keep the main target the requested edit or explanation, and describe the\ninvestigation in question_or_topic. If confined to a selection, or not requested, use an empty string.'
 
 class BoardTaskManagerDraft(BaseModel):
+    format_only: bool=Field(default=False, exclude_if=lambda v:not v)
+    format_request: str=Field(default="",max_length=4000,exclude_if=lambda v:not v)
     consult_lesson: str = Field(default="", max_length=200, exclude_if=lambda value: not value)
     linked_update_evidence: str = Field(default="", max_length=240)
     model_config = ConfigDict(extra='forbid')

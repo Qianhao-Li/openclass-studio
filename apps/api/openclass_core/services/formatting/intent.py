@@ -1,0 +1,72 @@
+"""Routing hint only. The task manager decides intent, authorization and scope."""
+
+import re
+
+_ACTION = re.compile(
+    r"^(?:请你?|麻烦|帮我|直接|给我|再|现在|能否请你)*\s*(?:把|将|让|用|为|给|对|修改|调整|更改|改成|换成|设为|设置|应用|套用|统一|排版|加粗|取消|清除|优化|修复|自动|检查并|全文|正文|标题|选中|这段)|^(?:please\s+)?(?:set|format|style|apply|change|make|align|bold|italicize|highlight|adjust|use|fix|reformat)\b",
+    re.I,
+)
+_STYLE = re.compile(
+    r"字号|字体|行距|缩进|字重|字形|边距|栏距|栏间|[双两单分]栏|通栏|跨栏|加粗|粗体|斜体|下划线|删除线|上标|下标|居中|对齐|加下划线|[调改]为.{0,3}[红绿蓝黄白紫]色|分节|[左右]缩进|[左中右]对齐|[项编]目符号|编号|版式|格式刷|行高|[有无]序列表|行内|上标|下标|底色|颜色|高亮|段前|段后|样式|排版|格式|页眉|页脚|页码|水印|纸张|分页|横向|纵向|模板|[黑宋楷仿]体|[磅号]字|字色|背景|行号|[0-9]\s*(?:pt|px)|\b(?:styles?|font|spacing|margins?|columns?|highlight|bold|italic|underline|align|center|format|layout|template|print|heading|paragraph|header|footer|watermark|spacing|indent|color|page numbers?)\b",
+    re.I,
+)
+_NEG = re.compile(
+    r"不要|别改|不用|无需|禁止|如何|怎么|为什么|怎样|[?？]|\b(?:don't|never|do not|how to|without changing)\b",
+    re.I,
+)
+
+
+def formatting_request(message: str) -> bool:
+    text = re.sub(r'[「“].*?[”」]|`[^`]*`|"[^"]*"', " ", message or "").strip()
+    if _NEG.search(text):
+        return False
+    return bool(_ACTION.search(text) and _STYLE.search(text))
+
+
+def has_layout_terms(text):
+    return bool(
+        re.search(
+            r"字号|字体|缩进|行距|页边距|单栏|双栏|两栏|分栏|通栏|跨栏|黑体|宋体|楷体|字色|页眉|页脚|水印|排版|\b(?:font|columns?|margins?|landscape|portrait|typeface|point size|line spacing)\b",
+            text,
+            re.I,
+        )
+    )
+
+
+def bind_request(draft, request, refs, opt_out):
+    typed = draft.format_request.strip()
+    if (
+        opt_out
+        or draft.action not in ("write", "edit")
+        or not typed
+        or typed not in request.message
+    ):
+        if draft.format_only and not opt_out and draft.action == "edit":
+            # A non-verbatim directive cannot fall back to rewriting the content.
+            return draft.model_copy(
+                update={
+                    "format_request": "",
+                    "format_only": False,
+                    "action": "unresolved",
+                    "missing_items": ["action"],
+                }
+            )
+        return draft.model_copy(update={"format_request": "", "format_only": False})
+    if draft.format_only:
+        if (
+            draft.action != "edit"
+            or draft.destination != "current_lesson"
+            or getattr(draft, "value_changes", [])
+        ):
+            return draft.model_copy(
+                update={
+                    "action": "unresolved",
+                    "missing_items": ["action"],
+                    "format_only": False,
+                }
+            )
+        if refs and draft.extent == "whole_board":
+            return draft.model_copy(
+                update={"extent": "paragraph", "location_kind": "target_range"}
+            )
+    return draft
