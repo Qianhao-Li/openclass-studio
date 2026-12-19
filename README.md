@@ -51,6 +51,12 @@ requires an internet connection and a supported personal model account or API ke
 Personal credentials stay on the device. Platform connection is optional and does
 not change ownership of local courses or authorize automatic uploads.
 
+To restore a deleted course, open the avatar menu and choose **Courses on this
+device** → **Recently deleted**. Studio keeps deleted courses locally for 30 days.
+Check the title and deletion date, then select **Restore and open**. Studio saves
+the current board first. If the file changed since the list was loaded, refresh
+the list and review the entry before trying again.
+
 Studio opens RIDOC 3.0–3.7 courses, including Board visualizations and the
 resources needed to replay them offline. The Board can copy the current reading
 from an interactive figure, plot supported selected equations locally, and

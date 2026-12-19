@@ -106,26 +106,26 @@ export function CourseStudioPageShell({
           !mobile && topCollapsed && "-translate-y-full -mb-12"
         )}
       >
-        <header className="flex h-12 items-center justify-between border-b border-gray-200 px-4">
-          <div className="flex min-w-0 flex-1 items-center gap-6 overflow-hidden">
-            <div className="flex shrink-0 items-center gap-2">
+        <header className={clsx("flex items-center justify-between border-b border-gray-200", mobile ? "flex-wrap px-2" : "h-12 px-4")}>
+          <div className={mobile ? "contents" : "flex min-w-0 flex-1 items-center gap-6 overflow-hidden"}>
+            <div className={clsx("flex h-12 min-w-0 items-center gap-2", mobile ? "flex-1" : "max-w-[30%] shrink-0")}>
               <button
                 type="button"
                 onClick={onReturnHome}
-                className="group flex h-8 w-8 items-center justify-center rounded-full text-gray-600 transition-colors duration-150 hover:bg-gray-100 hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-300"
+                className="group flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-600 transition-colors duration-150 hover:bg-gray-100 hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-300"
                 title={texts.returnHome}
                 aria-label={texts.returnHome}
               >
                 <ArrowLeft className="h-5 w-5 stroke-[1.8] transition-transform duration-150 group-hover:-translate-x-0.5" />
               </button>
               {workspaceTitle ? (
-                <span data-testid="course-package-title" className="text-[13px] font-semibold tracking-tight">
+                <span data-testid="course-package-title" title={workspaceTitle} className="truncate text-[13px] font-semibold tracking-tight">
                   {workspaceTitle}
                 </span>
               ) : null}
             </div>
 
-            {tabs}
+            <div className={mobile ? "order-last w-full min-w-0" : "min-w-0 flex-1"}>{tabs}</div>
           </div>
 
           <div className="flex shrink-0 items-center gap-4">

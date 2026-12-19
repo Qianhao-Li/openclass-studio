@@ -2,7 +2,7 @@
 
 import clsx from "clsx";
 import { LoaderCircle, Plus, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useInterfaceLanguage } from "../../contexts/interface-language-context";
 
 import type { StudioUiBundle } from "../../lib/i18n/product-ui";
@@ -34,6 +34,26 @@ export function LessonTabs({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const deletionInFlight = useRef(false);
   const selectionSequence = useRef(0);
+  const strip = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const area = strip.current;
+    if (!area || !activeLessonId) return;
+    const tab = area.querySelector('[aria-current="page"]')?.closest("[data-lesson-tab]");
+    if (!tab) return;
+    const reveal = () => {
+      const viewport = area.getBoundingClientRect();
+      if (!viewport.width) return;
+      const bounds = tab.getBoundingClientRect();
+      if (bounds.left < viewport.left || bounds.width > viewport.width) area.scrollLeft += bounds.left - viewport.left;
+      else if (bounds.right > viewport.right) area.scrollLeft += bounds.right - viewport.right;
+    };
+    reveal();
+    const resize = new ResizeObserver(reveal);
+    resize.observe(area);
+    return () => resize.disconnect();
+  }, [activeLessonId, lessons.length]);
+  // A pending open carries the tab list and revision from before any new mutation.
+  const collectionBusy = isBusyCreating || deletingId !== null || pendingId !== null;
   async function select(id: string) {
     if (deletionInFlight.current) return;
     if (id === activeLessonId && !pendingId) return;
@@ -43,10 +63,10 @@ export function LessonTabs({
     finally { if (sequence === selectionSequence.current) setPendingId(null); }
   }
   async function remove(lesson: LessonNavigationItem) {
-    if (deletionInFlight.current) return;
+    if (deletionInFlight.current || collectionBusy) return;
     const message = lang === "zh-CN"
-      ? `删除“${lesson.title}”？删除后可在个人账户的“最近删除”中找回。`
-      : `Delete “${lesson.title}”? You can restore it from Recently deleted in your account.`;
+      ? `删除“${lesson.title}”？删除后可在“本机课程”中的“最近删除”恢复。`
+      : `Delete “${lesson.title}”? You can restore it from Recently deleted in Courses on this device.`;
     if (!window.confirm(message)) return;
     deletionInFlight.current = true;
     setDeletingId(lesson.id);
@@ -54,11 +74,11 @@ export function LessonTabs({
     finally { deletionInFlight.current = false; setDeletingId(null); }
   }
   return (
-    <nav className="flex min-w-0 items-center overflow-x-auto custom-scrollbar">
+    <nav ref={strip} className="flex min-w-0 items-center overflow-x-auto custom-scrollbar">
       {allowCourseCollectionChanges ? <button
         type="button"
         onClick={onCreateLesson}
-        disabled={isBusyCreating || deletingId !== null}
+        disabled={collectionBusy}
         className="p-3 text-gray-300 transition-colors hover:text-black"
         title={texts.createPageTitle}
         aria-label={texts.createPageTitle}
@@ -82,6 +102,7 @@ export function LessonTabs({
         >
           <button type="button" onClick={() => void select(lesson.id)}
             disabled={deletingId !== null} aria-busy={pendingId === lesson.id}
+            aria-current={lesson.id === activeLessonId ? "page" : undefined}
             className="flex h-full items-center gap-2 px-2 text-left disabled:cursor-wait">
           <span className="max-w-[160px] truncate">{lesson.title}</span>
           <span className="max-w-[52px] truncate text-[9px] font-medium tracking-[0.16em] text-gray-300">
@@ -92,11 +113,13 @@ export function LessonTabs({
           {allowCourseCollectionChanges ? <button type="button"
             aria-label={lang === "zh-CN" ? `删除课程：${lesson.title}` : `Delete course: ${lesson.title}`}
             title={lang === "zh-CN" ? "删除课程，移入最近删除" : "Delete course and move to Recently deleted"}
-            disabled={deletingId !== null} aria-busy={deletingId === lesson.id}
-            className="rounded-md p-1 text-gray-300 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:opacity-100 group-hover:opacity-100 disabled:cursor-wait"
+            disabled={collectionBusy} aria-busy={deletingId === lesson.id}
+            className={clsx("inline-flex shrink-0 items-center justify-center rounded-md p-1 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-wait pointer-coarse:size-11",
+              deletingId === lesson.id ? "text-gray-500 opacity-100" :
+                "text-gray-300 opacity-0 transition focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:text-gray-500 pointer-coarse:opacity-100")}
             onClick={() => void remove(lesson)}
           >
-            {deletingId === lesson.id ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <X className="h-3 w-3" />}
+            {deletingId === lesson.id ? <LoaderCircle className="size-3 animate-spin pointer-coarse:size-4" /> : <X className="size-3 pointer-coarse:size-4" />}
           </button> : null}
         </div>
       ))}

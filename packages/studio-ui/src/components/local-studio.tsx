@@ -40,7 +40,7 @@ export function LocalStudio({ launchToken, apiOrigin }: { launchToken: string; a
       return { principalId: value.principal_id, settings: normalizeProfileSettings(value.settings) };
     },
     accountMenu: <LocalStudioControls />,
-    renderAccountMenu: (navigation, lesson, model) => <LocalStudioControls lesson={lesson} model={model} onNavigate={navigation.requestLeave} />,
+    renderAccountMenu: (navigation, lesson, model, prepareRestore) => <LocalStudioControls lesson={lesson} model={model} prepareRestore={prepareRestore} onNavigate={navigation.requestLeave} />,
   }), [bootstrap]);
   if (!bootstrap) return <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-white p-8 text-stone-800">
     <p>{error || "Opening local workspace…"}</p>

@@ -1122,11 +1122,14 @@ test("a compact chat final restores every snapshot before dispatch and preserves
   }
 });
 
-test("a failed draft save prevents deleting another lesson in the same local file", async ({ page }) => {
+async function openLocalPair(page: Page) {
+  const stamp = Date.now();
+  const current = `Current ${stamp}`;
+  const previous = `Previous ${stamp}`;
   const origin = process.env.OPENCLASS_STUDIO_E2E_API || "http://127.0.0.1:8510";
   await page.goto("/studio");
   await page.getByRole("button", { name: "OpenClass User Avatar", exact: true }).waitFor();
-  const sample = await page.evaluate(async api => {
+  const sample = await page.evaluate(async ({ api, current, previous }) => {
     async function create(route: string, data: object) {
       const response = await fetch(api + route, {
         method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
@@ -1137,14 +1140,22 @@ test("a failed draft save prevents deleting another lesson in the same local fil
     }
     const workspace = await create("/api/packages", { title: "Shared local file", summary: "" });
     let course = workspace.packages.find((item: { id: string }) => item.id === workspace.active_package_id);
-    for (const topic of ["Previous document", "Current document"]) {
+    for (const topic of [previous, current]) {
       course = await create("/api/lessons/generate", {
         start_blank: true, target_package_id: course.id, expected_ridoc_revision: course.ridoc_revision, topic,
       });
     }
     return { active: course.active_lesson_id, other: course.lessons.find((item: { id: string }) => item.id !== course.active_lesson_id).id };
-  }, origin);
+  }, { api: origin, current, previous });
   await page.goto("/studio?lesson=" + sample.active);
+  await expect(page.locator(".ProseMirror").first()).toHaveAttribute("contenteditable", "true");
+  const tab = (id: string) => page.locator(`[data-lesson-tab="${id}"]`);
+  const remove = (id: string) => tab(id).getByRole("button", { name: /Delete course:/ });
+  return { ...sample, tab, remove, current, previous, origin };
+}
+
+test("a failed draft save prevents deleting another lesson in the same local file", async ({ page }) => {
+  const sample = await openLocalPair(page);
   const editor = page.locator(".ProseMirror").first();
   const previous = page.locator(`[data-lesson-tab="${sample.other}"]`);
   await expect(editor).toHaveAttribute("contenteditable", "true");
@@ -1255,3 +1266,307 @@ for (const input of ["button", "Enter"]) {
     expect(body.source_query_scope.refs).toMatchObject([{ source_ingestion_id: source.id, source_content_hash: source.metadata.content_hash }]);
   });
 }
+
+test("local tabs block destructive actions while a previous board is loading", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const switchTab = sample.tab(sample.other).getByRole("button", { name: /^Previous/ });
+  const hold = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  await page.route(`**/api/lessons/${sample.other}/open`, async route => {
+    const response = await route.fetch();
+    started.resolve();
+    await hold.promise;
+    await route.fulfill({ response });
+  });
+  try {
+    await switchTab.click();
+    await started.promise;
+    await expect(switchTab).toHaveAttribute("aria-busy", "true");
+    await expect(sample.remove(sample.other)).toBeDisabled({ timeout: 2500 });
+    await expect(page.getByRole("button", { name: "Create page", exact: true })).toBeDisabled();
+  } finally {
+    hold.resolve();
+  }
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.previous);
+  await expect(sample.remove(sample.other)).toBeEnabled();
+});
+
+test("local tabs keep confirmed deletion visible and restore the saved lesson from this device", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const board = page.locator(".ProseMirror").first();
+  const note = "The saved board returns with its revision.";
+  const saving = page.waitForResponse(response => response.url().includes("/document/save") && response.request().method() === "POST");
+  await board.fill(note);
+  expect((await saving).ok()).toBe(true);
+  const history = async () => {
+    const result = await page.request.get(`${sample.origin}/api/lessons/${sample.active}/history/nodes?scope=all`);
+    expect(result.ok(), await result.text()).toBeTruthy();
+    return (await result.json()).nodes.map((node: { id: string }) => node.id);
+  };
+  const originalHistory = await history();
+  expect(originalHistory.length).toBeGreaterThan(1);
+  const hold = Promise.withResolvers<void>();
+  await page.route(`**/api/lessons/${sample.active}/delete*`, async route => {
+    await hold.promise;
+    await route.continue();
+  });
+  const button = sample.remove(sample.active);
+  try {
+    const confirming = page.waitForEvent("dialog");
+    const click = button.press("Enter");
+    const prompt = await confirming;
+    const text = prompt.message();
+    await prompt.accept();
+    await click;
+    expect(text).toContain("Courses on this device");
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button).toHaveCSS("opacity", "1", { timeout: 2500 });
+  } finally {
+    hold.resolve();
+  }
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.previous);
+  await expect(sample.tab(sample.active)).toHaveCount(0);
+  await openLocalCourses(page);
+  const reading = page.waitForResponse(response => new URL(response.url()).pathname === "/api/account/recently-deleted");
+  await page.getByRole("button", { name: "Recently deleted", exact: true }).click({ timeout: 4000 });
+  const items = (await (await reading).json()).items;
+  const deleted = items.find((item: { title: string }) => item.title === sample.current);
+  expect(deleted).toBeTruthy();
+  const restoring = page.waitForRequest(request => request.method() === "POST" &&
+    new URL(request.url()).pathname === `/api/account/recently-deleted/${deleted.id}/restore`);
+  await page.getByRole("button", { name: `Restore and open: ${sample.current}`, exact: true }).click();
+  expect((await restoring).postDataJSON()).toEqual({
+    expected_revision: deleted.revision, expected_target_revision: deleted.target_revision,
+  });
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.current);
+  await expect(board).toContainText(note);
+  await page.reload();
+  await expect(board).toContainText(note);
+  await expect(sample.tab(sample.other)).toBeVisible();
+  expect(await history()).toEqual(originalHistory);
+  await openLocalCourses(page);
+  const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/account/recently-deleted");
+  await page.getByRole("button", { name: "Recently deleted", exact: true }).click();
+  expect((await (await refreshed).json()).items.map((item: { id: string }) => item.id)).not.toContain(deleted.id);
+  await expect(page.getByRole("button", { name: `Restore and open: ${sample.current}`, exact: true })).toHaveCount(0);
+});
+
+test.describe("touch controls on this device", () => {
+  test.use({ hasTouch: true, colorScheme: "dark" });
+  test("local tabs expose the touch target and cancellation makes no delete request", async ({ page }, info) => {
+    const sample = await openLocalPair(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const toolbar = page.getByRole("button", { name: "Expand top and editor toolbar" });
+    await expect(toolbar).toBeVisible();
+    await toolbar.tap();
+    const button = sample.remove(sample.active);
+    await expect(sample.tab(sample.active).getByRole("button", { name: /^Current/ })).toBeInViewport({ ratio: 0.95 });
+    await expect(button).toBeInViewport({ ratio: 0.95 });
+    await page.screenshot({ path: info.outputPath("local-delete-touch.png") });
+    await expect(button).toHaveCSS("opacity", "1", { timeout: 2500 });
+    const target = await button.boundingBox();
+    expect(target?.width).toBeGreaterThanOrEqual(44);
+    expect(target?.height).toBeGreaterThanOrEqual(44);
+    let deletes = 0;
+    page.on("request", request => {
+      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/delete")) deletes++;
+    });
+    const confirming = page.waitForEvent("dialog");
+    const tap = button.tap();
+    const prompt = await confirming;
+    const text = prompt.message();
+    await prompt.dismiss();
+    await tap;
+    expect(text).toContain(sample.current);
+    expect(text).toContain("Recently deleted");
+    expect(deletes).toBe(0);
+    await expect(page.getByLabel("Document title")).toHaveValue(sample.current);
+  });
+});
+
+test("local recovery protects unsaved board text and requires a fresh confirmation after a revision conflict", async ({ page }, info) => {
+  const sample = await openLocalPair(page);
+  page.once("dialog", prompt => prompt.accept());
+  await sample.remove(sample.other).press("Enter");
+  await expect(sample.tab(sample.other)).toHaveCount(0);
+  const board = page.locator(".ProseMirror").first();
+  const note = "Keep my edit in the surviving local page.";
+  const failedSave = "**/document/save*";
+  await page.route(failedSave, route => route.fulfill({ status: 503, json: { detail: "Write temporarily unavailable" } }));
+  await board.fill(note);
+  const restores: { revision: string; target: string }[] = [];
+  page.on("request", request => {
+    if (request.method() !== "POST" || !new URL(request.url()).pathname.endsWith("/restore")) return;
+    const body = request.postDataJSON();
+    restores.push({ revision: body.expected_revision, target: body.expected_target_revision });
+  });
+  await openLocalCourses(page);
+  await page.getByRole("button", { name: "Recently deleted", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Recently deleted", exact: true });
+  const restore = dialog.getByRole("button", { name: `Restore and open: ${sample.previous}`, exact: true });
+  await restore.click();
+  await expect(dialog.getByRole("alert")).toContainText("Save the current board");
+  await expect(board).toContainText(note);
+  expect(restores).toHaveLength(0);
+
+  await page.unroute(failedSave);
+  const conflict = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/restore"));
+  await restore.click();
+  expect((await conflict).status()).toBe(409);
+  await expect(dialog.getByRole("alert")).toContainText("Refresh the list");
+  await expect(restore).toHaveCount(0);
+  expect(restores).toHaveLength(1);
+  await dialog.getByRole("button", { name: "Refresh list" }).click();
+  await expect(restore).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("local-recovery-ready.png") });
+  const hold = Promise.withResolvers<void>();
+  await page.route("**/api/account/recently-deleted/*/restore", async route => {
+    await hold.promise;
+    await route.continue();
+  });
+  try {
+    await restore.click();
+    await expect(restore).toHaveAttribute("aria-busy", "true");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    await expect(restore).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Close dialog" })).toBeDisabled();
+  } finally {
+    hold.resolve();
+  }
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.previous);
+  expect(restores).toHaveLength(2);
+  expect(restores[0].revision).toBe(restores[1].revision);
+  expect(restores[0].target).not.toBe(restores[1].target);
+  await sample.tab(sample.active).getByRole("button", { name: /^Current/ }).click();
+  await expect(board).toContainText(note);
+  await page.reload();
+  await expect(board).toContainText(note);
+});
+
+for (const lost of ["tabs", "open"]) {
+  test(`a lost local ${lost} read after removing a standalone course cannot reopen the deleted editor`, async ({ page }) => {
+    await page.goto("/studio");
+    await page.getByRole("button", { name: "OpenClass User Avatar", exact: true }).waitFor();
+    const origin = process.env.OPENCLASS_STUDIO_E2E_API || "http://127.0.0.1:8510";
+    const pair = await page.evaluate(async api => {
+      const ids: string[] = [];
+      for (const topic of ["Keep locally", "Remove locally"]) {
+        const response = await fetch(api + "/api/lessons/generate", {
+          method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ start_blank: true, topic }),
+        });
+        if (!response.ok) throw new Error(await response.text());
+        ids.push((await response.json()).active_lesson_id);
+      }
+      return ids;
+    }, origin);
+    await page.goto(`/studio?lesson=${pair[1]}`);
+    await expect(page.locator(`[data-lesson-tab="${pair[0]}"]`)).toBeVisible();
+    const removed = page.locator(`[data-lesson-tab="${pair[1]}"]`);
+    await expect(page.getByLabel("Document title")).toHaveValue("Remove locally");
+    let failed = 0;
+    let deletes = 0;
+    page.on("request", request => {
+      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/delete")) deletes++;
+    });
+    await page.route(lost === "tabs" ? "**/api/workspace/tabs" : "**/api/lessons/*/open", route => {
+      if (failed || !deletes || route.request().method() === "OPTIONS") return route.continue();
+      failed++;
+      return route.fulfill({ status: 503, json: { detail: "Temporary failure after removal" } });
+    });
+    page.once("dialog", prompt => prompt.accept());
+    await removed.getByRole("button", { name: /Delete course:/ }).press("Enter");
+    await expect(removed).toHaveCount(0);
+    await expect(page.locator(".ProseMirror").first()).toHaveAttribute("contenteditable", "true");
+    await expect(page.getByLabel("Document title")).not.toHaveValue("Remove locally");
+    await expect(page.locator(`[data-lesson-tab="${pair[0]}"]`)).toBeVisible();
+    expect(deletes).toBe(1);
+    expect(failed).toBe(1);
+    await page.reload();
+    await expect(removed).toHaveCount(0);
+    await expect(page.locator(".ProseMirror").first()).toHaveAttribute("contenteditable", "true");
+    await expect(page.getByLabel("Document title")).not.toHaveValue("Remove locally");
+  });
+}
+
+test("the local file list opens consecutive lessons and dismisses the active one", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  for (const title of [sample.previous, sample.current, sample.current]) {
+    await openLocalCourses(page);
+    const dialog = page.getByRole("dialog", { name: "Local courses", exact: true });
+    await dialog.getByRole("button", { name: title, exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 5000 });
+    await expect(page.getByLabel("Document title")).toHaveValue(title, { timeout: 5000 });
+  }
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  await expect(page.getByLabel("Document title")).not.toHaveValue(sample.current);
+});
+
+test("a local sibling deletion preserves text entered while its response is in flight", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const hold = Promise.withResolvers<void>();
+  const committed = Promise.withResolvers<void>();
+  await page.route(`**/api/lessons/${sample.other}/delete*`, async route => {
+    const response = await route.fetch();
+    committed.resolve();
+    await hold.promise;
+    await route.fulfill({ response });
+  });
+  const board = page.locator(".ProseMirror").first();
+  const note = "This paragraph was typed after confirming the deletion.";
+  page.once("dialog", prompt => prompt.accept());
+  const saved = page.waitForResponse(response => response.url().includes("/document/save") && response.request().method() === "POST");
+  try {
+    await sample.remove(sample.other).press("Enter");
+    await committed.promise;
+    await board.fill(note);
+  } finally {
+    hold.resolve();
+  }
+  await expect(sample.tab(sample.other)).toHaveCount(0);
+  await expect(board).toContainText(note);
+  expect((await saved).ok()).toBeTruthy();
+  await page.reload();
+  await expect(board).toContainText(note);
+});
+
+test("local recovery protects an unsent message and lets the reader retry a failed listing", async ({ page }, info) => {
+  const sample = await openLocalPair(page);
+  page.once("dialog", prompt => prompt.accept());
+  await sample.remove(sample.other).press("Enter");
+  await expect(sample.tab(sample.other)).toHaveCount(0);
+  const input = page.getByPlaceholder("Send a message to OpenClass...");
+  await input.fill("Do not discard my unsubmitted question.");
+  let restores = 0;
+  let reads = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/restore")) restores++;
+  });
+  await page.route("**/api/account/recently-deleted", route => {
+    if (route.request().method() === "GET" && !reads++) {
+      return route.fulfill({ status: 503, json: { detail: "Local index is temporarily unavailable" } });
+    }
+    return route.continue();
+  });
+  await openLocalCourses(page);
+  await page.getByRole("button", { name: "Recently deleted", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Recently deleted", exact: true });
+  await expect(dialog.getByRole("alert")).toContainText("Local index is temporarily unavailable");
+  await dialog.getByRole("button", { name: "Refresh list" }).click();
+  const restore = dialog.getByRole("button", { name: `Restore and open: ${sample.previous}` });
+  await expect(restore).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 780 });
+  await expect(page.locator("[data-openclass-studio-root]")).toHaveAttribute("data-studio-mobile", "true");
+  await expect(dialog).toBeInViewport({ ratio: 0.95 });
+  await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath("local-recovery-mobile.png") });
+  await restore.click();
+  await expect(dialog.getByRole("alert")).toContainText("unsent message");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(input).toHaveValue("Do not discard my unsubmitted question.");
+  expect(restores).toBe(0);
+});

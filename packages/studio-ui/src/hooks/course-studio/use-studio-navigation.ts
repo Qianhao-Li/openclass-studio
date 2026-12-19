@@ -86,8 +86,10 @@ export function useStudioNavigation(options: Options) {
   }, [sessionId]);
 
   function navigate(target: string) {
-    ended.current = true;
+    // A local route change can keep the editor mounted for the next lesson.
+    // Only a completed temporary session has a permanent end state.
     if (sessionId) {
+      ended.current = true;
       try {
         for (const key of Object.keys(localStorage)) {
           if (key.startsWith(`openclass.learning-draft:${sessionId}:`)) localStorage.removeItem(key);
