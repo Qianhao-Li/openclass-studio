@@ -280,6 +280,7 @@ export function profileSettingsTexts(_lang: InterfaceLanguage) {
       confirm: z ? "确认" : "Confirm",
       cancel: z ? "取消" : "Cancel",
       createPageTitle: z ? "新建页面" : "Create page",
+      unsavedChanges: z ? "更改尚未保存" : "Unsaved changes",
       newPageNameLabel: z ? "新页面名称" : "New page name",
       firstPageNameLabel: z ? "第一页名称" : "First page name",
       lessonNamePlaceholder: z ? "课程导读 / 第一讲 / 练习讲义" : "Course intro / Lecture 1 / Practice notes",

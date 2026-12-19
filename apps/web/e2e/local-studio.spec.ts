@@ -1878,3 +1878,95 @@ test("a failed local board save blocks creation and a retry adds exactly one pag
   await expect(editor).toContainText(note);
   expect(attempts).toBe(1);
 });
+
+for (const outcome of ["created", "rejected", "concurrent edit", "failed switch"] as const) {
+  test(`a slow local page creation protects edits on the original page on ${outcome}`, async ({ page }) => {
+    await page.clock.install();
+    const sample = await openLocalPair(page);
+    const board = page.locator(".ProseMirror").first();
+    const create = page.getByRole("button", { name: "Create page", exact: true });
+    const current = sample.tab(sample.active).locator('[aria-current="page"]');
+    const savePath = `/api/lessons/${sample.active}/document/save`;
+    const readOriginal = async () => {
+      const response = await page.request.get(`${sample.origin}/api/course-package?lesson_id=${sample.active}`);
+      expect(response.ok(), await response.text()).toBeTruthy();
+      const course = await response.json();
+      const lesson = course.lessons.find((item: { id: string }) => item.id === sample.active);
+      return { revision: course.ridoc_revision, board: lesson.board_document, title: lesson.title };
+    };
+    const original = await readOriginal();
+    const note = "This paragraph belongs to the original page.";
+    const hold = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<string>();
+    await page.route("**/api/lessons/generate?*", async route => {
+      if (outcome === "rejected") {
+        ready.resolve(original.revision);
+        await hold.promise;
+        return route.fulfill({ status: 503, json: { detail: "Creation unavailable" } });
+      }
+      const receipt = await route.fetch();
+      expect(receipt.ok(), await receipt.text()).toBeTruthy();
+      ready.resolve((await receipt.json()).ridoc_revision);
+      await hold.promise;
+      await route.fulfill({ response: receipt });
+    });
+    const attempts: string[] = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === savePath) {
+        attempts.push(request.postDataJSON().expected_ridoc_revision);
+      }
+    });
+    const saved = page.waitForResponse(response => response.request().method() === "POST" &&
+      new URL(response.url()).pathname === savePath);
+    let revision = "";
+    try {
+      await create.click();
+      revision = await ready.promise;
+      await expect(create).toBeDisabled();
+      await board.fill(note);
+      await expect(board).toContainText(note);
+      // Let the normal autosave interval elapse while creation's reply is still held.
+      await page.clock.fastForward(3000);
+      expect(attempts).toEqual([]);
+      await expect(page.getByRole("status").filter({ hasText: "Unsaved changes" })).toBeInViewport();
+      if (outcome === "failed switch") {
+        await sample.tab(sample.other).getByRole("button", { name: /^Previous/ }).click();
+        expect((await saved).status()).toBe(409);
+        await expect(current).toBeVisible();
+      } else if (outcome === "concurrent edit") {
+        const other = await page.request.post(sample.origin + savePath, {
+          headers: { Origin: new URL(page.url()).origin },
+          data: {
+            transaction_id: "other-editor", expected_ridoc_revision: revision,
+            document: { ...original.board, title: "Another editor's title" },
+          },
+        });
+        expect(other.ok(), await other.text()).toBeTruthy();
+      }
+    } finally {
+      hold.resolve();
+    }
+    await expect(create).toBeEnabled();
+    await expect(current).toBeVisible();
+    await expect(board).toContainText(note);
+    await page.clock.fastForward(3000);
+    const response = await saved;
+    expect(attempts).toEqual([outcome === "failed switch" ? original.revision : revision]);
+    if (outcome === "concurrent edit" || outcome === "failed switch") {
+      expect(response.status()).toBe(409);
+      await expect(page.getByRole("alert").filter({ hasText: /revision changed/i })).toBeVisible();
+      await page.clock.fastForward(3000);
+      expect(attempts).toHaveLength(1);
+      await expect(board).toContainText(note);
+      const stored = await readOriginal();
+      expect(stored.title).toBe(outcome === "concurrent edit" ? "Another editor's title" : sample.current);
+      expect(stored.board.content_text).not.toContain(note);
+    } else {
+      expect(response.ok(), await response.text()).toBeTruthy();
+      await expect.poll(async () => (await readOriginal()).board.content_text).toContain(note);
+      await page.reload();
+      await expect(board).toContainText(note);
+      await expect(page.locator("[data-lesson-tab]")).toHaveCount(outcome === "created" ? 3 : 2);
+    }
+  });
+}
