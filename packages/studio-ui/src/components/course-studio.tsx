@@ -660,6 +660,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   const workspaceActions = useWorkspaceActions({
     repositoryId,
     coursePackage,
+    getCoursePackageSnapshot: workspace.getCoursePackageSnapshot,
     activeLesson,
     lessonMap,
     flushAutoSave,
@@ -802,6 +803,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           composerSelection={composerSelection}
           composerSelections={composerSelections}
           sourceQuerySelections={sourceQuerySelections}
+          hasSourceScope={Boolean(sourceQueryScope)}
           sourceQueryAllReady={sourceQueryAllReady}
           includeSelectionInPrompt={includeSelectionInPrompt}
           onApplySelection={applySelection}

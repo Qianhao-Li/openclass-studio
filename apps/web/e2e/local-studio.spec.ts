@@ -1,3 +1,4 @@
+import { decodeCourseView } from "../../../packages/studio-ui/src/lib/course-view-transport";
 import { streamRequest } from "../../../packages/studio-ui/src/lib/api";
 import { markdownToChatHtml } from "../../../packages/studio-ui/src/lib/markdown";
 import { test, expect, type Page } from "@playwright/test";
@@ -954,6 +955,17 @@ test("a saved history quote keeps its own line beside the reference controls", a
   if (await expand.isVisible()) await expand.click();
   await page.getByRole("button", { name: "History", exact: true }).click();
   const row = page.locator("[data-history-node-id]").filter({ hasText: "Document edit" });
+  await expect(row).toBeVisible();
+  for (const width of [1042, 1440]) {
+    await page.setViewportSize({ width, height: 860 });
+    const graph = page.getByTestId("history-graph-viewport");
+    await expect.poll(() => graph.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const name = row.locator("[title]").filter({ hasText: "Document edit" }).first();
+    await expect(name).toBeVisible();
+    await expect.poll(() => name.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(70);
+    const reference = row.getByRole("button", { name: "Reference to input box" });
+    await reference.click({ trial: true, timeout: 10000 });
+  }
   await row.getByRole("button", { name: "Reference to input box" }).click();
   const excerpt = page.getByTestId("composer-quote").locator("p");
   await expect(excerpt).toContainText("History node: Document edit");
@@ -1101,3 +1113,137 @@ test("a compact chat final restores every snapshot before dispatch and preserves
     globalThis.fetch = originalFetch;
   }
 });
+
+test("a failed draft save prevents deleting another lesson in the same local file", async ({ page }) => {
+  const origin = process.env.OPENCLASS_STUDIO_E2E_API || "http://127.0.0.1:8510";
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "OpenClass User Avatar", exact: true }).waitFor();
+  const sample = await page.evaluate(async api => {
+    async function create(route: string, data: object) {
+      const response = await fetch(api + route, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return response.json();
+    }
+    const workspace = await create("/api/packages", { title: "Shared local file", summary: "" });
+    let course = workspace.packages.find((item: { id: string }) => item.id === workspace.active_package_id);
+    for (const topic of ["Previous document", "Current document"]) {
+      course = await create("/api/lessons/generate", {
+        start_blank: true, target_package_id: course.id, expected_ridoc_revision: course.ridoc_revision, topic,
+      });
+    }
+    return { active: course.active_lesson_id, other: course.lessons.find((item: { id: string }) => item.id !== course.active_lesson_id).id };
+  }, origin);
+  await page.goto("/studio?lesson=" + sample.active);
+  const editor = page.locator(".ProseMirror").first();
+  const previous = page.locator(`[data-lesson-tab="${sample.other}"]`);
+  await expect(editor).toHaveAttribute("contenteditable", "true");
+  await expect(previous).toBeVisible();
+  const writes: string[] = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && /\/lessons\/[^/]+\/delete$/.test(new URL(req.url()).pathname)) writes.push(req.url());
+  });
+  const savePath = "**/document/save*";
+  await page.route(savePath, route => route.fulfill({ status: 503, json: { detail: "Local save unavailable" } }));
+  await editor.fill("Keep this unsaved paragraph.");
+  const remove = previous.getByRole("button", { name: /Delete course:/ });
+  page.once("dialog", dialog => dialog.accept());
+  await remove.press("Enter");
+  await expect(page.getByText(/Local save unavailable/).first()).toBeVisible();
+  await expect(editor).toContainText("Keep this unsaved paragraph.");
+  await expect(previous).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await page.unroute(savePath);
+  page.once("dialog", dialog => dialog.accept());
+  await remove.press("Enter");
+  await expect(previous).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+  await page.reload();
+  await expect(editor).toContainText("Keep this unsaved paragraph.");
+});
+
+test("an original citation reserves a tab before download, and a blocked tab reports the problem", async ({ page }) => {
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  await page.route("**/api/course-package*", async route => {
+    if (route.request().method() !== "GET") return route.continue();
+    const course = decodeCourseView(await (await route.fetch()).json());
+    const lesson = course.lessons.find(item => item.id === course.active_lesson_id)!;
+    const graph = lesson.history_graph;
+    const initial = graph.commits[0];
+    const id = "local-citation-example";
+    graph.commits.push({ ...initial, id, label: "Question", message: "Show the original",
+      parent_ids: [initial.id], snapshot: lesson.board_document, metadata: {
+        kind: "source_qa", history_node_kind: "chat", user_message: "Show the original", assistant_message: "Use this document.",
+        source_citations: [{ evidence_id: "local-evidence", source_id: "test-original", source_title: "Local example",
+          source_content_hash: "a".repeat(64), parser_run_id: "local", citation_number: 1,
+          page_start: 2, page_end: 2, section_path: [], excerpt: "Local line", chunk_ids: [], block_ids: [] }],
+      } });
+    graph.branches[graph.current_branch].head_commit_id = id;
+    await route.fulfill({ json: course });
+  });
+  let release!: () => void;
+  const allowed = new Promise<void>(resolve => { release = resolve; });
+  let downloads = 0;
+  await page.route("**/sources/test-original/download", async route => {
+    downloads++;
+    await allowed;
+    await route.fulfill({ contentType: "text/plain", body: "Local line" });
+  });
+  await page.reload();
+  const disclosure = page.getByText("Data basis", { exact: true }).first();
+  await expect(disclosure).toBeVisible();
+  await disclosure.click();
+  const citation = page.getByRole("button", { name: /Local example.*Page 2/ }).first();
+  const popup = page.waitForEvent("popup");
+  await citation.click();
+  const tab = await popup;
+  await expect(tab.locator("body")).toContainText("Opening the original file");
+  expect(await tab.evaluate(() => window.opener === null)).toBe(true);
+  release();
+  await expect(tab.locator("body")).toContainText("Local line");
+  await tab.close();
+  await page.evaluate(() => { window.open = () => null; });
+  await citation.click();
+  await expect(page.getByText(/Allow pop-up windows/).first()).toBeVisible();
+  expect(downloads).toBe(1);
+});
+
+for (const input of ["button", "Enter"]) {
+  test(`an explicit source scope without text can be sent by ${input}`, async ({ page }) => {
+    await page.route("**/api/ai-models", async route => {
+      const models = await (await route.fetch()).json();
+      for (const option of models.text) option.enabled = true;
+      await route.fulfill({ json: models });
+    });
+    await page.goto("/studio");
+    await openLocalCourses(page);
+    await createLocalCourse(page);
+    const stamp = new Date().toISOString();
+    const source = {
+      id: "local-notes", title: "Local notes", file_name: "notes.md", mime_type: "text/markdown",
+      source_type: "local_file", status: "ready", size_bytes: 20, structure_status: "ready",
+      created_at: stamp, updated_at: stamp, metadata: { source_backend: "local", processing_mode: "ordinary",
+        content_hash: "a".repeat(64), basic_read_status: "ready", original_read_ready: true },
+    };
+    await page.route("**/api/packages/*/sources", route => route.fulfill({ json: [source] }));
+    await page.route("**/api/packages/*/sources/catalogs", route => route.fulfill({ json: { catalogs: [] } }));
+    await page.route("**/chat/stream", route => route.fulfill({ status: 503, json: { detail: "Offline fixture" } }));
+    const toggle = page.getByRole("button", { name: /Expand right sidebar|Expand right column/ });
+    if (await toggle.isVisible()) await toggle.click();
+    await page.getByRole("button", { name: "Sources", exact: true }).click();
+    const send = page.getByRole("button", { name: "Send message", exact: true });
+    await expect(send).toBeDisabled();
+    await page.getByRole("button", { name: "Use entire source for Q&A: Local notes" }).click();
+    await expect(send).toBeEnabled();
+    const sent = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/chat/stream"), { timeout: 15000 });
+    if (input === "button") await send.click();
+    else await page.getByPlaceholder("Ask about the content of the selected data").press("Enter");
+    const body = (await sent).postDataJSON();
+    expect(body.message).toBeTruthy();
+    expect(body.source_query_scope.refs).toMatchObject([{ source_ingestion_id: source.id, source_content_hash: source.metadata.content_hash }]);
+  });
+}

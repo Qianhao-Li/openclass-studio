@@ -56,7 +56,7 @@ def _recover_generated_blocks(before, draft, issues):
     recovery = current_board_repairs()
     if recovery is None or not _source.get():
         return None
-    local_codes = {"formula_render", "visible_latex", "clipped", "overlap"}
+    local_codes = {"formula_render", "visible_latex", "clipped", "covered", "overlap"}
     changed = _unchanged_blocks(before, draft)
     targets = {issue.block for issue in issues
                if issue.code in local_codes and issue.block is not None and issue.block not in changed}

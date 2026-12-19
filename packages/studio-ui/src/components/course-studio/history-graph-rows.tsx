@@ -13,11 +13,11 @@ const ACTION_BUTTON_CLASS = "inline-flex shrink-0 items-center justify-center ro
 
 type Props = Pick<HistoryGitGraphProps, "activeLesson" | "currentBranchName" | "readOnly" | "interactionLocked" | "historyActionsDisabled" | "canUseCommunity" | "onPreviewCommit" | "onStepDocumentHistory" | "onSetChatCommitVisibility" | "onDeleteHistoryNode" | "deletionDisabledReason" | "onCreateBranchFromCommit" | "onReferenceHistoryNode" | "onSwitchBranch"> & {
   nodes: HistoryGraphNode[]; branchFocus: string; showMetadataColumns: boolean; graphGeometry: HistoryGraphGeometry;
-  gridTemplate: string; selected: string[]; highlighted: Set<string>; actionButtonSize: string;
+  gridTemplate: string; rowSpacing: string; compact: boolean; showRefs: boolean; selected: string[]; highlighted: Set<string>; actionButtonSize: string;
   onRowActivate: (node: HistoryGraphNode) => void; historyOrder?: HistoryOrderController;
 };
 
-export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }: Props) {
+export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }: Props) {
   const sorting = Boolean(historyOrder?.active);
   const sortingLocked = Boolean(sorting && (["saving", "loading"].includes(historyOrder?.phase ?? "idle") || historyOrder?.stale || historyOrder?.disabledReason || interactionLocked));
   const selectedIds = sorting ? historyOrder!.selectedIds : selected;
@@ -64,7 +64,8 @@ export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, in
                       outlineOffset: -1,
                     } as CSSProperties}
                     className={clsx(
-                      "relative z-[1] grid cursor-pointer items-center gap-2 border-b border-gray-100 px-3 text-left transition last:border-b-0",
+                      "relative z-[1] grid cursor-pointer items-center border-b border-gray-100 text-left transition last:border-b-0",
+                      rowSpacing,
                       "bg-white hover:bg-[var(--history-node-hover)]",
                       !highlighted.has(node.id) && "opacity-45",
                       inactive && "opacity-60",
@@ -90,37 +91,39 @@ export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, in
                         }}
                         className="flex w-full min-w-0 flex-col justify-center text-left disabled:cursor-not-allowed"
                       >
-                        <span className="flex min-w-0 items-center gap-1">
-                          {showMetadataColumns && comparisonLabel ? <span className="shrink-0 rounded bg-amber-50 px-1 py-0.5 text-[8px] text-stone-700">{comparisonLabel}</span> : null}
-                          {node.currentDocument && (!node.comparisonStatus || showMetadataColumns) ? (
-                            <span
-                              title="Current document"
-                              className="shrink-0 rounded bg-emerald-50 px-1 py-0.5 text-[8px] font-bold uppercase tracking-[0.08em] text-emerald-700"
-                            >
-                              Current
-                            </span>
-                          ) : null}
-                          {node.pendingDeletion ? <span className="shrink-0 rounded bg-gray-100 px-1 py-0.5 text-[8px] font-bold text-gray-500">Pending deletion</span> : node.withdrawnDocument ? (
-                            <span className="shrink-0 rounded bg-gray-100 px-1 py-0.5 text-[8px] font-bold uppercase tracking-[0.08em] text-gray-500">
-                              {nativeDocumentHistory ? "Withdrawn" : "Withdrawn"}
-                            </span>
-                          ) : null}
-                          {node.nodeReferences.some((ref) => ref.status === "deleted") ? <span title={node.nodeReferences.filter((ref) => ref.status === "deleted").map((ref) => `${ref.role}: ${ref.lesson_id}/${ref.node_id}`).join("\n")} className="shrink-0 rounded bg-gray-100 px-1 text-[8px] text-gray-600">Target deleted</span> : null}
-                          {chatHidden ? (
-                            <span
-                              title="Hidden chat"
-                              className="shrink-0 rounded bg-amber-50 px-1 py-0.5 text-[8px] font-bold uppercase tracking-[0.08em] text-amber-700"
-                            >
-                              Hidden
-                            </span>
-                          ) : null}
-                          {node.commit?.metadata?.source_message_deleted || node.commit?.metadata?.branch_origin_deleted ? (
-                            <span className="shrink-0 rounded bg-amber-50 px-1 text-[8px] text-amber-800">
-                              {node.commit.metadata.source_message_deleted ? "Original conversation deleted" : "Original source deleted"}
-                            </span>
-                          ) : null}
+                        <span className={clsx("flex min-w-0", compact ? "w-full flex-col" : "items-center gap-1")}>
+                          <span className={compact ? "flex items-center gap-1 overflow-hidden empty:hidden" : "contents"}>
+                            {showMetadataColumns && comparisonLabel ? <span className="shrink-0 rounded bg-amber-50 px-1 py-0.5 text-[8px] text-stone-700">{comparisonLabel}</span> : null}
+                            {node.currentDocument && (!node.comparisonStatus || showMetadataColumns) ? (
+                              <span
+                                title="Current document"
+                                className="shrink-0 rounded bg-emerald-50 px-1 py-0.5 text-[8px] font-bold uppercase tracking-[0.08em] text-emerald-700"
+                              >
+                                Current
+                              </span>
+                            ) : null}
+                            {node.pendingDeletion ? <span className="shrink-0 rounded bg-gray-100 px-1 py-0.5 text-[8px] font-bold text-gray-500">Pending deletion</span> : node.withdrawnDocument ? (
+                              <span className="shrink-0 rounded bg-gray-100 px-1 py-0.5 text-[8px] font-bold uppercase tracking-[0.08em] text-gray-500">
+                                {nativeDocumentHistory ? "Withdrawn" : "Withdrawn"}
+                              </span>
+                            ) : null}
+                            {node.nodeReferences.some((ref) => ref.status === "deleted") ? <span title={node.nodeReferences.filter((ref) => ref.status === "deleted").map((ref) => `${ref.role}: ${ref.lesson_id}/${ref.node_id}`).join("\n")} className="shrink-0 rounded bg-gray-100 px-1 text-[8px] text-gray-600">Target deleted</span> : null}
+                            {chatHidden ? (
+                              <span
+                                title="Hidden chat"
+                                className="shrink-0 rounded bg-amber-50 px-1 py-0.5 text-[8px] font-bold uppercase tracking-[0.08em] text-amber-700"
+                              >
+                                Hidden
+                              </span>
+                            ) : null}
+                            {node.commit?.metadata?.source_message_deleted || node.commit?.metadata?.branch_origin_deleted ? (
+                              <span className="shrink-0 rounded bg-amber-50 px-1 text-[8px] text-amber-800">
+                                {node.commit.metadata.source_message_deleted ? "Original conversation deleted" : "Original source deleted"}
+                              </span>
+                            ) : null}
+                          </span>
                           <span
-                            className="min-w-0 flex-1 truncate text-[12px] text-gray-900"
+                            className={clsx("min-w-0 truncate text-[12px] text-gray-900", !compact && "flex-1")}
                             title={node.summary && node.summary !== node.title ? `${node.title} — ${node.summary}` : node.title}
                           >
                             <span className="font-semibold">{node.title}</span>
@@ -137,10 +140,10 @@ export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, in
                       </button>
                     </span>
                     <span role="cell" className="flex min-w-0 items-center gap-1 overflow-hidden">
-                      {isCurrentHead ? (
+                      {showRefs && isCurrentHead ? (
                         <span className="shrink-0 rounded bg-black px-1 py-0.5 font-mono text-[9px] font-bold text-white">HEAD</span>
                       ) : null}
-                      {node.refs.map((ref) => (
+                      {showRefs && node.refs.map((ref) => (
                         <button
                           type="button"
                           key={`${node.id}:${ref.branchName}`}

@@ -2685,7 +2685,7 @@
     },
     {
       "path": "packages/studio-ui/src/app/globals.css",
-      "sha256": "389814be49435e300015402300dedf065ffff7f51037263571a6ef0ea7e9735d",
+      "sha256": "c5e0970e7ef26005454163fb7c0d45965cebd023215e0c33c2cdf17088270826",
       "source": "apps/web/src/app/globals.css",
       "facade": true
     },
@@ -2745,7 +2745,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio.tsx",
-      "sha256": "7544799a8675eaf1c841d9003f8c4d89dc616f39879529b77f0da9ffa8f7f8d1",
+      "sha256": "0714e42d66d72eff78d4b1853c84fa47b49d152b810225c30a9c8619761b1efe",
       "source": "apps/web/src/components/course-studio.tsx",
       "facade": true
     },
@@ -2811,7 +2811,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/chat-sidebar.tsx",
-      "sha256": "0b853458f8f0478ab6a809ac38447feb5112fcef9c596f6c49827360f3e83c11",
+      "sha256": "e747ea176ba715316d2779688bcf9ad4abd91c2d8a59b2bf92502969d8d83790",
       "source": "apps/web/src/components/course-studio/chat-sidebar.tsx",
       "facade": true
     },
@@ -2823,7 +2823,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/citation-extension.ts",
-      "sha256": "aece2b901a829e9105bcc61ef08b77760a9e43d1600e952e9b56ceafe9027c11",
+      "sha256": "246ca00bd735ea0f9fddf79e39693f744be3571dfe22bd7ef4f72b02b0539e49",
       "source": "apps/web/src/components/course-studio/citation-extension.ts",
       "facade": true
     },
@@ -2937,7 +2937,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/history-git-graph.tsx",
-      "sha256": "edeb97baf872b96742146b2f028af3cc7feed845479bf52ba891ed886ca70ec7",
+      "sha256": "c748954bb3b915a96c1b80c632fc851db49cf592bc30e8e9be5ad705bb179d41",
       "source": "apps/web/src/components/course-studio/history-git-graph.tsx",
       "facade": true
     },
@@ -2949,7 +2949,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/history-graph-rows.tsx",
-      "sha256": "9b53001de548b814417b7676a2909cebd41fd67c44362b6f02c57aa808da58b9",
+      "sha256": "5f0944d09897bb7b4a2787a3f61771de2ffb3ef4f4b76e36cd9ea8b8a788ca9e",
       "source": "apps/web/src/components/course-studio/history-graph-rows.tsx",
       "facade": true
     },
@@ -3423,7 +3423,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-lesson-chat-agent.ts",
-      "sha256": "1bb244d65198250f15bb91a006e3ba61b0569268b1838326742c9a45a95d4191",
+      "sha256": "df138e94700645986457d941f94ea35b11e3e8447bf213ecab7a58570ab5f4c3",
       "source": "apps/web/src/hooks/course-studio/use-lesson-chat-agent.ts",
       "facade": true
     },
@@ -3519,7 +3519,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-workspace-actions.ts",
-      "sha256": "5191bfa5be85cf5b5768b3282a7be71a3dec725b616cc454eb714905222466e4",
+      "sha256": "99bc79e55b8114c851ab29e1bee2666daef04143c235dbfb0eb9ae254e169fe2",
       "source": "apps/web/src/hooks/course-studio/use-workspace-actions.ts",
       "facade": true
     },
@@ -3555,7 +3555,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/api.ts",
-      "sha256": "64df27e9bbe3ceac1eb22ed01499ff41c8b46e8395c2adabe7363ff11d90159e",
+      "sha256": "b46c24d942692e42e3f1ff8c94c35c0fdb996d451d910c924c836ebe6a4cd4b8",
       "source": "apps/web/src/lib/api.ts",
       "facade": true
     },
@@ -3837,7 +3837,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/source-evidence-preview.ts",
-      "sha256": "8047496e41ed726121eeacc63486ad7782b8d6329174ad79a9b4bb26523d0782",
+      "sha256": "0954c240b9a20b9f43312299a643c782667834de9c0dbdc8b2c8adc0b464f0ed",
       "source": "apps/web/src/lib/source-evidence-preview.ts",
       "facade": true
     },

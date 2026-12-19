@@ -13,6 +13,7 @@ import type { CoursePackage, Lesson } from "../../types";
 type UseWorkspaceActionsOptions = {
   repositoryId?: string | null;
   coursePackage: CoursePackage | null;
+  getCoursePackageSnapshot: () => CoursePackage | null;
   activeLesson: Lesson | null;
   lessonMap: Map<string, Lesson>;
   flushAutoSave: (reason: AutoSaveReason) => Promise<boolean>;
@@ -27,6 +28,7 @@ type UseWorkspaceActionsOptions = {
 export function useWorkspaceActions({
   repositoryId,
   coursePackage,
+  getCoursePackageSnapshot,
   activeLesson,
   lessonMap,
   flushAutoSave,
@@ -135,18 +137,17 @@ export function useWorkspaceActions({
       return;
     }
     workspaceMutationInFlightRef.current = true;
-    if (activeLesson?.id === lessonId && !(await flushAutoSave("close-lesson"))) {
-      workspaceMutationInFlightRef.current = false;
-      return;
-    }
     setBusyAction("close-lesson");
     try {
-      const currentPackage = coursePackageRef.current;
-      if (!currentPackage) {
-        return;
-      }
-      const targetPackage = currentPackage.lessons.some((lesson) => lesson.id === lessonId)
-        ? currentPackage : await api.getCoursePackage(null, lessonId);
+      const initial = getCoursePackageSnapshot();
+      if (!initial) return;
+      const target = initial.lessons.some(item => item.id === lessonId)
+        ? initial : await api.getCoursePackage(null, lessonId);
+      // Removing a sibling replaces the same file and resets the editor too.
+      if (target.id === initial.id && !(await flushAutoSave("close-lesson"))) return;
+      const currentPackage = getCoursePackageSnapshot();
+      if (!currentPackage || currentPackage.id !== initial.id || activeLessonIdRef.current !== activeLesson?.id) return;
+      const targetPackage = target.id === currentPackage.id ? currentPackage : target;
       const result = await api.deleteLesson(lessonId, targetPackage.storage_kind === "ridoc" ? targetPackage.ridoc_revision : null);
       // Deleting an inactive standalone RIDOC must preserve the current editor.
       if (targetPackage.id !== currentPackage.id) {

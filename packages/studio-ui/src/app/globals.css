@@ -706,6 +706,12 @@ select {
   :is(.word-editor__image, .word-editor__resource-visual-image)[aria-haspopup] {
     cursor: zoom-in;
   }
+  /* Keep small original figures clickable without stretching their pixels. */
+  .word-editor__resource-visual-image[aria-haspopup="dialog"] {
+    min-width: min(100%, 32px);
+    min-height: 32px;
+    object-fit: scale-down;
+  }
   :is(.word-editor__image, .word-editor__resource-visual-image):focus-visible {
     outline: 2px solid var(--ring, #407bce);
     outline-offset: 3px;
