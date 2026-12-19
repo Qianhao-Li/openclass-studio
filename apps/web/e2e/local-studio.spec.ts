@@ -1,3 +1,4 @@
+import { decodeCourseView } from "../../../packages/studio-ui/src/lib/course-view-transport";
 import { streamRequest } from "../../../packages/studio-ui/src/lib/api";
 import { markdownToChatHtml } from "../../../packages/studio-ui/src/lib/markdown";
 import { test, expect, type Page } from "@playwright/test";
@@ -550,13 +551,23 @@ test("selected equations open interactive plots with the local renderer", async 
       await equations.nth(index % 2).click();
       await expect(plotButton).toBeEnabled();
       if (index === 1) {
-        // Reproduce a late native caret reset after the previous dialog closes.
-        await board.evaluate(element => {
-          const text = element.querySelector("p")?.firstChild;
-          if (!text) throw new Error("Missing introductory paragraph");
-          element.ownerDocument.getSelection()?.collapse(text, 0);
+        // Wait for focus and the new equation's selection to settle. The plot command
+        // can still be enabled from the previous equation while a click is being applied.
+        await expect(board).toBeFocused();
+        await expect(equations.nth(index)).toHaveClass(/ProseMirror-selectednode/);
+        await board.evaluate(async element => {
+          await new Promise<void>(painted => requestAnimationFrame(() => requestAnimationFrame(() => painted())));
+          const text = element.querySelector(":scope > p")?.firstChild;
+          const selection = element.ownerDocument.getSelection();
+          if (!text || !selection) throw new Error("Missing introductory paragraph or native selection");
+          selection.collapse(text, 0);
         });
         await expect(board.locator(".ProseMirror-selectednode")).toHaveCount(0);
+        expect(await board.evaluate(element => {
+          const selection = element.ownerDocument.getSelection();
+          return selection?.isCollapsed && selection.anchorOffset === 0 &&
+            selection.anchorNode === element.querySelector(":scope > p")?.firstChild;
+        })).toBe(true);
         await expect(plotButton).toBeEnabled();
       }
       if (index === 2) await plotButton.press("Enter");
@@ -954,6 +965,25 @@ test("a saved history quote keeps its own line beside the reference controls", a
   if (await expand.isVisible()) await expand.click();
   await page.getByRole("button", { name: "History", exact: true }).click();
   const row = page.locator("[data-history-node-id]").filter({ hasText: "Document edit" });
+  await expect(row).toBeVisible();
+  for (const width of [320, 1042, 1440]) {
+    await page.setViewportSize({ width, height: 860 });
+    const graph = page.getByTestId("history-graph-viewport");
+    await expect(graph).toBeVisible();
+    if (width === 320) {
+      await expect(graph.getByRole("columnheader")).toHaveCount(3);
+      await expect(row.getByRole("cell")).toHaveCount(3);
+      await row.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: test.info().outputPath("local-history-narrow.png") });
+      await expect(row.getByRole("button", { name: "Preview", exact: true })).toBeInViewport({ ratio: 0.95 });
+    }
+    await expect.poll(() => graph.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const name = row.locator("[title]").filter({ hasText: "Document edit" }).first();
+    await expect(name).toBeVisible();
+    await expect.poll(() => name.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(70);
+    const reference = row.getByRole("button", { name: "Reference to input box" });
+    await reference.click({ trial: true, timeout: 10000 });
+  }
   await row.getByRole("button", { name: "Reference to input box" }).click();
   const excerpt = page.getByTestId("composer-quote").locator("p");
   await expect(excerpt).toContainText("History node: Document edit");
@@ -1100,4 +1130,453 @@ test("a compact chat final restores every snapshot before dispatch and preserves
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+async function openLocalPair(page: Page) {
+  const stamp = Date.now();
+  const current = `Current ${stamp}`;
+  const previous = `Previous ${stamp}`;
+  const origin = process.env.OPENCLASS_STUDIO_E2E_API || "http://127.0.0.1:8510";
+  await page.goto("/studio");
+  await page.getByRole("button", { name: "OpenClass User Avatar", exact: true }).waitFor();
+  const sample = await page.evaluate(async ({ api, current, previous }) => {
+    async function create(route: string, data: object) {
+      const response = await fetch(api + route, {
+        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      return response.json();
+    }
+    const workspace = await create("/api/packages", { title: "Shared local file", summary: "" });
+    let course = workspace.packages.find((item: { id: string }) => item.id === workspace.active_package_id);
+    for (const topic of [previous, current]) {
+      course = await create("/api/lessons/generate", {
+        start_blank: true, target_package_id: course.id, expected_ridoc_revision: course.ridoc_revision, topic,
+      });
+    }
+    return { active: course.active_lesson_id, other: course.lessons.find((item: { id: string }) => item.id !== course.active_lesson_id).id };
+  }, { api: origin, current, previous });
+  await page.goto("/studio?lesson=" + sample.active);
+  await expect(page.locator(".ProseMirror").first()).toHaveAttribute("contenteditable", "true");
+  const tab = (id: string) => page.locator(`[data-lesson-tab="${id}"]`);
+  const remove = (id: string) => tab(id).getByRole("button", { name: /Delete course:/ });
+  return { ...sample, tab, remove, current, previous, origin };
+}
+
+test("a failed draft save prevents deleting another lesson in the same local file", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const editor = page.locator(".ProseMirror").first();
+  const previous = page.locator(`[data-lesson-tab="${sample.other}"]`);
+  await expect(editor).toHaveAttribute("contenteditable", "true");
+  await expect(previous).toBeVisible();
+  const writes: string[] = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && /\/lessons\/[^/]+\/delete$/.test(new URL(req.url()).pathname)) writes.push(req.url());
+  });
+  const savePath = "**/document/save*";
+  await page.route(savePath, route => route.fulfill({ status: 503, json: { detail: "Local save unavailable" } }));
+  await editor.fill("Keep this unsaved paragraph.");
+  const remove = previous.getByRole("button", { name: /Delete course:/ });
+  page.once("dialog", dialog => dialog.accept());
+  await remove.press("Enter");
+  await expect(page.getByText(/Local save unavailable/).first()).toBeVisible();
+  await expect(editor).toContainText("Keep this unsaved paragraph.");
+  await expect(previous).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await page.unroute(savePath);
+  page.once("dialog", dialog => dialog.accept());
+  await remove.press("Enter");
+  await expect(previous).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+  await page.reload();
+  await expect(editor).toContainText("Keep this unsaved paragraph.");
+});
+
+test("an original citation reserves a tab before download, and a blocked tab reports the problem", async ({ page }) => {
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  await page.route("**/api/course-package*", async route => {
+    if (route.request().method() !== "GET") return route.continue();
+    const course = decodeCourseView(await (await route.fetch()).json());
+    const lesson = course.lessons.find(item => item.id === course.active_lesson_id)!;
+    const graph = lesson.history_graph;
+    const initial = graph.commits[0];
+    const id = "local-citation-example";
+    graph.commits.push({ ...initial, id, label: "Question", message: "Show the original",
+      parent_ids: [initial.id], snapshot: lesson.board_document, metadata: {
+        kind: "source_qa", history_node_kind: "chat", user_message: "Show the original", assistant_message: "Use this document.",
+        source_citations: [{ evidence_id: "local-evidence", source_id: "test-original", source_title: "Local example",
+          source_content_hash: "a".repeat(64), parser_run_id: "local", citation_number: 1,
+          page_start: 2, page_end: 2, section_path: [], excerpt: "Local line", chunk_ids: [], block_ids: [] }],
+      } });
+    graph.branches[graph.current_branch].head_commit_id = id;
+    await route.fulfill({ json: course });
+  });
+  let release!: () => void;
+  const allowed = new Promise<void>(resolve => { release = resolve; });
+  let downloads = 0;
+  await page.route("**/sources/test-original/download", async route => {
+    downloads++;
+    await allowed;
+    await route.fulfill({ contentType: "text/plain", body: "Local line" });
+  });
+  await page.reload();
+  const disclosure = page.getByText("Data basis", { exact: true }).first();
+  await expect(disclosure).toBeVisible();
+  await disclosure.click();
+  const citation = page.getByRole("button", { name: /Local example.*Page 2/ }).first();
+  const popup = page.waitForEvent("popup");
+  await citation.click();
+  const tab = await popup;
+  await expect(tab.locator("body")).toContainText("Opening the original file");
+  expect(await tab.evaluate(() => window.opener === null)).toBe(true);
+  release();
+  await expect(tab.locator("body")).toContainText("Local line");
+  await tab.close();
+  await page.evaluate(() => { window.open = () => null; });
+  await citation.click();
+  await expect(page.getByText(/Allow pop-up windows/).first()).toBeVisible();
+  expect(downloads).toBe(1);
+});
+
+for (const input of ["button", "Enter"]) {
+  test(`an explicit source scope without text can be sent by ${input}`, async ({ page }) => {
+    await page.route("**/api/ai-models", async route => {
+      const models = await (await route.fetch()).json();
+      for (const option of models.text) option.enabled = true;
+      await route.fulfill({ json: models });
+    });
+    await page.goto("/studio");
+    await openLocalCourses(page);
+    await createLocalCourse(page);
+    const stamp = new Date().toISOString();
+    const source = {
+      id: "local-notes", title: "Local notes", file_name: "notes.md", mime_type: "text/markdown",
+      source_type: "local_file", status: "ready", size_bytes: 20, structure_status: "ready",
+      created_at: stamp, updated_at: stamp, metadata: { source_backend: "local", processing_mode: "ordinary",
+        content_hash: "a".repeat(64), basic_read_status: "ready", original_read_ready: true },
+    };
+    await page.route("**/api/packages/*/sources", route => route.fulfill({ json: [source] }));
+    await page.route("**/api/packages/*/sources/catalogs", route => route.fulfill({ json: { catalogs: [] } }));
+    await page.route("**/chat/stream", route => route.fulfill({ status: 503, json: { detail: "Offline fixture" } }));
+    const toggle = page.getByRole("button", { name: /Expand right sidebar|Expand right column/ });
+    if (await toggle.isVisible()) await toggle.click();
+    await page.getByRole("button", { name: "Sources", exact: true }).click();
+    const send = page.getByRole("button", { name: "Send message", exact: true });
+    await expect(send).toBeDisabled();
+    await page.getByRole("button", { name: "Use entire source for Q&A: Local notes" }).click();
+    await expect(send).toBeEnabled();
+    const sent = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/chat/stream"), { timeout: 15000 });
+    if (input === "button") await send.click();
+    else await page.getByPlaceholder("Ask about the content of the selected data").press("Enter");
+    const body = (await sent).postDataJSON();
+    expect(body.message).toBeTruthy();
+    expect(body.source_query_scope.refs).toMatchObject([{ source_ingestion_id: source.id, source_content_hash: source.metadata.content_hash }]);
+  });
+}
+
+test("local tabs block destructive actions while a previous board is loading", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const switchTab = sample.tab(sample.other).getByRole("button", { name: /^Previous/ });
+  const hold = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  await page.route(`**/api/lessons/${sample.other}/open`, async route => {
+    const response = await route.fetch();
+    started.resolve();
+    await hold.promise;
+    await route.fulfill({ response });
+  });
+  try {
+    await switchTab.click();
+    await started.promise;
+    await expect(switchTab).toHaveAttribute("aria-busy", "true");
+    await expect(sample.remove(sample.other)).toBeDisabled({ timeout: 2500 });
+    await expect(page.getByRole("button", { name: "Create page", exact: true })).toBeDisabled();
+  } finally {
+    hold.resolve();
+  }
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.previous);
+  await expect(sample.remove(sample.other)).toBeEnabled();
+});
+
+test("local tabs keep confirmed deletion visible and restore the saved lesson from this device", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const board = page.locator(".ProseMirror").first();
+  const note = "The saved board returns with its revision.";
+  const saving = page.waitForResponse(response => response.url().includes("/document/save") && response.request().method() === "POST");
+  await board.fill(note);
+  expect((await saving).ok()).toBe(true);
+  const history = async () => {
+    const result = await page.request.get(`${sample.origin}/api/lessons/${sample.active}/history/nodes?scope=all`);
+    expect(result.ok(), await result.text()).toBeTruthy();
+    return (await result.json()).nodes.map((node: { id: string }) => node.id);
+  };
+  const originalHistory = await history();
+  expect(originalHistory.length).toBeGreaterThan(1);
+  const hold = Promise.withResolvers<void>();
+  await page.route(`**/api/lessons/${sample.active}/delete*`, async route => {
+    await hold.promise;
+    await route.continue();
+  });
+  const button = sample.remove(sample.active);
+  try {
+    const confirming = page.waitForEvent("dialog");
+    const click = button.press("Enter");
+    const prompt = await confirming;
+    const text = prompt.message();
+    await prompt.accept();
+    await click;
+    expect(text).toContain("Courses on this device");
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button).toHaveCSS("opacity", "1", { timeout: 2500 });
+  } finally {
+    hold.resolve();
+  }
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.previous);
+  await expect(sample.tab(sample.active)).toHaveCount(0);
+  await openLocalCourses(page);
+  const reading = page.waitForResponse(response => new URL(response.url()).pathname === "/api/account/recently-deleted");
+  await page.getByRole("button", { name: "Recently deleted", exact: true }).click({ timeout: 4000 });
+  const items = (await (await reading).json()).items;
+  const deleted = items.find((item: { title: string }) => item.title === sample.current);
+  expect(deleted).toBeTruthy();
+  const restoring = page.waitForRequest(request => request.method() === "POST" &&
+    new URL(request.url()).pathname === `/api/account/recently-deleted/${deleted.id}/restore`);
+  await page.getByRole("button", { name: `Restore and open: ${sample.current}`, exact: true }).click();
+  expect((await restoring).postDataJSON()).toEqual({
+    expected_revision: deleted.revision, expected_target_revision: deleted.target_revision,
+  });
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.current);
+  await expect(board).toContainText(note);
+  await page.reload();
+  await expect(board).toContainText(note);
+  await expect(sample.tab(sample.other)).toBeVisible();
+  expect(await history()).toEqual(originalHistory);
+  await openLocalCourses(page);
+  const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/account/recently-deleted");
+  await page.getByRole("button", { name: "Recently deleted", exact: true }).click();
+  expect((await (await refreshed).json()).items.map((item: { id: string }) => item.id)).not.toContain(deleted.id);
+  await expect(page.getByRole("button", { name: `Restore and open: ${sample.current}`, exact: true })).toHaveCount(0);
+});
+
+test.describe("touch controls on this device", () => {
+  test.use({ hasTouch: true, colorScheme: "dark" });
+  test("local tabs expose the touch target and cancellation makes no delete request", async ({ page }, info) => {
+    const sample = await openLocalPair(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const toolbar = page.getByRole("button", { name: "Expand top and editor toolbar" });
+    await expect(toolbar).toBeVisible();
+    await toolbar.tap();
+    const button = sample.remove(sample.active);
+    await expect(sample.tab(sample.active).getByRole("button", { name: /^Current/ })).toBeInViewport({ ratio: 0.95 });
+    await expect(button).toBeInViewport({ ratio: 0.95 });
+    await page.screenshot({ path: info.outputPath("local-delete-touch.png") });
+    await expect(button).toHaveCSS("opacity", "1", { timeout: 2500 });
+    const target = await button.boundingBox();
+    expect(target?.width).toBeGreaterThanOrEqual(44);
+    expect(target?.height).toBeGreaterThanOrEqual(44);
+    let deletes = 0;
+    page.on("request", request => {
+      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/delete")) deletes++;
+    });
+    const confirming = page.waitForEvent("dialog");
+    const tap = button.tap();
+    const prompt = await confirming;
+    const text = prompt.message();
+    await prompt.dismiss();
+    await tap;
+    expect(text).toContain(sample.current);
+    expect(text).toContain("Recently deleted");
+    expect(deletes).toBe(0);
+    await expect(page.getByLabel("Document title")).toHaveValue(sample.current);
+  });
+});
+
+test("local recovery protects unsaved board text and requires a fresh confirmation after a revision conflict", async ({ page }, info) => {
+  const sample = await openLocalPair(page);
+  page.once("dialog", prompt => prompt.accept());
+  await sample.remove(sample.other).press("Enter");
+  await expect(sample.tab(sample.other)).toHaveCount(0);
+  const board = page.locator(".ProseMirror").first();
+  const note = "Keep my edit in the surviving local page.";
+  const failedSave = "**/document/save*";
+  await page.route(failedSave, route => route.fulfill({ status: 503, json: { detail: "Write temporarily unavailable" } }));
+  await board.fill(note);
+  const restores: { revision: string; target: string }[] = [];
+  page.on("request", request => {
+    if (request.method() !== "POST" || !new URL(request.url()).pathname.endsWith("/restore")) return;
+    const body = request.postDataJSON();
+    restores.push({ revision: body.expected_revision, target: body.expected_target_revision });
+  });
+  await openLocalCourses(page);
+  await page.getByRole("button", { name: "Recently deleted", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Recently deleted", exact: true });
+  const restore = dialog.getByRole("button", { name: `Restore and open: ${sample.previous}`, exact: true });
+  await restore.click();
+  await expect(dialog.getByRole("alert")).toContainText("Save the current board");
+  await expect(board).toContainText(note);
+  expect(restores).toHaveLength(0);
+
+  await page.unroute(failedSave);
+  const conflict = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/restore"));
+  await restore.click();
+  expect((await conflict).status()).toBe(409);
+  await expect(dialog.getByRole("alert")).toContainText("Refresh the list");
+  await expect(restore).toHaveCount(0);
+  expect(restores).toHaveLength(1);
+  await dialog.getByRole("button", { name: "Refresh list" }).click();
+  await expect(restore).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("local-recovery-ready.png") });
+  const hold = Promise.withResolvers<void>();
+  await page.route("**/api/account/recently-deleted/*/restore", async route => {
+    await hold.promise;
+    await route.continue();
+  });
+  try {
+    await restore.click();
+    await expect(restore).toHaveAttribute("aria-busy", "true");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    await expect(restore).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Close dialog" })).toBeDisabled();
+  } finally {
+    hold.resolve();
+  }
+  await expect(page.getByLabel("Document title")).toHaveValue(sample.previous);
+  expect(restores).toHaveLength(2);
+  expect(restores[0].revision).toBe(restores[1].revision);
+  expect(restores[0].target).not.toBe(restores[1].target);
+  await sample.tab(sample.active).getByRole("button", { name: /^Current/ }).click();
+  await expect(board).toContainText(note);
+  await page.reload();
+  await expect(board).toContainText(note);
+});
+
+for (const lost of ["tabs", "open"]) {
+  test(`a lost local ${lost} read after removing a standalone course cannot reopen the deleted editor`, async ({ page }) => {
+    await page.goto("/studio");
+    await page.getByRole("button", { name: "OpenClass User Avatar", exact: true }).waitFor();
+    const origin = process.env.OPENCLASS_STUDIO_E2E_API || "http://127.0.0.1:8510";
+    const pair = await page.evaluate(async api => {
+      const ids: string[] = [];
+      for (const topic of ["Keep locally", "Remove locally"]) {
+        const response = await fetch(api + "/api/lessons/generate", {
+          method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ start_blank: true, topic }),
+        });
+        if (!response.ok) throw new Error(await response.text());
+        ids.push((await response.json()).active_lesson_id);
+      }
+      return ids;
+    }, origin);
+    await page.goto(`/studio?lesson=${pair[1]}`);
+    await expect(page.locator(`[data-lesson-tab="${pair[0]}"]`)).toBeVisible();
+    const removed = page.locator(`[data-lesson-tab="${pair[1]}"]`);
+    await expect(page.getByLabel("Document title")).toHaveValue("Remove locally");
+    let failed = 0;
+    let deletes = 0;
+    page.on("request", request => {
+      if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/delete")) deletes++;
+    });
+    await page.route(lost === "tabs" ? "**/api/workspace/tabs" : "**/api/lessons/*/open", route => {
+      if (failed || !deletes || route.request().method() === "OPTIONS") return route.continue();
+      failed++;
+      return route.fulfill({ status: 503, json: { detail: "Temporary failure after removal" } });
+    });
+    page.once("dialog", prompt => prompt.accept());
+    await removed.getByRole("button", { name: /Delete course:/ }).press("Enter");
+    await expect(removed).toHaveCount(0);
+    await expect(page.locator(".ProseMirror").first()).toHaveAttribute("contenteditable", "true");
+    await expect(page.getByLabel("Document title")).not.toHaveValue("Remove locally");
+    await expect(page.locator(`[data-lesson-tab="${pair[0]}"]`)).toBeVisible();
+    expect(deletes).toBe(1);
+    expect(failed).toBe(1);
+    await page.reload();
+    await expect(removed).toHaveCount(0);
+    await expect(page.locator(".ProseMirror").first()).toHaveAttribute("contenteditable", "true");
+    await expect(page.getByLabel("Document title")).not.toHaveValue("Remove locally");
+  });
+}
+
+test("the local file list opens consecutive lessons and dismisses the active one", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  for (const title of [sample.previous, sample.current, sample.current]) {
+    await openLocalCourses(page);
+    const dialog = page.getByRole("dialog", { name: "Local courses", exact: true });
+    await dialog.getByRole("button", { name: title, exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 5000 });
+    await expect(page.getByLabel("Document title")).toHaveValue(title, { timeout: 5000 });
+  }
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  await expect(page.getByLabel("Document title")).not.toHaveValue(sample.current);
+});
+
+test("a local sibling deletion preserves text entered while its response is in flight", async ({ page }) => {
+  const sample = await openLocalPair(page);
+  const hold = Promise.withResolvers<void>();
+  const committed = Promise.withResolvers<void>();
+  await page.route(`**/api/lessons/${sample.other}/delete*`, async route => {
+    const response = await route.fetch();
+    committed.resolve();
+    await hold.promise;
+    await route.fulfill({ response });
+  });
+  const board = page.locator(".ProseMirror").first();
+  const note = "This paragraph was typed after confirming the deletion.";
+  page.once("dialog", prompt => prompt.accept());
+  const saved = page.waitForResponse(response => response.url().includes("/document/save") && response.request().method() === "POST");
+  try {
+    await sample.remove(sample.other).press("Enter");
+    await committed.promise;
+    await board.fill(note);
+  } finally {
+    hold.resolve();
+  }
+  await expect(sample.tab(sample.other)).toHaveCount(0);
+  await expect(board).toContainText(note);
+  expect((await saved).ok()).toBeTruthy();
+  await page.reload();
+  await expect(board).toContainText(note);
+});
+
+test("local recovery protects an unsent message and lets the reader retry a failed listing", async ({ page }, info) => {
+  const sample = await openLocalPair(page);
+  page.once("dialog", prompt => prompt.accept());
+  await sample.remove(sample.other).press("Enter");
+  await expect(sample.tab(sample.other)).toHaveCount(0);
+  const input = page.getByPlaceholder("Send a message to OpenClass...");
+  await input.fill("Do not discard my unsubmitted question.");
+  let restores = 0;
+  let reads = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/restore")) restores++;
+  });
+  await page.route("**/api/account/recently-deleted", route => {
+    if (route.request().method() === "GET" && !reads++) {
+      return route.fulfill({ status: 503, json: { detail: "Local index is temporarily unavailable" } });
+    }
+    return route.continue();
+  });
+  await openLocalCourses(page);
+  await page.getByRole("button", { name: "Recently deleted", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Recently deleted", exact: true });
+  await expect(dialog.getByRole("alert")).toContainText("Local index is temporarily unavailable");
+  await dialog.getByRole("button", { name: "Refresh list" }).click();
+  const restore = dialog.getByRole("button", { name: `Restore and open: ${sample.previous}` });
+  await expect(restore).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 780 });
+  await expect(page.locator("[data-openclass-studio-root]")).toHaveAttribute("data-studio-mobile", "true");
+  await expect(dialog).toBeInViewport({ ratio: 0.95 });
+  await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath("local-recovery-mobile.png") });
+  await restore.click();
+  await expect(dialog.getByRole("alert")).toContainText("unsent message");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(input).toHaveValue("Do not discard my unsubmitted question.");
+  expect(restores).toBe(0);
 });

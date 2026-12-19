@@ -659,7 +659,10 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
 
   const workspaceActions = useWorkspaceActions({
     repositoryId,
+    openLessons,
+    refreshCoursePackage: applyWorkspaceCoursePackage,
     coursePackage,
+    getCoursePackageSnapshot: workspace.getCoursePackageSnapshot,
     activeLesson,
     lessonMap,
     flushAutoSave,
@@ -706,6 +709,22 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
 
   if (!coursePackage) return <StudioWorkspaceEntry empty={workspace.isEmptyWorkspace} error={error} onReload={workspace.reload} />;
 
+  async function prepareRestore() {
+    if (readOnly || studioContext.kind !== "workspace" || busyAction || isChatBusy || voiceActive ||
+        lessonMerge.isActive || historyOrder.pending || historyOrder.lockOfficialWrites ||
+        historicalFork.pendingFork || isPreviewMode || isDraftPreviewMode) {
+      throw new Error("Finish the current operation and return to the live board before restoring a course.");
+    }
+    // A restore reopens a file. Unsent messages and attachments are kept only in this editor.
+    if (Object.values(workspace.lessonComposerStates).some(item =>
+      item.chatInput.trim() || item.composerAttachments.length || item.waitingQueue.length)) {
+      throw new Error("An unsent message or attachment is still open. Finish your draft before restoring a course.");
+    }
+    if (!(await flushAutoSave("restore"))) {
+      throw new Error("Save the current board before restoring a course. Your draft is still open.");
+    }
+  }
+
   const workspaceTitle = coursePackage.is_standalone ? null : coursePackage.title;
   const sourcePackageId = repositoryId
     ? `repo__${repositoryId}__${coursePackage.id}`
@@ -736,7 +755,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
       rightSidebarOpen={rightSidebarOpen}
       error={error}
       tabs={lessonTabs}
-      accountMenu={host.renderAccountMenu?.(navigation,activeLesson?.id,textModelReady ? selectedTextModel:null) ?? host.accountMenu}
+      accountMenu={host.renderAccountMenu?.(navigation, activeLesson?.id, textModelReady ? selectedTextModel : null, prepareRestore) ?? host.accountMenu}
       selectionPopover={selectionPopoverNode}
       onReturnHome={() => void navigation.returnHome()}
       onTopCollapsedChange={setTopCollapsed}
@@ -802,6 +821,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           composerSelection={composerSelection}
           composerSelections={composerSelections}
           sourceQuerySelections={sourceQuerySelections}
+          hasSourceScope={Boolean(sourceQueryScope)}
           sourceQueryAllReady={sourceQueryAllReady}
           includeSelectionInPrompt={includeSelectionInPrompt}
           onApplySelection={applySelection}

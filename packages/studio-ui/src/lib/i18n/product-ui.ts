@@ -129,8 +129,8 @@ export function profileSettingsTexts(_lang: InterfaceLanguage) {
       batchDelete: z ? "批量删除" : "Delete selected",
       batchDeleteConfirm: (count: number) =>
         z
-          ? `确定删除选中的 ${count} 节课程吗？删除后可在个人账户的“最近删除”中恢复。`
-          : `Delete the ${count} selected lesson${count === 1 ? "" : "s"}? You can restore them from Recently deleted in your account.`,
+          ? `确定删除选中的 ${count} 节课程吗？删除后可在“本机课程”中的“最近删除”恢复。`
+          : `Delete the ${count} selected lesson${count === 1 ? "" : "s"}? You can restore them from Recently deleted in Courses on this device.`,
       batchMoveFail: z ? "批量移动课程失败" : "Could not move selected lessons",
       batchDeleteFail: z ? "批量删除课程失败" : "Could not delete selected lessons",
       packageManageRenameHint: z ? "选择一节课程后可重命名" : "Select one lesson to rename",

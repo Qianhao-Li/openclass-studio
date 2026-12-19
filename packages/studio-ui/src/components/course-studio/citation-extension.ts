@@ -144,39 +144,45 @@ function referencePosition(doc: ProseMirrorNode, label: string) {
   return target;
 }
 
-function scrollReferenceIntoView(view: EditorView, pos: number) {
-  window.requestAnimationFrame(() => {
-    const dom = view.nodeDOM(pos);
-    const element =
-      dom instanceof HTMLElement ? dom : dom?.parentElement instanceof HTMLElement ? dom.parentElement : null;
-    if (element) {
-      element.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
-    try {
-      view.dispatch(view.state.tr.scrollIntoView());
-    } catch {
-      // A concurrent edit removed the entry; the highlight below already cleared.
-    }
-  });
-}
-
 const citationJumpKey = new PluginKey<number | null>("citationJump");
 
-function jumpToReference(view: EditorView, label: string) {
-  const target = label ? referencePosition(view.state.doc, label) : null;
-  if (target === null) return false;
-  view.dispatch(expandCitationReferenceGroup(view.state, target).setMeta(citationJumpKey, target));
-  scrollReferenceIntoView(view, target);
-  window.setTimeout(() => {
-    if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(citationJumpKey, null).setMeta("addToHistory", false));
-  }, HIGHLIGHT_DURATION_MS);
-  return true;
-}
+function citationJumpPlugin() {
+  let frame: number | undefined;
+  let highlight: number | undefined;
 
-const citationJumpPlugin = () =>
-  new Plugin<number | null>({
+  function cancelJump() {
+    if (frame !== undefined) window.cancelAnimationFrame(frame);
+    window.clearTimeout(highlight);
+  }
+
+  function jumpToReference(view: EditorView, label: string) {
+    const target = label ? referencePosition(view.state.doc, label) : null;
+    if (target === null) return false;
+    cancelJump();
+    view.dispatch(expandCitationReferenceGroup(view.state, target).setMeta(citationJumpKey, target));
+    // Expanding a group grows the sheet. Let useBoardZoom's ResizeObserver
+    // update its scroll range before the browser clamps the destination.
+    frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        if (view.isDestroyed) return;
+        const pos = citationJumpKey.getState(view.state);
+        if (pos == null || view.state.doc.nodeAt(pos)?.type.name !== "citationReference") return;
+        const element = view.nodeDOM(pos);
+        if (!(element instanceof HTMLElement)) return;
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+          element.closest(".profile-shell--reduce-motion");
+        element.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "center" });
+      });
+    });
+    highlight = window.setTimeout(() => {
+      if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(citationJumpKey, null).setMeta("addToHistory", false));
+    }, HIGHLIGHT_DURATION_MS);
+    return true;
+  }
+
+  return new Plugin<number | null>({
     key: citationJumpKey,
+    view: () => ({ destroy: cancelJump }),
     state: {
       init: () => null,
       apply: (transaction, current) => {
@@ -223,6 +229,7 @@ const citationJumpPlugin = () =>
       },
     },
   });
+}
 
 export const CitationNavigation = Extension.create({
   name: "citationNavigation",

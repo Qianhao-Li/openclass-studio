@@ -177,15 +177,29 @@ function measure(rendered) {
         const x = box.left + box.width / 2;
         window.scrollTo({ top: scrollY + box.top + box.height / 2 - innerHeight / 2 });
         const y = element.getBoundingClientRect().top + box.height / 2;
-        const covering = document.elementFromPoint(x, y);
-        const other = covering?.closest("[data-checked-block]");
-        if (other && other !== owner) clip = { kind: "covered" };
+        if (coveredByAnotherBlock(owner, x, y)) clip = { kind: "covered" };
       }
       if (clip && (!issues.has(key) || (issues.get(key).pixels ?? 0) < (clip.pixels ?? 0)))
         issues.set(key, { block: Number(key), ...clip });
     }
     return { issues: [...issues.values()] };
   });
+
+  function coveredByAnotherBlock(owner, x, y) {
+    if (document.elementFromPoint(x, y)?.closest("[data-checked-block]") === owner) return false;
+    // Hit testing may include transparent elements and zero-height math
+    // positioning spans. Walk through them to the first visible box at this point.
+    for (const hit of document.elementsFromPoint(x, y)) {
+      const block = hit.closest("[data-checked-block]");
+      if (!block) continue;
+      if (block === owner) return false;
+      if (!hit.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      for (const rect of hit.getClientRects()) {
+        if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) return true;
+      }
+    }
+    return false;
+  }
 
   function unreachable(start, end, bound, available, total, offset, overflow) {
     if (overflow === "visible" || available === 0) return 0;

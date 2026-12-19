@@ -64,3 +64,43 @@ def test_studio_pi_loads_astra_for_personal_key_and_subscription(monkeypatch, tm
         profile = json.loads((tmp_path / 'models.json').read_text())['providers'][provider.replace('_', '-')]
         assert 'baseUrl' not in profile and 'apiKey' not in profile
         assert [row['id'] for row in profile['models']] == ['gpt-6.3-astra']
+
+
+@pytest.mark.parametrize(("scenario", "attempts"), [
+    ("recover", 2), ("persistent", 2), ("partial", 1), ("cancelled", 1), ("credentials", 1),
+])
+def test_pi_retries_a_tls_reset_once_only_before_output(monkeypatch, tmp_path, scenario, attempts):
+    from openclass_core.services import pi_agent_runtime as runtime
+
+    client = runtime.PiTextClient(owner_user_id="local", provider="test", model="offline",
+        access_method="personal_api", binary="unused", runtime_root=tmp_path)
+    reset = "fetch failed: Client network socket disconnected before secure TLS connection was established (ECONNRESET)"
+    calls, text, events = [], [], []
+
+    def attempt(**kwargs):
+        calls.append(kwargs["request_id"])
+        if kwargs["is_cancelled"]():
+            raise RuntimeError("Pi request cancelled")
+        if scenario == "credentials":
+            raise RuntimeError("API key unavailable")
+        if scenario == "partial":
+            kwargs["on_text_delta"]("First sentence")
+        if len(calls) == 1 or scenario == "persistent":
+            raise RuntimeError(reset)
+        return "Saved answer"
+
+    monkeypatch.setattr(client, "_run_once", attempt)
+    monkeypatch.setattr(runtime.ai_usage_logger, "log_event", lambda *args, **kwargs: None)
+
+    def run():
+        return client.complete_text(system_prompt="Test", user_prompt="Question",
+            on_text_delta=text.append, on_activity=events.append, is_cancelled=lambda: scenario == "cancelled")
+
+    if scenario == "recover":
+        assert run().output_text == "Saved answer"
+    else:
+        with pytest.raises(RuntimeError, match={"cancelled": "cancelled", "credentials": "API key"}.get(scenario, "ECONNRESET")):
+            run()
+    assert len(calls) == len(set(calls)) == attempts
+    assert text == (["First sentence"] if scenario == "partial" else [])
+    assert [event.metadata["kind"] for event in events] == ["model_retry"] * (attempts - 1)

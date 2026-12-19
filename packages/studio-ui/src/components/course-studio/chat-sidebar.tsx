@@ -38,7 +38,7 @@ import { LearningClarityCard } from "../learning-clarity-card";
 import { LessonArrangement } from "./lesson-arrangement";
 import { useStudioApi } from "../../contexts/studio-api-context";
 import { boardWorkflowLabel } from "../../lib/learning-requirement-display";
-import { openSourceEvidencePreview } from "../../lib/source-evidence-preview";
+import { openOriginalCitation, openSourceEvidencePreview } from "../../lib/source-evidence-preview";
 import {
   codexLiveTaskHasVisibleActivity,
   codexLiveTaskIsLoading,
@@ -479,6 +479,7 @@ type CourseStudioChatSidebarProps = {
   composerSelection: SelectionRef | null;
   composerSelections: SelectionRef[];
   sourceQuerySelections: SelectionRef[];
+  hasSourceScope: boolean;
   sourceQueryAllReady: boolean;
   includeSelectionInPrompt: boolean;
   onApplySelection: (selection: SelectionRef, popoverPosition: ReturnType<typeof popoverPositionFromDomSelection>) => void;
@@ -544,6 +545,7 @@ export function CourseStudioChatSidebar({
   composerSelection,
   composerSelections,
   sourceQuerySelections,
+  hasSourceScope,
   sourceQueryAllReady,
   includeSelectionInPrompt,
   onApplySelection,
@@ -581,6 +583,11 @@ export function CourseStudioChatSidebar({
   const attachmentsReady = composerAttachments.every(
     (attachment) => attachment.kind === "image" || attachment.status === "ready"
   );
+  const canSubmit = !interactionLocked && textModelReady && attachmentsReady && Boolean(
+    chatInput.trim() || composerAttachments.length ||
+    (includeSelectionInPrompt && composerSelections.length) ||
+    (hasSourceScope && composerMode !== "direct_edit")
+  );
 
   async function openSourceCitation(citation: SourceCitation) {
     if (citation.evidence_ref) {
@@ -593,11 +600,7 @@ export function CourseStudioChatSidebar({
       return;
     }
     try {
-      const blob = await api.downloadPackageSource(packageId, citation.source_id);
-      const objectUrl = URL.createObjectURL(blob);
-      const page = citation.page_start && citation.page_start > 0 ? citation.page_start : 1;
-      window.open(`${objectUrl}#page=${page}`, "_blank", "noopener,noreferrer");
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      await openOriginalCitation(citation, () => api.downloadPackageSource(packageId, citation.source_id));
     } catch (error) {
       onError(error instanceof Error ? error.message : "Unable to open citation");
     }
@@ -1051,15 +1054,7 @@ export function CourseStudioChatSidebar({
             onInput={() => onAdjustComposerHeight()}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                if (
-                  interactionLocked ||
-                  isChatBusy ||
-                  !textModelReady ||
-                  !attachmentsReady ||
-                  (!chatInput.trim() && !composerAttachments.length && !composerSelections.length)
-                ) {
-                  return;
-                }
+                if (isChatBusy || !canSubmit) return;
                 event.preventDefault();
                 void onSubmitChat();
               }
@@ -1129,19 +1124,13 @@ export function CourseStudioChatSidebar({
                   onStopChat();
                   return;
                 }
-                if (!interactionLocked) {
+                if (canSubmit) {
                   void onSubmitChat();
                 }
               }}
               aria-label={isChatBusy ? "Stop replying" : "Send message"}
               title={isChatBusy ? "Stop replying" : "Send message"}
-              disabled={
-                !isChatBusy &&
-                (interactionLocked ||
-                  (!chatInput.trim() && !composerAttachments.length && !composerSelections.length) ||
-                  !textModelReady ||
-                  !attachmentsReady)
-              }
+              disabled={!isChatBusy && !canSubmit}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1a1a1a] text-white shadow-sm transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isChatBusy ? (

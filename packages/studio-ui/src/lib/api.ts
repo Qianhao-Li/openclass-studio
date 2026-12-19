@@ -1150,9 +1150,10 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
     });
   },
   async downloadPackageSource(packageId: string, sourceId: string) {
-    const response = await fetch(`${getApiBase()}/api/packages/${packageId}/sources/${sourceId}/download`, {
+    const response = await fetch(`${getApiBase()}/api/packages/${encodeURIComponent(packageId)}/sources/${encodeURIComponent(sourceId)}/download`, {
       headers: authHeaders(),
       cache: "no-store",
+      credentials: "include",
     });
     if (!response.ok) {
       throw new Error(await responseErrorMessage(response, "Data download failed"));

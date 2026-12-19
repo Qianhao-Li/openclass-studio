@@ -169,3 +169,16 @@ def test_local_pdf_reads_the_table_header_only_with_the_context_grant(tmp_path, 
         adapter=Model(), owner_user_id="owner", package_id="course")
     assert [item.page_start for item in result.evidence] == ([] if strict else [1, 2])
     assert bool(result.missing) == strict
+
+
+@pytest.mark.parametrize("height,opacity,blocked", [(0, 1, False), (20, 0, False), (20, 1, True)])
+def test_board_layout_checks_painted_boxes_only(height, opacity, blocked):
+    from openclass_core.models import BoardDocument
+    from openclass_core.services.board_browser_review import _inspect_projection
+
+    visual = '<div data-checked-block="0"><div data-type="interactive-visual-block" style="width:40px;height:20px"></div></div>'
+    sibling = (f'<div data-checked-block="1"><div style="position:relative;top:-15px;'
+               f'width:40px;height:{height}px;opacity:{opacity};background:navy"></div></div>')
+    settings = BoardDocument(title="Measurements").page_settings.model_dump(mode="json")
+    issues = _inspect_projection(visual + sibling, json.dumps(settings))["issues"]
+    assert issues == ([{"block": 0, "kind": "covered"}] if blocked else [])

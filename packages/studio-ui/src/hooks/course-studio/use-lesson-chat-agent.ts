@@ -1247,7 +1247,7 @@ export function useLessonChatAgent({
           chatInput.trim() ||
           (composerAttachments.length
             ? "Please see the attachment I added."
-            : includedSelections.length
+            : includedSelections.length || (sourceQueryScope && composerMode !== "direct_edit")
               ? "Please answer based on what I quoted."
               : ""),
         selection: includedSelections[includedSelections.length - 1] ?? null,
