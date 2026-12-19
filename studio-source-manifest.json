@@ -1311,7 +1311,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/pi_agent_runtime.py",
-      "sha256": "afa7e027347efc33cf8ab84c5e3d9c74f161626d95b5b65a519565763342746e",
+      "sha256": "264043e5adfc31338736be431750e6f32f6381ea5d5e80d4ef1801bf9aeef837",
       "source": "apps/api/app/services/pi_agent_runtime.py",
       "facade": true
     },

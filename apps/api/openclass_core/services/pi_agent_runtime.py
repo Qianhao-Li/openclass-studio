@@ -31,7 +31,7 @@ StructuredModel = TypeVar('StructuredModel', bound=BaseModel)
 PiProcessRunner = Callable[..., subprocess.CompletedProcess[str]]
 PI_REQUEST_TIMEOUT_SECONDS = 10 * 60
 PI_TRANSIENT_RETRY_ATTEMPTS = 1
-PI_TRANSIENT_ERROR_MARKERS = ('websocket error', 'connection reset', 'connection closed', 'connection lost', 'network error')
+PI_TRANSIENT_ERROR_MARKERS = ('websocket error', 'connection reset', 'econnreset', 'connection closed', 'connection lost', 'network error')
 PI_OPENAI_CODEX_SERVICE_TIERS = {'priority'}
 PI_ACTIVITY_EMIT_CHARACTER_INTERVAL = 120
 PI_MAX_IMAGE_INPUT_BYTES = 20 * 1024 * 1024
