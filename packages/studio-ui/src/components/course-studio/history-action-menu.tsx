@@ -21,24 +21,33 @@ export function HistoryActionMenu({ label, children }: { label: string; children
     const popup = menu.current;
     if (!open || !anchor || !popup) return;
     // Native popovers escape the History scroll container without moving the rows.
-    const box = anchor.getBoundingClientRect();
-    const gap = 6;
-    const below = window.innerHeight - box.bottom - gap * 2;
-    const above = box.top - gap * 2;
-    const flip = below < popup.scrollHeight && above > below;
-    popup.style.maxHeight = Math.max(0, flip ? above : below) + "px";
-    popup.style.left = Math.max(gap, Math.min(window.innerWidth - gap, box.right) - popup.offsetWidth) + "px";
-    popup.style.top = (flip ? box.top - popup.offsetHeight - gap : box.bottom + gap) + "px";
+    const position = () => {
+      const box = anchor.getBoundingClientRect();
+      const gap = 6;
+      const below = window.innerHeight - box.bottom - gap * 2;
+      const above = box.top - gap * 2;
+      const flip = below < popup.scrollHeight && above > below;
+      popup.style.maxHeight = Math.max(0, flip ? above : below) + "px";
+      popup.style.left = Math.max(gap, Math.min(window.innerWidth - gap, box.right) - popup.offsetWidth) + "px";
+      popup.style.top = (flip ? box.top - popup.offsetHeight - gap : box.bottom + gap) + "px";
+    };
+    position();
     popup.querySelector<HTMLElement>("button:enabled,a")?.focus({ preventScroll: true });
 
-    function dismiss(event: Event) {
-      if (!(event.target instanceof Node && popup?.contains(event.target))) popup?.hidePopover();
-    }
-    window.addEventListener("resize", dismiss);
-    window.addEventListener("scroll", dismiss, true);
+    // A pending editor or chat scroll must not close a keyboard-operated History menu.
+    const follow = (event: Event) => {
+      if (event.target instanceof Node && event.target.contains(anchor)) position();
+    };
+    const visibility = new IntersectionObserver(([entry]) => {
+      if (entry && !entry.isIntersecting && popup.matches(":popover-open")) popup.hidePopover();
+    });
+    visibility.observe(anchor);
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", follow, true);
     return () => {
-      window.removeEventListener("resize", dismiss);
-      window.removeEventListener("scroll", dismiss, true);
+      visibility.disconnect();
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", follow, true);
     };
   }, [open]);
 

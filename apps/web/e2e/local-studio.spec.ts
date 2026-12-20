@@ -2059,6 +2059,9 @@ test("private node comments and votes survive reopening in Studio", async ({ pag
   await row.scrollIntoViewIfNeeded();
   await vote("More actions").press("Enter");
   await expect(vote("Preview")).toBeFocused();
+  // The editor can finish a pending scroll after History already has focus.
+  await page.locator(".ProseMirror").first().dispatchEvent("scroll");
+  await expect(vote("Preview")).toBeFocused({ timeout: 3000 });
   await expect(vote("Thumbs up")).toBeEnabled();
   await expect(row.locator("[data-history-count]")).toHaveCount(0);
   await page.keyboard.press("End");
