@@ -632,7 +632,9 @@ test("the hosted measurement course recalculates offline and preserves the forma
   const historyButton = page.getByRole("button", {name:"History", exact:true});
   if (!await historyButton.isVisible()) await page.getByRole("button", {name:/Expand right sidebar|Expand right column/}).first().click();
   await historyButton.click();
-  await page.locator('[data-history-node-id="' + previous + '"]').first().getByRole("button", {name:"Preview", exact:true}).click();
+  const previousRow = page.locator('[data-history-node-id="' + previous + '"]').first();
+  await previousRow.getByRole("button", {name: "More actions"}).click();
+  await previousRow.getByRole("button", {name:"Preview", exact:true}).click();
   await expect(visible.getByText("April 46 m/s", {exact:true})).toBeVisible();
   await figure.getByRole("button", {name:"Reference", exact:true}).click();
   await page.locator("[data-selection-popover]").getByRole("button", {name:"Reference to input box", exact:true}).click();
@@ -974,6 +976,7 @@ test("a saved history quote keeps its own line beside the reference controls", a
     await page.setViewportSize({ width, height: 860 });
     const graph = page.getByTestId("history-graph-viewport");
     await expect(graph).toBeVisible();
+    await row.getByRole("button", {name: "More actions"}).click();
     if (width === 320) {
       await expect(graph.getByRole("columnheader")).toHaveCount(3);
       await expect(row.getByRole("cell")).toHaveCount(3);
@@ -987,6 +990,7 @@ test("a saved history quote keeps its own line beside the reference controls", a
     await expect.poll(() => name.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(70);
     const reference = row.getByRole("button", { name: "Reference to input box" });
     await reference.click({ trial: true, timeout: 10000 });
+    if (width !== 1440) await page.keyboard.press("Escape");
   }
   await row.getByRole("button", { name: "Reference to input box" }).click();
   const excerpt = page.getByTestId("composer-quote").locator("p");
@@ -2046,10 +2050,14 @@ test("private node comments and votes survive reopening in Studio", async ({ pag
   const rows = page.locator("[data-history-node-id]");
   const row = rows.filter({hasText: "Document edit"});
   const vote = (name: string) => row.getByRole("button", {name, exact:true});
+  await expect(rows.getByRole("button", {name: "More actions"})).toHaveCount(await rows.count());
+  await expect(vote("Thumbs up")).toBeHidden();
+  await vote("More actions").press("Enter");
   await expect(vote("Thumbs up")).toBeEnabled();
-  expect(await rows.getByRole("button", {name:"Comments"}).count()).toEqual(await rows.count());
+  await expect(row.locator("[data-history-count]")).toHaveCount(0);
   await vote("Thumbs up").press("Enter");
   await expect(vote("Thumbs up")).toHaveAttribute("aria-pressed", "true");
+  await expect(vote("Thumbs up").locator("[data-history-count]")).toHaveText("1");
   await vote("Thumbs down").click();
   await expect(vote("Thumbs up")).toHaveAttribute("aria-pressed", "false");
   await expect(vote("Thumbs down")).toHaveAttribute("aria-pressed", "true");
@@ -2061,12 +2069,17 @@ test("private node comments and votes survive reopening in Studio", async ({ pag
   await page.keyboard.press("Escape");
   await page.reload();
   await history();
+  await vote("More actions").click();
+  await expect(vote("Comments").locator("[data-history-count]")).toHaveText("1");
+  await expect(vote("Thumbs up").locator("[data-history-count]")).toHaveCount(0);
+  await expect(vote("Thumbs down").locator("[data-history-count]")).toHaveText("1");
   await expect(vote("Thumbs down")).toHaveAttribute("aria-pressed", "true");
   await vote("Thumbs down").click();
   await expect(vote("Thumbs down")).toHaveAttribute("aria-pressed", "false");
   await vote("Comments").click();
   await expect(dialog.getByText("This step needs an example.")).toBeVisible();
   await page.keyboard.press("Escape");
+  await rows.last().getByRole("button", { name: "More actions" }).click();
   await rows.last().getByRole("button", { name: "Comments" }).click();
   await expect(dialog.getByRole("textbox")).toBeVisible();
   await expect(dialog).not.toContainText("This step needs an example.");

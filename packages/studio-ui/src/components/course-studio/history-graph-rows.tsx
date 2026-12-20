@@ -1,6 +1,8 @@
 "use client";
 
 import clsx from "clsx";
+import { HistoryActionMenu } from "./history-action-menu";
+import menuStyles from "./chat-message-actions.module.css";
 import { HistoryFeedbackActions } from "./history-feedback";
 import { Eye, GitBranch, GitCommitHorizontal, Quote, Redo2, Share2, Trash2, Undo2, LockKeyhole } from "lucide-react";
 import type { CSSProperties } from "react";
@@ -10,16 +12,15 @@ import { HistoryOrderRow } from "./history-order-drag";
 import type { HistoryGitGraphProps } from "./history-git-graph";
 import type { HistoryEditController as HistoryOrderController } from "../../hooks/course-studio/use-history-edit-session";
 
-const ACTION_BUTTON_CLASS = "inline-flex shrink-0 items-center justify-center rounded border border-gray-200 bg-white text-gray-500 transition hover:border-gray-300 hover:text-black disabled:cursor-not-allowed disabled:opacity-35";
 
 type Props = Pick<HistoryGitGraphProps, "activeLesson" | "currentBranchName" | "readOnly" | "interactionLocked" | "historyActionsDisabled" | "canUseCommunity" | "onPreviewCommit" | "onStepDocumentHistory" | "onSetChatCommitVisibility" | "onDeleteHistoryNode" | "deletionDisabledReason" | "onCreateBranchFromCommit" | "onReferenceHistoryNode" | "onSwitchBranch"> & {
   rowLimit?: number;
   nodes: HistoryGraphNode[]; branchFocus: string; showMetadataColumns: boolean; graphGeometry: HistoryGraphGeometry;
-  gridTemplate: string; rowSpacing: string; compact: boolean; showRefs: boolean; selected: string[]; highlighted: Set<string>; actionButtonSize: string;
+  gridTemplate: string; rowSpacing: string; compact: boolean; showRefs: boolean; selected: string[]; highlighted: Set<string>;
   onRowActivate: (node: HistoryGraphNode) => void; historyOrder?: HistoryOrderController;
 };
 
-export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, rowLimit, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }: Props) {
+export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, rowLimit, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, onRowActivate, historyOrder }: Props) {
   const sorting = Boolean(historyOrder?.active);
   const sortingLocked = Boolean(sorting && (["saving", "loading"].includes(historyOrder?.phase ?? "idle") || historyOrder?.stale || historyOrder?.disabledReason || interactionLocked));
   const selectedIds = sorting ? historyOrder!.selectedIds : selected;
@@ -171,175 +172,148 @@ export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, in
                         {historyNodeRelativeTime(node.createdAt)}
                       </span>
                     ) : null}
-                    <span
-                      role="cell"
-                      className={clsx(
-                        "relative z-[3] min-w-0 w-full bg-inherit pl-1 shadow-[-8px_0_8px_-8px_rgba(16,24,40,0.12)]",
-                        "flex flex-wrap items-center justify-end",
-                        showMetadataColumns ? "gap-x-1 gap-y-0.5" : "gap-0.5"
-                      )}
-                    >
+                    <div role="cell" className="flex items-center justify-center">
                       {sorting ? (node.nodeKind === "chat" ? dragHandle : <LockKeyhole className="h-3.5 w-3.5 text-gray-400" aria-label="Board nodes keep their default order" />) : null}
-                      <>
-                      {node.commit ? (
-                        <button
-                          type="button"
-                          aria-label="Preview"
-                          title={node.commit.metadata?.ridoc_native ? "View original event snapshot" : "Preview"}
-                          disabled={interactionLocked}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            if (node.commit) void onPreviewCommit(node.commit);
-                          }}
-                          className={clsx(ACTION_BUTTON_CLASS, actionButtonSize)}
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                      {node.commit ? (
-                        <button
-                          type="button"
-                          aria-label="Reference to input box"
-                          title="Reference to input box"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            if (node.commit) onReferenceHistoryNode(historyNodeSelection(activeLesson, node.commit));
-                          }}
-                          className={clsx(ACTION_BUTTON_CLASS, actionButtonSize)}
-                        >
-                          <Quote className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                      {canUseCommunity && node.commit ? (
-                        <a
-                          href={historyNodeCommunityShareHref(activeLesson, node.commit)}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label="Share to community"
-                          title="Share to community"
-                          onClick={(event) => event.stopPropagation()}
-                          className={clsx(
-                            "inline-flex shrink-0 items-center justify-center rounded border border-sky-200 bg-sky-50 text-sky-700 hover:border-sky-300 hover:bg-sky-100",
-                            actionButtonSize
-                          )}
-                        >
-                          <Share2 className="h-3.5 w-3.5" />
-                        </a>
-                      ) : null}
-                      <HistoryFeedbackActions node={node.id} title={node.title} className={clsx(ACTION_BUTTON_CLASS, actionButtonSize)} />
-                      {!readOnly && sorting && node.pendingDeletion && node.typeCode === "M" ? <button type="button" aria-label="Restore this node" title="Restore this node" disabled={interactionLocked || Boolean(historyOrder?.disabledReason)} onClick={(event) => { event.stopPropagation(); void historyOrder?.restoreMessage(node.id); }} className={clsx(ACTION_BUTTON_CLASS, actionButtonSize, "border-blue-200 text-blue-600")}><Undo2 className="h-3.5 w-3.5" /></button> : null}
-                      {!readOnly && onDeleteHistoryNode && node.typeCode === "M" && !node.pendingDeletion ? (
-                        <button type="button" aria-label="Delete this conversation turn"
-                          title={deletionDisabledReason || "Delete this conversation turn"}
-                          disabled={Boolean(deletionDisabledReason)}
-                          onClick={(event) => { event.stopPropagation(); void onDeleteHistoryNode(node.id); }}
-                          className={clsx(ACTION_BUTTON_CLASS, actionButtonSize, "border-rose-200 text-rose-700")}
-                        ><Trash2 className="h-3.5 w-3.5" /></button>
-                      ) : null}
-                      {!readOnly && !onDeleteHistoryNode && canToggleChat && node.commit ? (
-                        <button
-                          type="button"
-                          aria-label={chatHidden ? "Restore chat in conversation" : "Hide conversation"}
-                          title={chatHidden ? "Restore chat in conversation" : "Hide conversation"}
-                          disabled={interactionLocked}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void onSetChatCommitVisibility(node.id, chatHidden ? "visible" : "hidden");
-                          }}
-                          className={clsx(
-                            "inline-flex shrink-0 items-center justify-center rounded border",
-                            actionButtonSize,
-                            chatHidden
-                              ? "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100"
-                              : "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100",
-                            "disabled:cursor-not-allowed disabled:opacity-35"
-                          )}
-                        >
-                          {chatHidden ? <Eye className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
-                        </button>
-                      ) : null}
-                      </>
-                      {!readOnly && !historyActionsDisabled && undoTargetId ? (
-                        <button
-                          type="button"
-                          aria-label={nativeDocumentHistory ? "Undo board change" : "Undo document change"}
-                          title={documentDisabledReason ?? (nativeDocumentHistory ? "Undo board change" : "Undo document change")}
-                          disabled={Boolean(documentDisabledReason)}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void onStepDocumentHistory("undo", undoTargetId);
-                          }}
-                          className={clsx(
-                            "inline-flex shrink-0 items-center justify-center rounded border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100",
-                            actionButtonSize,
-                            "disabled:cursor-not-allowed disabled:opacity-35"
-                          )}
-                        >
-                          <Undo2 className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                      {!readOnly && !historyActionsDisabled && node.redoDocument ? (
-                        <button
-                          type="button"
-                          aria-label={nativeDocumentHistory ? "Redo board change" : "Redo document change"}
-                          title={documentDisabledReason ?? (nativeDocumentHistory ? "Redo board change" : "Redo document change")}
-                          disabled={Boolean(documentDisabledReason)}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void onStepDocumentHistory("redo", node.id);
-                          }}
-                          className={clsx(
-                            "inline-flex shrink-0 items-center justify-center rounded border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100",
-                            actionButtonSize,
-                            "disabled:cursor-not-allowed disabled:opacity-35"
-                          )}
-                        >
-                          <Redo2 className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                      {<>
-                      {!readOnly && node.commit ? (
-                        <button
-                          type="button"
-                          aria-label="Branch"
-                          title={
-                            node.branchSourceNodeId
-                              ? "Prepare a branch from this history node"
-                              : "Atomic event branching is available from a complete AI response or its linked document change"
-                          }
-                          disabled={interactionLocked}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            if (!readOnly && node.commit) {
-                              void onCreateBranchFromCommit(
-                                node.commit,
-                                node.continuationNodeId,
-                                node.id
-                              );
+                      <HistoryActionMenu label="More actions">
+                        {node.commit ? (
+                          <button
+                            type="button"
+                            aria-label="Preview"
+                            title={node.commit.metadata?.ridoc_native ? "View original event snapshot" : "Preview"}
+                            disabled={interactionLocked}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (node.commit) void onPreviewCommit(node.commit);
+                            }}
+                            className={menuStyles.menuItem}
+                          >
+                            <Eye size={15} aria-hidden /> <span>Preview</span>
+                          </button>
+                        ) : null}
+                        {node.commit ? (
+                          <button
+                            type="button"
+                            aria-label="Reference to input box"
+                            title="Reference to input box"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (node.commit) onReferenceHistoryNode(historyNodeSelection(activeLesson, node.commit));
+                            }}
+                            className={menuStyles.menuItem}
+                          >
+                            <Quote size={15} aria-hidden /> <span>Reference to input box</span>
+                          </button>
+                        ) : null}
+                        {canUseCommunity && node.commit ? (
+                          <a
+                            href={historyNodeCommunityShareHref(activeLesson, node.commit)}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label="Share to community"
+                            title="Share to community"
+                            onClick={(event) => event.stopPropagation()}
+                            className={clsx(menuStyles.menuItem, "hover:bg-[var(--surface-hover)]")}
+                          >
+                            <Share2 size={15} aria-hidden /> <span>Share to community</span>
+                          </a>
+                        ) : null}
+                        <HistoryFeedbackActions node={node.id} title={node.title} className={menuStyles.menuItem} />
+                        {!readOnly && sorting && node.pendingDeletion && node.typeCode === "M" ? <button type="button" aria-label="Restore this node" title="Restore this node" disabled={interactionLocked || Boolean(historyOrder?.disabledReason)} onClick={(event) => { event.stopPropagation(); void historyOrder?.restoreMessage(node.id); }} className={menuStyles.menuItem}><Undo2 size={15} aria-hidden /> <span>Restore this node</span></button> : null}
+                        {!readOnly && onDeleteHistoryNode && node.typeCode === "M" && !node.pendingDeletion ? (
+                          <button type="button" aria-label="Delete this conversation turn"
+                            title={deletionDisabledReason || "Delete this conversation turn"}
+                            disabled={Boolean(deletionDisabledReason)}
+                            onClick={(event) => { event.stopPropagation(); void onDeleteHistoryNode(node.id); }}
+                            className={clsx(menuStyles.menuItem, menuStyles.danger)}
+                          ><Trash2 size={15} aria-hidden /> <span>Delete this conversation turn</span></button>
+                        ) : null}
+                        {!readOnly && !onDeleteHistoryNode && canToggleChat && node.commit ? (
+                          <button
+                            type="button"
+                            aria-label={chatHidden ? "Restore chat in conversation" : "Hide conversation"}
+                            title={chatHidden ? "Restore chat in conversation" : "Hide conversation"}
+                            disabled={interactionLocked}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void onSetChatCommitVisibility(node.id, chatHidden ? "visible" : "hidden");
+                            }}
+                            className={clsx(menuStyles.menuItem, !chatHidden && menuStyles.danger)}
+                          >
+                            {chatHidden ? <Eye size={15} aria-hidden /> : <Trash2 size={15} aria-hidden />} <span>{chatHidden ? "Restore chat in conversation" : "Hide conversation"}</span>
+                          </button>
+                        ) : null}
+                        {!readOnly && !historyActionsDisabled && undoTargetId ? (
+                          <button
+                            type="button"
+                            aria-label={nativeDocumentHistory ? "Undo board change" : "Undo document change"}
+                            title={documentDisabledReason ?? (nativeDocumentHistory ? "Undo board change" : "Undo document change")}
+                            disabled={Boolean(documentDisabledReason)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void onStepDocumentHistory("undo", undoTargetId);
+                            }}
+                            className={menuStyles.menuItem}
+                          >
+                            <Undo2 size={15} aria-hidden /> <span>{nativeDocumentHistory ? "Undo board change" : "Undo document change"}</span>
+                          </button>
+                        ) : null}
+                        {!readOnly && !historyActionsDisabled && node.redoDocument ? (
+                          <button
+                            type="button"
+                            aria-label={nativeDocumentHistory ? "Redo board change" : "Redo document change"}
+                            title={documentDisabledReason ?? (nativeDocumentHistory ? "Redo board change" : "Redo document change")}
+                            disabled={Boolean(documentDisabledReason)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void onStepDocumentHistory("redo", node.id);
+                            }}
+                            className={menuStyles.menuItem}
+                          >
+                            <Redo2 size={15} aria-hidden /> <span>{nativeDocumentHistory ? "Redo board change" : "Redo document change"}</span>
+                          </button>
+                        ) : null}
+                        {!readOnly && node.commit ? (
+                          <button
+                            type="button"
+                            aria-label="Branch"
+                            title={
+                              node.branchSourceNodeId
+                                ? "Prepare a branch from this history node"
+                                : "Atomic event branching is available from a complete AI response or its linked document change"
                             }
-                          }}
-                          className={clsx(ACTION_BUTTON_CLASS, actionButtonSize)}
-                        >
-                          <GitBranch className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                      {!readOnly && checkoutBranch ? (
-                        <button
-                          type="button"
-                          aria-label="Checkout"
-                          title="Checkout"
-                          disabled={interactionLocked}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void onSwitchBranch(checkoutBranch);
-                          }}
-                          className={clsx(ACTION_BUTTON_CLASS, actionButtonSize)}
-                        >
-                          <GitCommitHorizontal className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                      </>}
-                    </span>
+                            disabled={interactionLocked}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              if (!readOnly && node.commit) {
+                                void onCreateBranchFromCommit(
+                                  node.commit,
+                                  node.continuationNodeId,
+                                  node.id
+                                );
+                              }
+                            }}
+                            className={menuStyles.menuItem}
+                          >
+                            <GitBranch size={15} aria-hidden /> <span>Branch</span>
+                          </button>
+                        ) : null}
+                        {!readOnly && checkoutBranch ? (
+                          <button
+                            type="button"
+                            aria-label="Checkout"
+                            title="Checkout"
+                            disabled={interactionLocked}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void onSwitchBranch(checkoutBranch);
+                            }}
+                            className={menuStyles.menuItem}
+                          >
+                            <GitCommitHorizontal size={15} aria-hidden /> <span>Checkout</span>
+                          </button>
+                        ) : null}
+                      </HistoryActionMenu>
+                    </div>
                   </>}
                   </HistoryOrderRow>
                 );

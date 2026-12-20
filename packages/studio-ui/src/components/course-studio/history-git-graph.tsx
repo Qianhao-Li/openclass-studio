@@ -192,7 +192,7 @@ export function HistoryGitGraph({
   const compact = tableWidth < 480;
   const refsColumnWidth = showMetadataColumns ? 96 : compact || reviewContext ? 0 : 64;
   const showRefs = refsColumnWidth > 0;
-  const actionsColumnWidth = showMetadataColumns ? 176 : sorting ? 134 : tableWidth >= 350 ? 112 : 90;
+  const actionsColumnWidth = sorting ? 76 : 48;
   const gaps = 2 + (showRefs ? 1 : 0) + (showMetadataColumns ? 2 : 0);
   const spacing = compact ? 8 + gaps * 4 : 24 + gaps * 8;
   const fixedWidth = actionsColumnWidth + refsColumnWidth + spacing + (showMetadataColumns ? 112 : 0);
@@ -270,7 +270,6 @@ export function HistoryGitGraph({
   const mergeBlockedReason = mergeTargetLane && [currentBranchName, mergeTargetLane.branchName].some(
     (name) => activeLesson.history_graph.branches[name]?.document_redo_commit_ids?.length
   ) ? "This branch has undone board changes. Redo them, or continue learning on a new branch before merging." : null;
-  const actionButtonSize = showMetadataColumns ? "h-6 w-6" : "h-5 w-5";
   const deletedBranchReferences = activeLesson.history_graph.branches[currentBranchName]?.node_refs?.filter((ref) => ref.status === "deleted") ?? [];
 
   const toggleSelection = (nodeId: string) => {
@@ -468,7 +467,7 @@ export function HistoryGitGraph({
               {showRefs && <span role="columnheader">Refs</span>}
               {showMetadataColumns ? <span role="columnheader">Actor</span> : null}
               {showMetadataColumns ? <span role="columnheader">Date</span> : null}
-              <span role="columnheader" className="text-right">Actions</span>
+              <span role="columnheader" className="text-center">Actions</span>
             </div>
 
             <div ref={rowGroup} className="relative" role="rowgroup" style={{ minHeight: bodyHeight }}>
@@ -557,7 +556,7 @@ export function HistoryGitGraph({
                 })}
               </svg>
 
-              <HistoryGraphRows {...{ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, rowLimit: progressive ? rowLimit : undefined, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }} />
+              <HistoryGraphRows {...{ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, rowLimit: progressive ? rowLimit : undefined, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, onRowActivate, historyOrder }} />
             </div>
           </div>
           </HistoryFeedbackProvider>
