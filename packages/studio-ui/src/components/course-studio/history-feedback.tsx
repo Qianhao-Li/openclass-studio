@@ -1,7 +1,8 @@
 "use client";
 
 import { LoaderCircle, MessageCircle, ThumbsDown, ThumbsUp, X } from "lucide-react";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { HistoryActionCount } from "./history-action-menu";
 import { useStudioApi } from "../../contexts/studio-api-context";
 
 type Entry = { count?: number; vote?: number };
@@ -52,19 +53,21 @@ export function HistoryFeedbackProvider({ lesson, children }: { lesson: string; 
 export function HistoryFeedbackActions({ node, title, className }: {node: string; title: string; className: string}) {
   const {entries, open, vote} = useContext(Context)!;
   const [busy, setBusy] = useState(0);
+  const countId = useId();
   const count = entries?.[node]?.count ?? 0;
   const mine = entries?.[node]?.vote ?? 0;
   return <>
-    <button type="button" className={className + " relative"} aria-label="Comments" title={`Comments (${count})`}
+    <button type="button" className={className} aria-label="Comments" aria-describedby={count ? countId : undefined} title="Comments"
       aria-haspopup="dialog" onClick={(event) => { event.stopPropagation(); open(node, title); }}>
       <MessageCircle size={14} aria-hidden />
-      {!!count && <span className="absolute -right-1 -top-1 rounded-full bg-blue-600 px-1 text-[9px] leading-3 text-white">{count}</span>}
+      <span>Comments</span>
+      <HistoryActionCount id={countId} count={count} />
     </button>
     {[1, -1].map((value) => {
       const Icon = busy === value ? LoaderCircle : value === 1 ? ThumbsUp : ThumbsDown;
       const label = value === 1 ? "Thumbs up" : "Thumbs down";
       return <button key={value} type="button" aria-label={label} title={entries ? label : "Loading feedback"}
-        className={className + " aria-pressed:border-blue-400 aria-pressed:text-blue-600"}
+        className={className + " aria-pressed:text-blue-600"} aria-describedby={mine === value ? countId + "-vote" : undefined}
         disabled={!entries || !!busy} aria-pressed={mine === value} aria-busy={busy === value}
         onClick={async (event) => {
           event.stopPropagation();
@@ -72,6 +75,8 @@ export function HistoryFeedbackActions({ node, title, className }: {node: string
           try { await vote(node, mine === value ? 0 : value); } finally { setBusy(0); }
         }}>
         <Icon size={14} aria-hidden className={busy === value ? "animate-spin" : mine === value ? "fill-current" : ""} />
+        <span>{label}</span>
+        <HistoryActionCount id={countId + "-vote"} count={mine === value ? 1 : 0} />
       </button>;
     })}
   </>;
