@@ -5,6 +5,7 @@ import { requestFrameView, validSnapshot, type ReadingSnapshot } from "../board-
 import { classroomQuiz, quizTransport } from "../learner/classroom-quiz";
 import { api } from "../../lib/api";
 import { writeTextToClipboard } from "../../lib/clipboard";
+import { loadNearbyFigure } from "../board-visuals/nearby";
 
 type VisualView = {
   spec?: unknown;
@@ -63,6 +64,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
       dom.dataset.type = "interactive-visual-block";
       dom.dataset.componentId = node.attrs.componentId;
       dom.contentEditable = "false";
+      dom.setAttribute("aria-busy", "true");
 
       dom.setAttribute("aria-label", String(node.attrs.title));
       const toolbar = document.createElement("div");
@@ -114,6 +116,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
 
       function fallback() {
         clearTimeout(readyTimeout);
+        dom.setAttribute("aria-busy", "false");
         frame.hidden = true;
         status.classList.remove("oc-figure-loading");
         preview.hidden = !view?.preview_png;
@@ -130,6 +133,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
           frame.hidden = false;
           frame.style.removeProperty("visibility");
           status.classList.remove("oc-figure-loading");
+          dom.setAttribute("aria-busy", "false");
           status.textContent = "";
           copy.disabled = false;
           dom.dataset.visualReady = "true";
@@ -159,9 +163,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         }
       }, { signal: controller.signal });
 
-      const observer = new IntersectionObserver((entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
+      loadNearbyFigure(dom, controller.signal, () => {
         if (!lessonId || !/^[0-9a-f]{64}$/.test(node.attrs.artifactHash)) {
           fallback();
           return;
@@ -181,8 +183,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         }).catch(() => {
           if (!controller.signal.aborted) fallback();
         });
-      }, { rootMargin: "200px" });
-      observer.observe(dom);
+      });
 
       return {
         dom,
@@ -190,7 +191,6 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         stopEvent: (event) => toolbar.contains(event.target as Node),
         destroy() {
           controller.abort();
-          observer.disconnect();
           clearTimeout(readyTimeout);
         },
       };
