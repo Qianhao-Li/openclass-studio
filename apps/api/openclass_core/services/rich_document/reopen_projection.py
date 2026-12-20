@@ -1,6 +1,6 @@
 from openclass_core.models import BoardDocument
-from openclass_core.services.board_formula_review import apply_spans, certain_spans, raw_candidates
-from openclass_core.services.rich_document.core import _NUMERIC_RATIO_RE, _raw_latex_fragments, tiptap_doc_to_html
+from openclass_core.services.board_formula_review import apply_spans, certain_spans, walk
+from openclass_core.services.rich_document.core import _EXPLICIT_RATIO_RE, _raw_latex_fragments, tiptap_doc_to_html
 
 
 def restore_standalone_roman_math(document: BoardDocument) -> BoardDocument:
@@ -33,13 +33,17 @@ def restore_board_math(document: BoardDocument) -> BoardDocument:
     """Restore complete formulas in the view of a previously saved board."""
     document = restore_standalone_roman_math(document)
     repairs = {}
-    for candidate in raw_candidates(document):
+    # A Chinese word can touch each dollar delimiter in an older text node.
+    for path, node in walk(document.content_json):
+        text = node.get("text") or ""
+        if node.get("type") != "text" or ":" not in text or ("$" not in text and "\\" not in text):
+            continue
         ratios = tuple(
-            span for span in certain_spans(candidate.text, standalone=False)
-            if _NUMERIC_RATIO_RE.fullmatch(span.latex)
+            span for span in certain_spans(text, standalone=False)
+            if _EXPLICIT_RATIO_RE.fullmatch(span.latex)
         )
         if ratios:
-            repairs[candidate.path] = ratios
+            repairs[path] = ratios
     if not repairs:
         return document
     projected = apply_spans(document, repairs)
