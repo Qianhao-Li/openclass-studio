@@ -1619,7 +1619,9 @@ def _compact_product(token: str) -> bool:
             or not any(vowel in token for vowel in "aeiou"))
 
 
-_NUMERIC_RATIO_RE = re.compile(r"\d+(?:\.\d+)?(?:\s*:\s*\d+(?:\.\d+)?)+")
+_RATIO_ATOM = r"(?:\d+(?:\.\d+)?|[A-Za-zα-ωΑ-Ω]{1,3})"
+_RATIO_TERM = rf"(?:{_RATIO_ATOM}|\(\s*{_RATIO_ATOM}\s*\))"
+_EXPLICIT_RATIO_RE = re.compile(rf"{_RATIO_TERM}(?:\s*:\s*{_RATIO_TERM})+")
 
 
 def _is_likely_delimited_math(value: str, *, explicit: bool = False) -> bool:
@@ -1632,7 +1634,7 @@ def _is_likely_delimited_math(value: str, *, explicit: bool = False) -> bool:
     unstyled_text = re.sub(r"\\[A-Za-z]+", "", _LATEX_CHEM_ARGUMENT_RE.sub("", without_latex_roman_arguments(validation_text)))
     if _NON_FORMULA_LETTER_RE.search(unstyled_text) or not _latin_words_are_formula_like(unstyled_text):
         return False
-    return (explicit and bool(_NUMERIC_RATIO_RE.fullmatch(validation_text))) or _has_math_signal(compact) or bool(re.fullmatch('[A-Za-zα-ωΑ-Ω]', validation_text)) or bool(re.fullmatch('[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)', validation_text)) or bool(_SYMBOL_LIST_RE.fullmatch(validation_text))
+    return (explicit and bool(_EXPLICIT_RATIO_RE.fullmatch(validation_text))) or _has_math_signal(compact) or bool(re.fullmatch('[A-Za-zα-ωΑ-Ω]', validation_text)) or bool(re.fullmatch('[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)', validation_text)) or bool(_SYMBOL_LIST_RE.fullmatch(validation_text))
 
 def _normalize_limit_subscript(value: str) -> str:
     return value.replace('→', '\\to ').replace('∞', '\\infty').replace('+\\infty', '+\\infty').replace('-\\infty', '-\\infty').strip()
