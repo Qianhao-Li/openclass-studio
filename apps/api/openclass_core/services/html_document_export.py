@@ -142,7 +142,11 @@ def standalone_html(document: BoardDocument, *, owner_user_id: str='', asset_sto
         raw_content = tiptap_doc_to_html(content_json)
     else:
         raw_content = document.content_html or text_to_html(document.content_text)
-    content = _safe_document_body(raw_content)
+    from .formatting.layout import has_flow, html_flow
+    if has_flow(document) or document.page_settings.columns==2:
+        content = html_flow(document,lambda node: _safe_document_body(tiptap_doc_to_html({"type":"doc","content":[node]})))
+    else:
+        content = _safe_document_body(raw_content)
     content = _embed_resource_visual_assets(content, owner_user_id=owner_user_id, asset_store=asset_store, asset_resolver=asset_resolver)
     if archive is not None:
         from openclass_core.services.interactive_visuals.export import embed_visuals

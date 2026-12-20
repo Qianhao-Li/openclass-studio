@@ -5,6 +5,7 @@ import { useState } from "react";
 import { CodexModelSettingsPicker } from "./codex-model-settings-picker";
 import {
   findModelOption,
+  modelAccessMethodLabel,
   selectionForModelOption,
 } from "./model-catalog";
 import type { AIModelOption, AIModelSelection } from "../../types";
@@ -24,10 +25,8 @@ export function SourceCatalogModelPicker({
 }) {
   const [open, setOpen] = useState(false);
   const selectedOption = findModelOption(options, selection);
-  const enabledOption = selectedOption?.enabled
-    ? selectedOption
-    : options.find((option) => option.enabled) ?? null;
-  const displayOption = enabledOption ?? selectedOption ?? options[0] ?? null;
+  const enabledOption = selectedOption?.enabled ? selectedOption : null;
+  const displayOption = selectedOption;
   const normalizedSelection = displayOption
     ? selectionForModelOption(displayOption, selection)
     : selection;
@@ -53,7 +52,12 @@ export function SourceCatalogModelPicker({
           preferredPlacement="below"
           preferredSubmenuSide="left"
         />
-        {!enabledOption ? (
+        {enabledOption && (
+          <p className="mt-1 text-[11px] text-gray-500" data-testid="source-model-access">
+            {modelAccessMethodLabel(enabledOption)}
+          </p>
+        )}
+        {!options.some(option => option.enabled) ? (
           <p className="mt-1.5 text-[11px] leading-5 text-amber-700">
 
             There is no configured directory to extract the model; you can expand it to view the model status.

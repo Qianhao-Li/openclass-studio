@@ -6,6 +6,7 @@ from contextvars import copy_context
 from collections.abc import Iterator
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from openclass_core.services.lesson_access import lesson_workspace
 from openclass_core.models import AIProposalLessonMergeSessionRequest, CoursePackageView, CreateLessonMergeSessionRequest, LessonMergeSession, LessonMergeSessionView, RecomputeLessonMergeSessionRequest, SubmitLessonMergeSessionRequest, UpdateLessonMergeSessionRequest, UserView
 from openclass_core.studio_dependencies import current_user
 from openclass_core.services.lesson_merge import LessonMergeConflictError, LessonMergeError, LessonMergeStaleError, abandon_merge_session, create_merge_session, merge_session_view, submit_merge_session, update_merge_session
@@ -30,7 +31,7 @@ def _merge_http_error(exc: LessonMergeError | RidocV3Error) -> HTTPException:
 
 @router.post('/api/lessons/{lesson_id}/merge-sessions', response_model=LessonMergeSessionView)
 def create_lesson_merge_session(lesson_id: str, request: CreateLessonMergeSessionRequest, user: UserView=Depends(current_user)) -> LessonMergeSessionView:
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     package, lesson = find_lesson_package(workspace, lesson_id)
     active = load_active_merge_session_for_user(user.id, lesson_id)
     if active is not None:
@@ -48,7 +49,7 @@ def create_lesson_merge_session(lesson_id: str, request: CreateLessonMergeSessio
 
 @router.get('/api/lessons/{lesson_id}/merge-sessions/active', response_model=LessonMergeSessionView | None)
 def get_active_lesson_merge_session(lesson_id: str, user: UserView=Depends(current_user)) -> LessonMergeSessionView | None:
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     package, _ = find_lesson_package(workspace, lesson_id)
     session = load_active_merge_session_for_user(user.id, lesson_id)
     if session is not None and package.storage_kind == 'ridoc':
@@ -59,7 +60,7 @@ def get_active_lesson_merge_session(lesson_id: str, user: UserView=Depends(curre
 @router.get('/api/lessons/{lesson_id}/merge-sessions/{session_id}', response_model=LessonMergeSessionView)
 def get_lesson_merge_session(lesson_id: str, session_id: str, user: UserView=Depends(current_user)) -> LessonMergeSessionView:
     session = _session_for_lesson(user.id, lesson_id, session_id)
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     package, _ = find_lesson_package(workspace, lesson_id)
     if package.storage_kind == 'ridoc':
         archive = get_ridoc_workspace_store().load_archive(user.id, package_id=package.id)
@@ -69,7 +70,7 @@ def get_lesson_merge_session(lesson_id: str, session_id: str, user: UserView=Dep
 @router.patch('/api/lessons/{lesson_id}/merge-sessions/{session_id}', response_model=LessonMergeSessionView)
 def update_lesson_merge_session(lesson_id: str, session_id: str, request: UpdateLessonMergeSessionRequest, user: UserView=Depends(current_user)) -> LessonMergeSessionView:
     session = _session_for_lesson(user.id, lesson_id, session_id)
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     package, _ = find_lesson_package(workspace, lesson_id)
     if package.storage_kind == 'ridoc':
         if request.draft_document is not None or request.draft_runtime is not None or request.resolutions:
@@ -147,7 +148,7 @@ def submit_lesson_merge_session(lesson_id: str, session_id: str, request: Submit
                 raise _merge_http_error(exc) from exc
             if session.version != saved_version:
                 save_merge_session_for_user_if_version(session, expected_version=saved_version)
-            refreshed_workspace = load_workspace_for_user(user.id)
+            refreshed_workspace = lesson_workspace(user.id, lesson_id)
             refreshed_package, _ = find_lesson_package(refreshed_workspace, lesson_id)
             return package_view_for_lesson(refreshed_workspace, refreshed_package, lesson_id)
     try:
@@ -205,7 +206,7 @@ def _ai_merge_events(lesson_id: str, session_id: str, request: AIProposalLessonM
 @router.post('/api/lessons/{lesson_id}/merge-sessions/{session_id}/ai-proposal')
 def propose_lesson_merge_with_ai(lesson_id: str, session_id: str, request: AIProposalLessonMergeSessionRequest, user: UserView=Depends(current_user)) -> StreamingResponse:
     session = _session_for_lesson(user.id, lesson_id, session_id)
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     package, _ = find_lesson_package(workspace, lesson_id)
     if session.event_plan is not None or package.storage_kind == 'ridoc':
         raise HTTPException(status_code=400, detail='Document changes must match their original input versions. AI cannot overwrite them during a merge.')

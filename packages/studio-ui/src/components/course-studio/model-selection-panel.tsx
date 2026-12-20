@@ -1,3 +1,4 @@
+import { ProgressiveRows } from "./progressive-rows";
 import clsx from "clsx";
 import { Check, Cpu, KeyRound, Landmark, UserRound } from "lucide-react";
 import { useState } from "react";
@@ -5,6 +6,7 @@ import { useState } from "react";
 import {
   MODEL_ACCESS_METHODS,
   PROVIDER_LABELS,
+  FALLBACK_MODEL_CATALOG,
   modelAccessMethod,
   modelAccessMethodLabel,
   modelButtonLabel,
@@ -76,6 +78,7 @@ export function ModelSelectionPanel({
     const nextOption =
       routeOptions.find((option) => option.model === selectedModel.model) ??
       routeOptions.find((option) => option.default) ??
+      routeOptions.find((option) => option.model === FALLBACK_MODEL_CATALOG.defaults.text.model) ??
       routeOptions[0];
     if (nextOption) {
       onSelect(selectionForModelOption(nextOption, selectedModel));
@@ -172,7 +175,7 @@ export function ModelSelectionPanel({
           </p>
         ) : null}
         <div className="mt-3 space-y-2">
-          {visibleOptions.map((option) => {
+          <ProgressiveRows key={visibleAccessMethod + personalProvider} items={visibleOptions}>{option => {
             const active =
               modelOptionKey(option) === modelSelectionKey(selectedModel);
             return (
@@ -219,7 +222,7 @@ export function ModelSelectionPanel({
                 ) : null}
               </button>
             );
-          })}
+          }}</ProgressiveRows>
         </div>
       </section>
     </div>

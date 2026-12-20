@@ -119,12 +119,25 @@ def _fingerprint(item: RetrievalEvidence) -> str:
     metadata = {key: value for key, value in item.metadata.items() if key in immutable}
     return content_digest({'id': item.id, 'source_id': item.source_ingestion_id, 'excerpt': item.excerpt, 'text': item.expanded_text, 'metadata': metadata})
 
-def issue_read_receipt(*, items: list[RetrievalEvidence], owner_user_id: str, package_id: str, source_id: str, source_version: str, content_hash: str, source_range: dict, authorization: str, grant_id: str, role: str, authorized_range: dict | None=None) -> dict:
-    receipt = {'version': READ_CONTRACT, 'read_id': 'read_' + secrets.token_hex(16), 'owner_user_id': owner_user_id, 'package_id': package_id, 'source_id': source_id, 'source_version': source_version, 'content_hash': content_hash, 'range': source_range, 'authorization': authorization, 'grant_id': grant_id, 'role': role, 'authorized_range': authorized_range, 'evidence_hashes': {item.id: _fingerprint(item) for item in items}}
-    receipt['content_digest'] = content_digest(receipt['evidence_hashes'])
-    receipt['signature'] = hmac.new(_receipt_key(), content_digest(receipt).encode(), hashlib.sha256).hexdigest()
+def issue_read_receipt(*, items: list[RetrievalEvidence], owner_user_id: str,
+                       package_id: str, source_id: str, source_version: str,
+                       content_hash: str, source_range: dict, authorization: str,
+                       grant_id: str, role: str, authorized_range: dict | None = None,
+                       allow_pdf_context: bool = False) -> dict:
+    receipt = {"version": READ_CONTRACT, "read_id": "read_" + secrets.token_hex(16),
+               "owner_user_id": owner_user_id, "package_id": package_id,
+               "source_id": source_id, "source_version": source_version,
+               "content_hash": content_hash, "range": source_range,
+               "authorization": authorization, "grant_id": grant_id, "role": role, "authorized_range": authorized_range,
+               "evidence_hashes": {item.id: _fingerprint(item) for item in items}}
+    if allow_pdf_context:
+        from openclass_core.services.source_content_scope import allows_pdf_context
+        if allows_pdf_context(authorized_range):
+            receipt["allow_pdf_context"] = True
+    receipt["content_digest"] = content_digest(receipt["evidence_hashes"])
+    receipt["signature"] = hmac.new(_receipt_key(), content_digest(receipt).encode(), hashlib.sha256).hexdigest()
     for item in items:
-        item.metadata['source_read_receipt'] = dict(receipt)
+        item.metadata["source_read_receipt"] = dict(receipt)
     return receipt
 
 def verified_read_evidence(item) -> bool:

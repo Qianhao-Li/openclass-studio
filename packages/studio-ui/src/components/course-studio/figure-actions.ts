@@ -1,5 +1,7 @@
 // The figure is a native ProseMirror node view. Keep its controls in the same document.
 const glyphs = {
+  close: "M6 6l12 12M18 6 6 18",
+  edit: "M14 5l5 5M4 20l4.5-1L21 6.5 17.5 3 5 15.5 4 20Z",
   reference: "M3 5h14 M8 12h13 M8 19h13 M3 12v7",
   expand: "M21 21l-5.1-5.1 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0z M7.5 10.5h6 M10.5 7.5v6",
   collapse: "M21 21l-5.1-5.1 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0z M7.5 10.5h6",

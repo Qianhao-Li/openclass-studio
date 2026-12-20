@@ -6,6 +6,12 @@ import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
 const require = createRequire(new URL("../package.json", import.meta.url));
+await build({
+  stdin: { contents: 'export * from "three"; export { OrbitControls } from "three/addons/controls/OrbitControls.js";', resolveDir: fileURLToPath(root) },
+  outfile: ".cache/interactive-visuals/three.js", bundle: true, minify: true,
+  format: "iife", globalName: "OpenClassThree", target: "es2020", legalComments: "inline",
+});
+
 const screenshot = resolve(dirname(require.resolve("modern-screenshot")), "..");
 const captureNotice = await readFile(resolve(screenshot, "LICENSE"), "utf8");
 await build({
@@ -25,7 +31,7 @@ const notice = await readFile(resolve(jsxgraph, "LICENSE.MIT"), "utf8");
 const runtime = await readFile(resolve(jsxgraph, "distrib/jsxgraphcore.js"), "utf8");
 await writeFile(new URL(".cache/interactive-visuals/jsxgraph.js", root), "/*! JSXGraph\n" + notice + "\n*/\n" + runtime);
 
-for (const engine of ["markmap", "mermaid", "echarts"]) {
+for (const engine of ["markmap", "mermaid", "echarts", "activity"]) {
   await build({
     stdin: {
       contents: `import {start} from "./source-figure-runtime"; import Figure from "./${engine}"; start(Figure);`,

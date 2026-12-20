@@ -1,5 +1,6 @@
 "use client";
 
+import { CourseSources, type courseSources } from "./course-studio/course-context-sources";
 import { sourceCitationDisplayNumber } from "./course-studio/chat-source-references";
 import { ChatSelectionPreviews, selectionPreviewText } from "./course-studio/chat-selection-previews";
 
@@ -34,6 +35,7 @@ import type {
 } from "../types";
 
 export type CourseChatMessageView = {
+  authoredPrompt?: "lecture" | "followup" | "summary";
   id: string;
   role: "user" | "assistant";
   content: string;
@@ -51,6 +53,7 @@ export type CourseChatMessageView = {
   interactionMode?: ChatInteractionMode;
   editedFromCommitId?: string | null;
   sourceCitations?: SourceCitation[];
+  boardReviewDraft?: import("../lib/board-validation").BoardValidationFailure | null;
 };
 
 export function chatMessageSelections(message: CourseChatMessageView): SelectionRef[] {
@@ -178,6 +181,8 @@ function AgentActivityTimeline({ events, isPending }: { events: AgentActivityEve
 }
 
 export function CourseChatMessage({
+  courseSources: basis,
+  locateCourseSource,
   message,
   onContinueTeaching,
   onFollowUpSuggestion,
@@ -190,6 +195,8 @@ export function CourseChatMessage({
   isEditDisabled = false,
   ...actions
 }: MessageActionsProps & {
+  courseSources?: ReturnType<typeof courseSources>;
+  locateCourseSource?: (node: string, question: boolean) => boolean;
   message: CourseChatMessageView;
   onContinueTeaching?: () => void;
   onFollowUpSuggestion?: (suggestion: string) => void;
@@ -210,9 +217,18 @@ export function CourseChatMessage({
   const followUpSuggestions = message.followUpSuggestions ?? [];
   const sourceCitations = message.sourceCitations ?? [];
   const hasContent = message.content.trim().length > 0;
+  const prompt = !isAssistant && !isPending && !isError && !isEditing ? message.authoredPrompt : undefined;
+  if (prompt === "lecture" || prompt === "summary") {
+    return (
+      <div role="heading" aria-level={3} data-authored-prompt={prompt}
+        className="min-w-0 break-words border-b border-gray-200 pb-2 pt-2 text-sm font-semibold text-gray-800">
+        <ChatMessageContent content={message.content} />
+      </div>
+    );
+  }
 
   return (
-    <article className={clsx("@container/message flex gap-3", !isAssistant && "justify-end")}>
+    <article data-authored-prompt={prompt} className={clsx("@container/message flex gap-3", !isAssistant && "justify-end")}>
       {isAssistant ? (
         <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-900 shadow-sm">
           {isPending ? (
@@ -226,7 +242,7 @@ export function CourseChatMessage({
       <div className={clsx("min-w-0 max-w-[86%] space-y-2", isAssistant && "max-w-[calc(100%-2.5rem)] flex-1")}>
         <div className={clsx("flex items-center gap-2 text-[11px] text-gray-500", !isAssistant && "justify-end")}>
           {!isAssistant ? <MessageSquare className="h-3.5 w-3.5" /> : null}
-          <span className="font-medium">{isPending ? message.statusLabel || "thinking" : isAssistant ? "OpenClass" : "you"}</span>
+          <span className="font-medium">{isPending ? message.statusLabel || "thinking" : isAssistant ? "OpenClass" : prompt === "followup" ? "Student follow-up" : "you"}</span>
         </div>
 
         {displayedSelections.length ? (
@@ -322,6 +338,16 @@ export function CourseChatMessage({
           </div>
         ) : null}
 
+        {isAssistant && message.boardReviewDraft ? (
+          <details className="rounded-xl border border-gray-200 px-3 py-2 text-xs">
+            <summary className="cursor-pointer font-semibold">View the draft awaiting review</summary>
+            <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words leading-5">
+              {message.boardReviewDraft.draft.content_text}
+            </pre>
+          </details>
+        ) : null}
+
+        {isAssistant && !isPending && !isError && basis && <CourseSources sources={basis} locate={locateCourseSource} />}
         {isAssistant && !isPending && !isError && sourceCitations.length ? (
           <details className="group/source-basis overflow-hidden rounded-xl border border-blue-100 bg-blue-50/40">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-blue-700 [&::-webkit-details-marker]:hidden">

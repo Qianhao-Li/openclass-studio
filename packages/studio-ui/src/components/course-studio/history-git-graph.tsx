@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { HistoryFeedbackProvider } from "./history-feedback";
 import { useCoursePrReview } from "../../contexts/course-pr-review-context";
 import { applyCoursePrHistoryView } from "../../lib/course-pr-history-view";
 import {
@@ -188,27 +189,57 @@ export function HistoryGitGraph({
   }, [orderDraft, readingLayout, layout, reviewContext]);
   const { nodes, edges, sprouts, lanes, columnCount } = displayedLayout;
   const showMetadataColumns = tableWidth >= 720;
-  const typeColumnWidth = showMetadataColumns
-    ? Math.min(170, Math.max(96, historyGraphWidth(columnCount) + 34))
-    : Math.min(96, Math.max(70, tableWidth * 0.24));
-  const graphWidth = sorting ? 32 : Math.max(38, typeColumnWidth - 30);
+  const compact = tableWidth < 480;
+  const refsColumnWidth = showMetadataColumns ? 96 : compact || reviewContext ? 0 : 64;
+  const showRefs = refsColumnWidth > 0;
+  const actionsColumnWidth = showMetadataColumns ? 176 : sorting ? 134 : tableWidth >= 350 ? 112 : 90;
+  const gaps = 2 + (showRefs ? 1 : 0) + (showMetadataColumns ? 2 : 0);
+  const spacing = compact ? 8 + gaps * 4 : 24 + gaps * 8;
+  const fixedWidth = actionsColumnWidth + refsColumnWidth + spacing + (showMetadataColumns ? 112 : 0);
+  const descriptionWidth = compact ? 76 : 100;
+  const labelWidth = compact ? 24 : 30;
+  const graphSpace = Math.max(28, tableWidth - fixedWidth - descriptionWidth - labelWidth);
+  const graphWidth = sorting ? 32 : Math.min(140, graphSpace, Math.max(44, historyGraphWidth(columnCount)));
+  const typeColumnWidth = graphWidth + labelWidth;
   const graphGeometry = fitHistoryGraphGeometry(columnCount, graphWidth);
   const bodyHeight = Math.max(nodes.length * HISTORY_GRAPH_ROW_HEIGHT, 1);
-  const refsColumnWidth = reviewContext && !showMetadataColumns ? 0 : showMetadataColumns ? 96 : Math.min(76, Math.max(48, tableWidth * 0.18));
-  const actionsColumnWidth = sorting ? (showMetadataColumns ? 176 : 106) : showMetadataColumns ? 176 : 86;
-  const gridTemplate = showMetadataColumns
-    ? `${typeColumnWidth}px minmax(0,1fr) ${refsColumnWidth}px 54px 58px ${actionsColumnWidth}px`
-    : `${typeColumnWidth}px minmax(0,1fr) ${refsColumnWidth}px ${actionsColumnWidth}px`;
+  const [rowLimit, setRowLimit] = useState(16);
+  // The graph, selection, search and drag geometry always use the complete chain.
+  // In reading mode only instantiate controls for rows near the viewport.
+  const progressive = !sorting && !reviewContext && !compareMode && !query && branchFocus === "all" && nodes.length > rowLimit;
+  const rowGroup = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const group = rowGroup.current;
+    const panel = group?.closest("[data-studio-scroll]");
+    if (!progressive || !panel || !group) return;
+    const extend = () => {
+      const bottom = panel.getBoundingClientRect().bottom - group.getBoundingClientRect().top;
+      const target = Math.ceil(bottom / HISTORY_GRAPH_ROW_HEIGHT) + 4;
+      if (target >= rowLimit) setRowLimit(Math.ceil((target + 1) / 12) * 12);
+    };
+    const observer = new ResizeObserver(extend);
+    observer.observe(panel);
+    panel.addEventListener("scroll", extend, { passive: true });
+    return () => { observer.disconnect(); panel.removeEventListener("scroll", extend); };
+  }, [progressive, rowLimit]);
+  const rowSpacing = compact ? "gap-1 px-1" : "gap-2 px-3";
+  const gridTemplate = [
+    `${typeColumnWidth}px`, "minmax(0,1fr)",
+    showRefs && `${refsColumnWidth}px`,
+    showMetadataColumns && "54px 58px",
+    `${actionsColumnWidth}px`,
+  ].filter(Boolean).join(" ");
 
+  const hasTable = nodes.length > 0;
   useEffect(() => {
     const element = tableRef.current;
     if (!element) return;
-    const update = () => setTableWidth(element.getBoundingClientRect().width);
+    const update = () => setTableWidth(element.clientWidth);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [hasTable]);
 
   const focus = useMemo(
     () => historyGraphFocus(displayedLayout, { query, branchName: branchFocus }),
@@ -417,33 +448,34 @@ export function HistoryGitGraph({
         {!readOnly && mergeBlockedReason ? <p role="status" className="col-span-2 text-[11px] text-amber-800">{mergeBlockedReason}</p> : null}
       </div>
 
-      {nodes.length ? (
-        <div className="p-3">
+      {hasTable ? (
+        <div className="px-1 py-3 sm:px-3">
           <div
             ref={tableRef}
             data-testid={sorting ? "history-order-list" : "history-graph-viewport"}
             data-history-order-scroll={sorting ? "true" : undefined}
             className={clsx("w-full min-w-0 overflow-x-hidden rounded-lg border border-gray-200", sorting && "max-h-[60vh] overflow-y-auto overscroll-contain")}
           >
+          <HistoryFeedbackProvider key={activeLesson.id} lesson={activeLesson.id}>
           <div role="table" aria-label="Lesson history graph" className="w-full min-w-0">
             <div
               role="row"
               style={{ gridTemplateColumns: gridTemplate } satisfies CSSProperties}
-              className="grid h-9 items-center gap-2 border-b border-gray-100 px-3 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-gray-400"
+              className={clsx("grid h-9 items-center border-b border-gray-100 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-gray-400", rowSpacing)}
             >
               <span role="columnheader">Type</span>
-              <span role="columnheader">Description</span>
-              <span role="columnheader">{refsColumnWidth ? "Refs" : ""}</span>
+              <span role="columnheader" className="truncate" title="Description">Description</span>
+              {showRefs && <span role="columnheader">Refs</span>}
               {showMetadataColumns ? <span role="columnheader">Actor</span> : null}
               {showMetadataColumns ? <span role="columnheader">Date</span> : null}
               <span role="columnheader" className="text-right">Actions</span>
             </div>
 
-            <div className="relative" role="rowgroup">
+            <div ref={rowGroup} className="relative" role="rowgroup" style={{ minHeight: bodyHeight }}>
               <svg
                 aria-hidden="true"
                 data-history-graph-canvas="true"
-                className="pointer-events-none absolute left-3 top-0 z-[2] overflow-visible"
+                className={clsx("pointer-events-none absolute top-0 z-[2] overflow-visible", compact ? "left-1" : "left-3")}
                 width={graphGeometry.width}
                 height={bodyHeight}
                 viewBox={`0 0 ${graphGeometry.width} ${bodyHeight}`}
@@ -525,9 +557,10 @@ export function HistoryGitGraph({
                 })}
               </svg>
 
-              <HistoryGraphRows {...{ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }} />
+              <HistoryGraphRows {...{ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, rowLimit: progressive ? rowLimit : undefined, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }} />
             </div>
           </div>
+          </HistoryFeedbackProvider>
           </div>
         </div>
       ) : (

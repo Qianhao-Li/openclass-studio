@@ -1,0 +1,469 @@
+"""Automatic multi-call lesson jobs. The model scripts only provide candidate content."""
+
+import json
+
+import pytest
+from openclass_core.models import ChatRequest, TurnDecision
+from openclass_core.services.codex_app_server import CodexTurnCancelledError
+from openclass_core.services.ridoc_learning_sequence import branch_replay
+from openclass_core.services.ridoc_v3 import RidocV3ConflictError, validate_ridoc_v3
+from openclass_core.services.teaching_agent import lesson_jobs
+from openclass_core.services.teaching_agent.arrange_intent import authorization, whole_lesson
+from openclass_core.services.teaching_agent.lesson_jobs import Control, status
+from openclass_core.services.teaching_agent.long_plan import counts
+from test_course_work_v3 import _scope, pair
+from test_lesson_arrangement import _path, _run
+
+
+@pytest.mark.parametrize(
+    "request_text,negative,question",
+    [
+        (
+            "用 openclass-course 生成一整节课，讲解向量",
+            "介绍 openclass-course 的用法",
+            "可以用 openclass-course 生成一整节课吗？",
+        ),
+        (
+            "按课程生成 Skill 制作一节课",
+            "不要按课程生成 Skill 制作一节课",
+            "请评价“按课程生成 Skill 制作一节课”",
+        ),
+        (
+            "Create a complete lesson using openclass-course",
+            "Do not create a complete lesson using openclass-course",
+            "What is openclass-course?",
+        ),
+        ("请生成一整节课，主题是小数", "请生成一个小数练习", "我如何生成一整节课？"),
+    ],
+)
+def test_whole_lesson_requires_explicit_authoring(request_text, negative, question):
+    for message, expected in [(request_text, True), (negative, False), (question, False)]:
+        decision = TurnDecision(
+            intent="learning_need", reason="author", arrangement="add", arrangement_quote=message
+        )
+        req = ChatRequest(message=message, allow_multi_node_edit=True)
+        assert whole_lesson(message) == expected
+        assert bool(authorization(req, decision)) == expected
+        assert not authorization(req.model_copy(update={"allow_multi_node_edit": False}), decision)
+
+
+@pytest.mark.parametrize(
+    "msg,expected",
+    [
+        ("请新增 121 组问答，每组 20 字", (121, None)),
+        ("把前五十组回答都改写，再增加两组追问", (2, 50)),
+        ("修改前 51 个对话节点，并新增 8 个问答节点", (8, 51)),
+        ("Add 60 dialogue turns about room 101", (60, None)),
+        ("Revise 55 answers and add 3 exchanges", (3, 55)),
+        ("第 52 轮回答的结论有问题", (None, None)),
+        ("按 100 元的售价写一节课", (None, None)),
+        ("写 52 字说明三个概念", (None, None)),
+    ],
+)
+def test_count_grounding(msg, expected):
+    assert counts(msg) == expected
+
+
+def _plan(n, changed=(), size=10):
+    return (
+        "plan_lesson",
+        dict(
+            topics=["Definitions", "Working examples", "Practice"],
+            additions=n,
+            revisions=list(changed),
+            per_batch=size,
+        ),
+    )
+
+
+def _append(start, n, board=False):
+    return (
+        "arrange_dialogue",
+        dict(
+            steps=[
+                dict(
+                    prompt=f"Question {i}",
+                    answer=f"Answer {i}",
+                    board_goal=f"Line {i}" if board and i == start else "",
+                )
+                for i in range(start, start + n)
+            ]
+        ),
+    )
+
+
+def _accept():
+    return ("review_lesson", dict(verdict="accept"))
+
+
+def test_121_turns_then_revise_51_and_add_in_the_same_operation(pair, monkeypatch):
+    c, initial, _ = _scope(pair)
+    actions = [_plan(121)] + [_append(i, min(10, 122 - i)) for i in range(1, 122, 10)] + [_accept()]
+    response, teacher, req = _run(pair, monkeypatch, actions, "新增121组问答", "add", "large-121")
+    first = _scope(pair)[1]
+    assert response.lesson_arranged and first.revision != initial.revision
+    assert [n.user_message for n in _path(pair) if n.kind == "M"] == [f"Question {i}" for i in range(1, 122)]
+    assert len(first.package.lessons[c.lesson_id].branches) == 1
+    assert status("owner", c.lesson_id)["status"] == "completed"
+    actions = [_plan(3, range(1, 52))]
+    for i in range(1, 52, 10):
+        actions.append(
+            (
+                "arrange_dialogue",
+                dict(steps=[dict(replace=n, answer=f"Revised {n}") for n in range(i, min(i + 10, 52))]),
+            )
+        )
+    actions.extend([_append(122, 3), _accept()])
+    response, teacher, _ = _run(
+        pair, monkeypatch, actions, "修改前51个对话节点并新增3组问答", "mixed", "large-mixed"
+    )
+    after = _scope(pair)[1]
+    validate_ridoc_v3(after)
+    assert len(after.package.lessons[c.lesson_id].branches) == 2
+    assert all(after.nodes[k] == node for k, node in first.nodes.items())
+    messages = [n for n in _path(pair) if n.kind == "M"]
+    assert len(messages) == 124
+    assert all(n.assistant_message == "Revised " + str(i) for i, n in enumerate(messages[:51], 1))
+    assert [m.assistant_message for m in messages[51:]] == [f"Answer {i}" for i in range(52, 125)]
+    assert teacher.payloads[1]["authorized_originals"][0]["number"] == 1
+    review = teacher.payloads[-1]
+    assert (review["original_turns"], review["planned_changes"]) == (121, 54)
+    assert (review["course_size"], review["unchanged_turns"]) == (124, 70)
+    assert "[final 51, revises original 51]" in review["scope"]["51"]
+    assert "[final 122, new]" in review["scope"]["52"]
+    assert "Answer 52" not in json.dumps(review["scope"])
+
+
+def test_review_follows_insertion_positions_and_excludes_board_stages(pair, monkeypatch):
+    from test_lesson_arrangement import _steps
+
+    _run(pair, monkeypatch, _steps(), "新增两组问答并写板书", "add", "seed-layout", "写板书")
+    monkeypatch.setenv("OPENCLASS_ARRANGEMENT_BATCH_SIZE", "2")
+    actions = [
+        _plan(3, size=2),
+        (
+            "arrange_dialogue",
+            dict(steps=[dict(after=1, prompt="X", answer="Between"), dict(after=0, prompt="Y", answer="Before")]),
+        ),
+        _append(3, 1),
+        _accept(),
+    ]
+    _, teacher, _ = _run(
+        pair, monkeypatch, actions, "新增三组问答，分别在第一组后、开头和末尾", "add", "insert-layout"
+    )
+    review = teacher.payloads[-1]
+    assert review["course_size"] == 5 and review["unchanged_turns"] == 2
+    assert [n.user_message for n in _path(pair) if n.kind == "M"] == ["Y", "First", "X", "Second", "Question 3"]
+    for change, final in enumerate([3, 1, 5], 1):
+        assert f"[final {final}, new]" in review["scope"][str(change)]
+
+
+def test_resume_after_interruption_reuses_dialogue_and_board_without_partial_history(pair, monkeypatch):
+    c, initial, _ = _scope(pair)
+    actions = [
+        _plan(11, size=5),
+        _append(1, 5, True),
+        ("write_stages", dict(markdown=["Stage A"])),
+        _append(6, 5, True),
+    ]
+    with pytest.raises(StopIteration):
+        _run(pair, monkeypatch, actions, "新增11组问答并写板书", "add", "broken", "写板书")
+    assert _scope(pair)[1].revision == initial.revision
+    view = status("owner", c.lesson_id)
+    assert (view["done"], view["batches"], view["board_steps"], view["status"]) == (10, 2, 1, "paused")
+    assert status("owner", initial.package.lesson_order[1]) is None
+    with pytest.raises(RidocV3ConflictError):
+        _run(pair, monkeypatch, [], "/resume-lesson " + "a" * 32, "none", "incorrect")
+    actions = [("write_stages", dict(markdown=["Stage B"])), _append(11, 1), _accept()]
+    response, teacher, _ = _run(pair, monkeypatch, actions, "/resume-lesson " + view["id"], "none", "restart")
+    assert response.lesson_arranged and teacher.payloads[0]["frozen"]["goals"] == ["Line 6"]
+    a = _scope(pair)[1]
+    assert len([n for n in _path(pair) if n.kind == "M"]) == 11
+    doc = branch_replay(a, c.lesson_id)["document"].content_text
+    assert doc.count("Stage A") == 1 and doc.count("Stage B") == 1
+    with pytest.raises(RidocV3ConflictError):
+        _run(pair, monkeypatch, [], "/resume-lesson " + view["id"], "none", "no-replay")
+
+
+def test_pause_then_discard_is_scoped_and_final(pair, monkeypatch):
+    c, a, _ = _scope(pair)
+    base = lesson_jobs.Job.save
+
+    def pause(job, stage):
+        base(job, stage)
+        if job.data["batches"] == 1:
+            view = status("owner", c.lesson_id, Control(id=job.id, action="pause"))
+            assert view["status"] == "pause"
+
+    monkeypatch.setattr(lesson_jobs.Job, "save", pause)
+    with pytest.raises(CodexTurnCancelledError):
+        _run(pair, monkeypatch, [_plan(16), _append(1, 10)], "Add 16 dialogue turns", "add", "paused")
+    view = status("owner", c.lesson_id)
+    assert view["status"] == "paused" and view["done"] == 10
+    with pytest.raises(RidocV3ConflictError):
+        status("owner", a.package.lesson_order[1], Control(id=view["id"], action="discard"))
+    assert not status("owner", c.lesson_id, Control(id=view["id"], action="discard"))
+    assert not status("owner", c.lesson_id)
+    assert _scope(pair)[1].revision == a.revision
+
+
+def test_resume_rejects_changed_revision(pair, monkeypatch):
+    c, a, _ = _scope(pair)
+    with pytest.raises(StopIteration):
+        _run(pair, monkeypatch, [_plan(15), _append(1, 10)], "新增15组问答", "add", "pause-before-conflict")
+    pair[0].commit_turn(
+        owner_user_id="owner",
+        package_id=c.package_id,
+        lesson_id=c.lesson_id,
+        expected_revision=a.revision.value,
+        transaction_id="other",
+        user_message="One",
+        assistant_message="Two",
+    )
+    with pytest.raises(RidocV3ConflictError):
+        _run(pair, monkeypatch, [], "继续课程编排", "none", "conflict")
+    assert _path(pair)[-1].assistant_message == "Two"
+
+
+def test_skill_compiles_lecture_followups_closing_and_rechecks_repair(pair, monkeypatch):
+    c, _, _ = _scope(pair)
+    steps = [
+        dict(prompt="计数", answer="每盒有五张卡片。", kind="lecture"),
+        dict(prompt="两盒是多少张？", answer="两盒共九张。", basis="五张卡片"),
+        dict(prompt="归纳", answer="按每盒数量和盒数相乘。", kind="summary"),
+    ]
+    actions = [
+        _plan(3, size=2),
+        ("arrange_dialogue", dict(steps=steps[:2])),
+        ("arrange_dialogue", dict(steps=steps[2:])),
+        ("review_lesson", dict(verdict="revise", fixes=[dict(index=2, answer="两盒共有十张卡片。")])),
+        _accept(),
+    ]
+    result, teacher, _ = _run(
+        pair, monkeypatch, actions, "用 openclass-course 生成一整节课，讲解计数", "add", "skill"
+    )
+    msgs = [n for n in _path(pair) if n.kind == "M"]
+    assert result.lesson_arranged
+    assert [n.assistant_source for n in msgs] == [
+        "pi_authored_lecture",
+        "pi_authored_followup",
+        "pi_authored_summary",
+    ]
+    assert msgs[0].user_message == "01 · 计数" and msgs[-1].user_message == "本课小结"
+    assert "十张" in msgs[1].assistant_message
+    assert "十张" in json.dumps(teacher.payloads[-1], ensure_ascii=False)
+    assert "openclass-course" == teacher.payloads[0]["skill"]
+
+
+def test_repair_retries_only_the_invalid_increment(pair, monkeypatch):
+    from openclass_core.services.board_change_review import BoardReviewIssue, BoardValidationError
+    from openclass_core.services.teaching_agent import arrange_store
+
+    original = arrange_store.review_board_change
+
+    def fake_review(before, after, **opts):
+        if "Unrendered" in after.content_text:
+            raise BoardValidationError(after, [BoardReviewIssue("visible_latex", "formula needs correction")])
+        return original(before, after, **opts)
+
+    monkeypatch.setattr(arrange_store, "review_board_change", fake_review)
+    steps = _append(1, 2, True)
+    steps[1]["steps"][1]["board_goal"] = "Line 2"
+    result, teacher, _ = _run(
+        pair,
+        monkeypatch,
+        [
+            steps,
+            ("write_stages", dict(markdown=["Stage one", "Unrendered"])),
+            ("write_stages", dict(markdown=["Corrected stage"])),
+        ],
+        "新增两组问答并写板书",
+        "add",
+        "recover-board",
+        "写板书",
+    )
+    assert result.lesson_arranged
+    assert teacher.payloads[-1]["frozen"]["goals"] == ["Line 2"]
+    assert "formula" in teacher.payloads[-1]["frozen"]["validation_error"]["message"]
+    c, a, _ = _scope(pair)
+    text = branch_replay(a, c.lesson_id)["document"].content_text
+    assert text.count("Stage one") == 1 and "Corrected stage" in text and "Unrendered" not in text
+
+
+def test_abandoned_process_cannot_keep_the_lease_or_publish_part_of_a_course(pair, monkeypatch):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    c, a, _ = _scope(pair)
+    with pytest.raises(StopIteration):
+        _run(pair, monkeypatch, [_plan(11), _append(1, 10)], "新增11组问答", "add", "abort")
+    path, scope = lesson_jobs._location(c.store, "owner", c.package_id, c.lesson_id)
+    code = """import sys,os
+from pathlib import Path
+from openclass_core.services.teaching_agent.lesson_jobs import _lock,_database
+p=Path(sys.argv[1])
+f=_lock(p,sys.argv[2])
+assert f is not None
+with _database(p) as db:
+    db.execute("UPDATE lesson_arrangement SET status='running' WHERE scope=?",(sys.argv[2],))
+os._exit(37)
+"""
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    child = subprocess.run([sys.executable, "-B", "-c", code, str(path), scope], env=env, timeout=30)
+    assert child.returncode == 37
+    d = status("owner", c.lesson_id)
+    assert d["status"] == "paused" and d["done"] == 10 and a.revision == _scope(pair)[1].revision
+    _run(pair, monkeypatch, [_append(11, 1), _accept()], "继续课程编排", "none", "recover-after-process")
+    assert len([n for n in _path(pair) if n.kind == "M"]) == 11
+
+
+def test_skill_reads_only_explicitly_requested_board_passages(pair, monkeypatch):
+    steps = [
+        dict(prompt="Value", answer="The saved price is ten.", kind="lecture"),
+        dict(prompt="Recap", answer="Apply this unit price.", kind="summary"),
+    ]
+    actions = [
+        ("read_passage", dict(number=1)),
+        ("deliver_candidate", dict(version=0, passages=[1])),
+        _plan(2),
+        ("arrange_dialogue", dict(steps=steps)),
+        _accept(),
+    ]
+    result, teacher, _ = _run(
+        pair, monkeypatch, actions, "根据当前板书用 openclass-course 生成一整节课", "add", "from-board"
+    )
+    assert result.lesson_arranged
+    assert all("A price 10." in str(x["authorized_board_excerpts"]) for x in teacher.payloads[2:])
+    assert all("B price 10." not in str(x) for x in teacher.payloads)
+
+
+def test_skill_source_visibility_is_bound_to_the_saved_assignment(pair, monkeypatch):
+    from types import SimpleNamespace
+
+    from openclass_core.models import SourceQueryRef, SourceQueryScope
+    from openclass_core.services.codex_app_server import CodexAppServerError
+    from openclass_core.services.teaching_agent import lesson_materials
+
+    scope = SourceQueryScope(
+        mode="source", refs=[SourceQueryRef(source_ingestion_id="source", source_content_hash="b" * 64)]
+    )
+    req = ChatRequest(
+        message="用 openclass-course 生成一整节课", allow_multi_node_edit=True, source_query_scope=scope
+    )
+    decision = TurnDecision(
+        intent="learning_need", reason="sources", arrangement="add", arrangement_quote=req.message
+    )
+    assert authorization(req, decision) == "add"
+    state = SimpleNamespace(data=dict(skill=True, message=req.message), save=lambda stage: None)
+    with pytest.raises(CodexAppServerError):
+        lesson_materials.resolve(state, req, None, None, None)
+    assert state.data["source_scope"] == scope.model_dump(mode="json")
+    assert not state.data["display"]
+    assert lesson_materials.display_rule("不显示资料出处") == "hide"
+    assert lesson_materials.display_rule("显示全部来源") == "show"
+
+
+@pytest.mark.parametrize(
+    "msg,action,rows,want",
+    [
+        ("改写第1到第52组问答", "revise", 78, (0, 52)),
+        ("将第3到第55组回答依次修改，并补充十组追问", "mixed", 80, (10, 53)),
+        ("Revise all 62 dialogue turns", "revise", 62, (0, 62)),
+        ("修改所有问答", "revise", 52, (0, 52)),
+        ("在第52轮后再新增3组对话", "add", 53, (3, 0)),
+        ("给第50组问答算出35元的单价", "revise", 70, (0, None)),
+        ("把第1个回答里的2到52换成实际区间", "revise", 80, (0, None)),
+    ],
+)
+def test_numeric_ranges_are_not_standalone_positions_or_example_values(msg, action, rows, want):
+    from openclass_core.services.teaching_agent.long_plan import targets
+
+    assert targets(msg, action, rows) == want
+
+
+def test_51_board_stages_can_cross_multiple_batches(pair, monkeypatch):
+    from openclass_core.services.teaching_agent import arrange_store
+
+    # Rendering is independently covered with real Chromium on live lesson content.
+    monkeypatch.setattr(arrange_store, "review_board_change", lambda before, after, **kw: after)
+    actions = [_plan(51)]
+    for i in range(1, 52, 10):
+        ids = range(i, min(i + 10, 52))
+        seq = [dict(prompt=f"Step {n}", answer=f"Result {n}", board_goal=f"Line {n}") for n in ids]
+        actions.extend(
+            [
+                ("arrange_dialogue", dict(steps=seq)),
+                ("write_stages", dict(markdown=[f"Line {n}." for n in ids])),
+            ]
+        )
+    actions.append(_accept())
+    _run(pair, monkeypatch, actions, "新增51组问答并逐步写板书", "add", "large-board", "逐步写板书")
+    path = _path(pair)
+    assert [n.kind for n in path] == ["C"] + ["M", "C"] * 51
+    for i in range(1, 102, 2):
+        assert path[i].transaction_id == path[i + 1].transaction_id
+        assert path[i].document_ref == path[i + 1].before_document_ref
+    c, a, _ = _scope(pair)
+    assert "Line 51." in branch_replay(a, c.lesson_id)["document"].content_text
+
+
+@pytest.mark.parametrize(
+    "msg,expected",
+    [
+        ("每批写一到两条关键结论", (1, 2)),
+        ("每批最多写2条板书", (0, 2)),
+        ("每批新增3个板书节点", (3, 3)),
+        ("每批写8组问答", None),
+        ("写两条板书", None),
+        ("每个回答不超过 65 字", None),
+        ("每批写一篇讲稿", None),
+        ("每组回答要配合板书", None),
+        ("每批应解释三种方法", None),
+    ],
+)
+def test_board_frequency_is_explicit_and_distinct_from_dialogue_count(msg, expected):
+    from openclass_core.services.teaching_agent.long_plan import board_frequency
+
+    assert board_frequency(msg) == expected
+
+
+def test_retry_an_overfull_board_batch_without_an_extra_commit(pair, monkeypatch):
+    c, initial, _ = _scope(pair)
+    actions = [_plan(4, size=2)]
+    for i in (1, 3):
+        bad = _append(i, 2, True)
+        bad[1]["steps"][1]["board_goal"] = "Excess"
+        actions.extend([bad, _append(i, 2, True), ("write_stages", {"markdown": [f"Line {i}"]})])
+    actions.append(_accept())
+    monkeypatch.setenv("OPENCLASS_ARRANGEMENT_BATCH_SIZE", "2")
+    resp, teacher, _ = _run(
+        pair, monkeypatch, actions, "新增4组问答，每批写1条板书", "add", "quota", "写1条板书"
+    )
+    assert resp.lesson_arranged
+    assert [n.kind for n in _path(pair)] == ["C", "M", "C", "M", "M", "C", "M"]
+    assert any("board_goal_count" in str(p) for p in teacher.payloads)
+
+
+def test_board_reviewer_keeps_the_original_stage_and_facts_during_targeted_repair(pair, monkeypatch):
+    monkeypatch.setenv("OPENCLASS_ARRANGEMENT_BATCH_SIZE", "2")
+    actions = [
+        _plan(3, size=2),
+        _append(1, 2, True),
+        ("write_stages", dict(markdown=["The ticket costs 30 USD."])),
+        _append(3, 1),
+        (
+            "review_lesson",
+            dict(verdict="revise", fixes=[dict(index=1, board_goal="Correct the currency to EUR.")]),
+        ),
+        ("write_stages", dict(markdown=["The ticket costs 30 EUR."])),
+        _accept(),
+    ]
+    resp, teacher, _ = _run(
+        pair, monkeypatch, actions, "新增3组问答并写板书", "add", "stage-source", "写板书"
+    )
+    assert resp.lesson_arranged
+    assert teacher.payloads[-2]["frozen"]["original_increments"] == ["The ticket costs 30 USD."]
+    c, a, _ = _scope(pair)
+    assert "30 EUR" in branch_replay(a, c.lesson_id)["document"].content_text

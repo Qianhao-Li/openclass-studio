@@ -13,7 +13,7 @@ def project(attempts, now=None, timezone_name="UTC"):
     independent_dates, questions = set(), set()
     evidence = []
     for row in attempts:
-        if row["result"] in {"pending", "void"}:
+        if row["result"] in {"pending", "void"} or row["method"] == "step":
             continue
         at = datetime.fromisoformat(row["answered_at"])
         independent = (

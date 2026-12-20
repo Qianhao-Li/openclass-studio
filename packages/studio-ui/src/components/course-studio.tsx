@@ -1,14 +1,15 @@
 "use client";
 
-import clsx from "clsx";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { StudioPanelGrid } from "./course-studio/studio-panel-grid";
+import { flushSync } from "react-dom";
+import { useRef, useState } from "react";
 
 import { useStudioHost } from "../contexts/studio-host-context";
 import { HistoryStudioLeaveDialog } from "./course-studio/history-studio-leave-dialog";
 import { BoardEditorPanel } from "./course-studio/board-editor-panel";
 import { CourseStudioChatSidebar } from "./course-studio/chat-sidebar";
 import { CourseStudioPageShell } from "./course-studio/course-studio-page-shell";
-import { LearningEntry } from "./learner/launch";
+import { CourseReviewDialog } from "./learner/course-review-dialog";
 import { StudioWorkspaceEntry } from "./course-studio/studio-workspace-entry";
 import { HistoryNodeDeletionDialog } from "./course-studio/history-node-deletion-dialog";
 import type { FormulaInkEditorSubmitPayload } from "./course-studio/word-board-editor";
@@ -31,7 +32,8 @@ import {
   applySourceReferenceToComposerState,
   sourceQueryScopeFromComposer,
 } from "./course-studio/source-query-scope";
-import { CourseStudioSidePanel, type CourseStudioSidebarTab } from "./course-studio/studio-side-panel";
+import { createStudioSidebar } from "../hooks/course-studio/use-studio-sidebar";
+import { CourseStudioSidePanel } from "./course-studio/studio-side-panel";
 import { studioDocumentTransfers } from "../lib/studio-document-transfers";
 import { useInterfaceLanguage } from "../contexts/interface-language-context";
 import { useBoardDraft } from "../hooks/course-studio/use-board-draft";
@@ -55,7 +57,7 @@ import type { RealtimeToolStatusUpdate } from "../hooks/course-studio/codex-live
 import { useRealtimeVoice } from "../hooks/course-studio/use-realtime-voice";
 import { useWorkspaceActions } from "../hooks/course-studio/use-workspace-actions";
 import { useStudioLifecycle } from "../hooks/course-studio/use-studio-lifecycle";
-import { useResizablePanelWidth } from "../hooks/use-resizable-panel-width";
+import { useStudioPanels } from "../hooks/course-studio/use-studio-panels";
 import type {
   AIModelOption,
   BoardFocusRef,
@@ -66,15 +68,6 @@ import type {
   RealtimeToolCallResponse,
   SelectionRef,
 } from "../types";
-
-const CHAT_PANEL_WIDTH_STORAGE_KEY = "openclass:studio:chat-panel-width";
-const CHAT_PANEL_DEFAULT_WIDTH = 380;
-const CHAT_PANEL_MIN_WIDTH = 300;
-const CHAT_PANEL_MAX_WIDTH = 640;
-const RIGHT_SIDEBAR_WIDTH_STORAGE_KEY = "openclass:studio:right-sidebar-width";
-const RIGHT_SIDEBAR_DEFAULT_WIDTH = 360;
-const RIGHT_SIDEBAR_MIN_WIDTH = 280;
-const RIGHT_SIDEBAR_MAX_WIDTH = 900;
 
 export function CourseStudio(props: CourseStudioProps = {}) {
   const context: StudioContext = props.studioContext ?? (props.repositoryId ? { kind: "repository", repositoryId: props.repositoryId } : { kind: "workspace" });
@@ -87,9 +80,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   const reviewOperationBusy = useCoursePrReview()?.operationBusy ?? false;
   const { texts: txt } = useInterfaceLanguage();
   const studioTexts = txt.studio;
-  const mainContainerRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const chatScrollEndRef = useRef<HTMLDivElement | null>(null);
 
   const workspace = useCourseWorkspace(repositoryId, initialCoursePackage);
   const {
@@ -130,40 +121,23 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     focus: BoardFocusRef;
   } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [topCollapsed, setTopCollapsed] = useState(false);
-  const [rightSidebarOpen, setRightSidebarOpen] = useState(studioContext.kind === "review");
+  const [creatingIn, setCreatingIn] = useState<Pick<CoursePackage, "id" | "ridoc_revision"> | null>(null);
+  const [sidebar] = useState(() => createStudioSidebar(studioContext.kind === "review"));
   const {
-    width: chatPanelWidth,
-    isResizing: isChatPanelResizing,
-    dragHandleProps: chatPanelResizeHandleProps,
-  } = useResizablePanelWidth({
-    storageKey: CHAT_PANEL_WIDTH_STORAGE_KEY,
-    defaultWidth: CHAT_PANEL_DEFAULT_WIDTH,
-    minWidth: CHAT_PANEL_MIN_WIDTH,
-    maxWidth: CHAT_PANEL_MAX_WIDTH,
-    label: "Adjust Chatbot width",
-  });
-  const {
-    width: rightSidebarWidth,
-    isResizing: isRightSidebarResizing,
-    dragHandleProps: rightSidebarResizeHandleProps,
-  } = useResizablePanelWidth({
-    storageKey: RIGHT_SIDEBAR_WIDTH_STORAGE_KEY,
-    defaultWidth: RIGHT_SIDEBAR_DEFAULT_WIDTH,
-    minWidth: RIGHT_SIDEBAR_MIN_WIDTH,
-    maxWidth: RIGHT_SIDEBAR_MAX_WIDTH,
-    dragDirection: "grow-left",
-    label: "Adjust course workbench auxiliary width",
-  });
-  const [sidebarTab, setSidebarTab] = useState<CourseStudioSidebarTab>("history");
+    mobile, topCollapsed, setTopCollapsed, chatCollapsed, setChatCollapsed,
+  } = useStudioPanels(activeLesson?.id);
   function clearPendingHistoricalForkState(lessonId: string) {
     updateLessonComposerState(lessonId, (current) => ({
       ...current,
       pendingHistoricalFork: null,
     }));
   }
+  // A different lesson may already have loaded the new file revision.
+  const awaitingFolderRevision = creatingIn !== null && creatingIn.id === coursePackage?.id &&
+    creatingIn.ridoc_revision === coursePackage.ridoc_revision;
   const boardDraft = useBoardDraft({
     repositoryId,
+    awaitingFolderRevision,
     formatReviewModel: textModelReady ? selectedTextModel : null,
     storageKind: coursePackage?.storage_kind, ridocRevision: coursePackage?.ridoc_revision,
     activeLesson,
@@ -327,6 +301,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     updateLessonComposerState,
     sourceQueryScope,
     clearSelection: clearTurnSelection,
+    endPassagePreview: boardDraft.exitPreviewToLesson,
     setStreamingDocumentPreview: boardDraft.setStreamingDocumentPreview,
     preserveReviewDraft: boardDraft.preserveReviewDraft,
     onTransientBoardFocusChange: (lessonId, focus) => {
@@ -427,11 +402,6 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     lessonId: activeLesson?.id ?? null,
     messages: activeMessages,
   });
-
-  const latestDisplayedMessage = displayedMessages[displayedMessages.length - 1];
-  useEffect(() => {
-    chatScrollEndRef.current?.scrollIntoView({ block: "end" });
-  }, [activeLesson?.id, displayedMessages.length, latestDisplayedMessage?.content, isChatBusy]);
 
   const realtimeTeachingFocus =
     realtimeTeachingFocusState && realtimeTeachingFocusState.lessonId === activeLesson?.id
@@ -584,6 +554,10 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     setSelectionPopover(null);
     // Focus the mounted composer while handling the reference. A later animation
     // frame can otherwise take focus back from the learner's next toolbar action.
+    if (chatCollapsed || (mobile && sidebar.isOpen())) flushSync(() => {
+      setChatCollapsed(false);
+      if (mobile) sidebar.show(false);
+    });
     chatInputRef.current?.focus();
   }
 
@@ -600,11 +574,10 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     setSelection(normalizedSelection);
     setSelectionPopover(null);
     setGeometryReference({ ...normalizedSelection });
-    setSidebarTab("geometry");
-    setRightSidebarOpen(true);
+    sidebar.show(true, "geometry");
   }
 
-  function applySourceReference(sourceReference: SelectionRef) {
+  async function applySourceReference(sourceReference: SelectionRef) {
     if (
       sourceReference.kind !== "source" ||
       !sourceReference.source_ingestion_id ||
@@ -612,6 +585,9 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     ) {
       return;
     }
+    if (mobile && sidebar.isOpen() && !(await historyOrder.guardNavigation())) return;
+    if (chatCollapsed) setChatCollapsed(false);
+    if (mobile) sidebar.show(false);
     setSelection(sourceReference);
     setSelectionPopover(null);
     updateActiveLessonComposerState((current) =>
@@ -622,7 +598,10 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     });
   }
 
-  function applyAllReadySourcesReference() {
+  async function applyAllReadySourcesReference() {
+    if (mobile && sidebar.isOpen() && !(await historyOrder.guardNavigation())) return;
+    if (chatCollapsed) setChatCollapsed(false);
+    if (mobile) sidebar.show(false);
     setSelection(null);
     setSelectionPopover(null);
     updateActiveLessonComposerState((current) => ({
@@ -668,7 +647,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   const { adjustComposerHeight } = useStudioLifecycle({
     chatInputRef, chatInput, selectionExcerpt: composerSelection?.excerpt,
     mergeActive: lessonMerge.isActive,
-    openMergeHistory: () => { setSidebarTab("history"); setRightSidebarOpen(true); },
+    openMergeHistory: () => sidebar.show(true, "history"),
   });
 
   function resetTransientUi() {
@@ -684,7 +663,12 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
 
   const workspaceActions = useWorkspaceActions({
     repositoryId,
+    openLessons,
+    refreshCoursePackage: applyWorkspaceCoursePackage,
     coursePackage,
+    getCoursePackageSnapshot: workspace.getCoursePackageSnapshot,
+    getDraftVersion: boardDraft.getDraftVersion,
+    setCreatingIn,
     activeLesson,
     lessonMap,
     flushAutoSave,
@@ -731,6 +715,22 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
 
   if (!coursePackage) return <StudioWorkspaceEntry empty={workspace.isEmptyWorkspace} error={error} onReload={workspace.reload} />;
 
+  async function prepareRestore() {
+    if (readOnly || studioContext.kind !== "workspace" || busyAction || isChatBusy || voiceActive ||
+        lessonMerge.isActive || historyOrder.pending || historyOrder.lockOfficialWrites ||
+        historicalFork.pendingFork || isPreviewMode || isDraftPreviewMode) {
+      throw new Error("Finish the current operation and return to the live board before restoring a course.");
+    }
+    // A restore reopens a file. Unsent messages and attachments are kept only in this editor.
+    if (Object.values(workspace.lessonComposerStates).some(item =>
+      item.chatInput.trim() || item.composerAttachments.length || item.waitingQueue.length)) {
+      throw new Error("An unsent message or attachment is still open. Finish your draft before restoring a course.");
+    }
+    if (!(await flushAutoSave("restore"))) {
+      throw new Error("Save the current board before restoring a course. Your draft is still open.");
+    }
+  }
+
   const workspaceTitle = coursePackage.is_standalone ? null : coursePackage.title;
   const sourcePackageId = repositoryId
     ? `repo__${repositoryId}__${coursePackage.id}`
@@ -756,18 +756,23 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     <CourseStudioPageShell
       texts={studioTexts}
       workspaceTitle={workspaceTitle}
+      mobile={mobile}
       topCollapsed={topCollapsed}
-      rightSidebarOpen={rightSidebarOpen}
+      sidebar={sidebar}
       error={error}
       tabs={lessonTabs}
-      learningAction={activeLesson && studioContext.kind === "workspace" && !readOnly && <LearningEntry key={activeLesson.id} lesson={activeLesson.id} model={textModelReady ? selectedTextModel : null} />}
-      accountMenu={host.renderAccountMenu?.(navigation) ?? host.accountMenu}
+      accountMenu={host.renderAccountMenu?.(navigation, activeLesson?.id, textModelReady ? selectedTextModel : null, prepareRestore) ?? host.accountMenu}
       selectionPopover={selectionPopoverNode}
       onReturnHome={() => void navigation.returnHome()}
       onTopCollapsedChange={setTopCollapsed}
-      onRightSidebarOpenChange={async (open) => { if (open || await historyOrder.guardNavigation()) setRightSidebarOpen(open); }}
+      onRightSidebarOpenChange={open => void sidebar.change(open, sidebar.get().tab, historyOrder.guardNavigation)}
       onClearError={() => setError(null)}
     >
+      {awaitingFolderRevision && boardDraft.isDocumentDirty &&
+        <p role="status" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-1 text-xs text-amber-900">
+          {studioTexts.unsavedChanges}
+        </p>}
+      {activeLesson && studioContext.kind === "workspace" && !readOnly && <CourseReviewDialog key={activeLesson.id} lesson={activeLesson.id} model={textModelReady ? selectedTextModel : null} />}
       {host.collaborationChrome?.(navigation)}
       {!activeLesson || !displayedDocument ? (
         <StudioEmptyState texts={studioTexts} creating={busyAction === "generate"}
@@ -782,26 +787,14 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
         onCancel={historyDeletion.cancel}
         onConfirm={historyDeletion.confirm}
       />
-      <div
-        ref={mainContainerRef}
-        style={
-          {
-            "--chat-panel-width": `${chatPanelWidth}px`,
-            "--right-sidebar-width": `${rightSidebarWidth}px`,
-          } as CSSProperties
-        }
-        className={clsx(
-          "grid min-h-0 flex-1 grid-cols-[var(--chat-panel-width)_minmax(0,1fr)] overflow-hidden transition-[grid-template-columns]",
-          isChatPanelResizing || isRightSidebarResizing ? "duration-0" : "duration-300",
-          rightSidebarOpen && "xl:grid-cols-[var(--chat-panel-width)_minmax(0,1fr)_var(--right-sidebar-width)]"
-        )}
-      >
+      <StudioPanelGrid mobile={mobile} chatCollapsed={chatCollapsed} sidebar={sidebar}>
         <CourseStudioChatSidebar
           readOnly={readOnly}
           attachmentsDisabled={readOnly || reviewOperationBusy}
           packageId={sourcePackageId}
-          resizeHandleProps={chatPanelResizeHandleProps}
-          isResizing={isChatPanelResizing}
+          panel={{
+            mobile, collapsed: chatCollapsed, onCollapsedChange: setChatCollapsed,
+          }}
           clarityBarTone={clarityBarTone}
           clarityStatus={clarityStatus}
           activeLesson={activeLesson}
@@ -819,7 +812,6 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           activeRequirementSheet={activeRequirements}
           currentNeedPending={currentNeedPending}
           latestBoardDecision={latestBoardDecision}
-          chatScrollEndRef={chatScrollEndRef}
           chatInputRef={chatInputRef}
           remoteAudioRef={remoteAudioRef}
           modelCatalog={modelCatalog}
@@ -838,6 +830,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           composerSelection={composerSelection}
           composerSelections={composerSelections}
           sourceQuerySelections={sourceQuerySelections}
+          hasSourceScope={Boolean(sourceQueryScope)}
           sourceQueryAllReady={sourceQueryAllReady}
           includeSelectionInPrompt={includeSelectionInPrompt}
           onApplySelection={applySelection}
@@ -878,6 +871,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
         />
 
         <BoardEditorPanel
+          packageId={sourcePackageId}
           readOnly={readOnly || reviewOperationBusy || historyOrder.lockOfficialWrites || Boolean(lessonMerge.session?.event_plan) || historicalForkTransitioning || Boolean(historyDeletion.preview) || historyDeletion.phase !== "idle" || Boolean(busyAction?.startsWith("document-history-"))}
           activeLesson={activeLesson}
           document={lessonPackage.isPlaybackActive ? displayedDocument : historyOrder.displayedDocument ?? displayedDocument}
@@ -910,12 +904,9 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           readOnly={readOnly}
           historyInteractionLocked={reviewOperationBusy || Boolean(historicalFork.pendingFork) || historicalForkTransitioning || Boolean(busyAction) || isChatBusy || voiceActive}
           sourcesDisabled={readOnly || reviewOperationBusy}
-          open={rightSidebarOpen}
-          resizeHandleProps={rightSidebarResizeHandleProps}
-          isResizing={isRightSidebarResizing}
-          sidebarTab={sidebarTab}
-          onSidebarTabChange={async (tab) => { if (tab === "history" || await historyOrder.guardNavigation()) setSidebarTab(tab); }}
-          onClose={async () => { if (await historyOrder.guardNavigation()) setRightSidebarOpen(false); }}
+          sidebar={sidebar}
+          onSidebarTabChange={tab => void sidebar.change(true, tab, historyOrder.guardNavigation)}
+          onClose={() => void sidebar.change(false, sidebar.get().tab, historyOrder.guardNavigation)}
           activeLesson={activeLesson}
           packageId={coursePackage.id}
           storageKind={coursePackage.storage_kind}
@@ -998,7 +989,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           onSpeechVoiceChange={chatSpeech.selectVoice}
           onSpeechRateChange={chatSpeech.selectSpeechRate}
         />
-      </div>
+      </StudioPanelGrid>
       </>}
     </CourseStudioPageShell>
   );

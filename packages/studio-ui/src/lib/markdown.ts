@@ -568,8 +568,30 @@ export function markdownToHtml(contentText: string, options: MarkdownRenderOptio
   return renderMarkdown(contentText, boardMarkdownRenderer, options);
 }
 
+// Keep top-level indented excerpts literal, including lines that resemble math or Markdown.
+// Use the parser's original line ranges before paragraph normalization can alter the excerpt.
+function renderChatExcerpts(source: string, render: (text: string) => string) {
+  if (!/^(?: {4}| {0,3}\t)/m.test(source)) return render(source);
+  const lines = source.split(/\r\n?|\n/);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (const token of createParser().parse(source, {})) {
+    if (token.type !== "code_block" || token.level !== 0 || !token.map) continue;
+    const [start, end] = token.map;
+    const before = lines.slice(cursor, start).join("\n");
+    if (before.trim()) parts.push(render(before));
+    const excerpt = escapeHtml(token.content.replace(/\n$/, ""));
+    parts.push(`<pre class="whitespace-pre-wrap rounded-md bg-black/5 p-3 text-sm [overflow-wrap:anywhere]">${excerpt}</pre>`);
+    cursor = end;
+  }
+  if (!cursor) return render(source);
+  const rest = lines.slice(cursor).join("\n");
+  if (rest.trim()) parts.push(render(rest));
+  return parts.join("");
+}
+
 export function markdownToChatHtml(contentText: string, options: MarkdownRenderOptions = {}) {
-  return renderMarkdown(contentText, chatMarkdownRenderer, options);
+  return renderChatExcerpts(contentText, text => renderMarkdown(text, chatMarkdownRenderer, options));
 }
 
 export function streamingMarkdownToHtml(contentText: string) {

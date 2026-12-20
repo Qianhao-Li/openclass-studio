@@ -74,7 +74,7 @@ class SourceRetrievalService:
             google_service = self.google_service or get_google_source_service(store=self.evidence_store, structure_store=self.structure_store)
 
         def original_batches():
-            yield from self._iter_pdf_inputs(owner_user_id=owner_user_id, package_id=package_id, scope=scope, sources=pdf_sources, is_cancelled=is_cancelled)
+            yield from self._iter_pdf_inputs(owner_user_id=owner_user_id, package_id=package_id, scope=scope, sources=pdf_sources, is_cancelled=is_cancelled, authorization=authorization)
             if google_sources:
                 from openclass_core.services.source_content_retrieval import iter_original_content_batches
                 google_ids = {source.id for source in google_sources}
@@ -107,7 +107,7 @@ class SourceRetrievalService:
         ensure_access_allowed()
         return result
 
-    def _iter_pdf_inputs(self, *, owner_user_id: str, package_id: str, scope: SourceQueryScope, sources: list[SourceIngestionRecord], is_cancelled: Callable[[], bool] | None) -> tuple[list[RetrievalEvidence], list[str], list[dict[str, Any]]]:
+    def _iter_pdf_inputs(self, *, owner_user_id: str, package_id: str, scope: SourceQueryScope, sources: list[SourceIngestionRecord], is_cancelled: Callable[[], bool] | None, authorization: str) -> tuple[list[RetrievalEvidence], list[str], list[dict[str, Any]]]:
         """Keep every authorized original PDF page out of text/chunk retrieval."""
         for source in sources:
             refs = [ref for ref in scope.refs if ref.source_ingestion_id == source.id]
@@ -143,7 +143,9 @@ class SourceRetrievalService:
                 from openclass_core.services.source_range_reader import iter_source_range_for_ai
                 from openclass_core.services.source_content_contract import SourceReadResult
                 try:
-                    for result in iter_source_range_for_ai(owner_user_id=owner_user_id, package_id=package_id, source=source, structure=structure, chapter=chapter, selection=selection, is_cancelled=is_cancelled):
+                    for result in iter_source_range_for_ai(owner_user_id=owner_user_id, package_id=package_id, source=source, structure=structure, chapter=chapter, selection=selection, is_cancelled=is_cancelled,
+                            allow_pdf_context=(authorization == "explicit" and source_scope_kind == "page_range"
+                                and not ref.source_chapter_id and ref.pdf_context != "strict")):
                         if not result.preserve_image_bytes or not result.image_inputs:
                             raise SourceRetrievalError('The original PDF pages have no actual image carrier.')
                         manifest = [{**entry, 'source_id': source.id, 'source_range': {'kind': 'pdf_pages', 'start': entry['physical_page'], 'end': entry['physical_page']}} for entry in result.image_manifest]

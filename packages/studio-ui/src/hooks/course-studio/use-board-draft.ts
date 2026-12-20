@@ -42,6 +42,7 @@ type AutoSavedPackageResult = {
 
 type UseBoardDraftOptions = {
   repositoryId?: string | null;
+  awaitingFolderRevision: boolean;
   formatReviewModel?: AIModelSelection | null;
   storageKind?: "legacy" | "ridoc";
   ridocRevision?: string | null;
@@ -223,6 +224,7 @@ function wouldFlattenRenderedDocument(
 
 export function useBoardDraft({
   repositoryId,
+  awaitingFolderRevision,
   formatReviewModel,
   storageKind = "legacy",
   ridocRevision = null,
@@ -1031,7 +1033,8 @@ export function useBoardDraft({
   }, [api, flushAutoSave, repositoryId, setBusyAction, setError]);
 
   const scheduleAutoSaveEffectEvent = useEffectEvent(() => {
-    scheduleAutoSave("debounce");
+    // A creation receipt must not retry a failed explicit save.
+    if (autoSaveStatus === "pending") scheduleAutoSave("debounce");
   });
 
   const clearAutoSaveTimerEffectEvent = useEffectEvent(() => {
@@ -1043,7 +1046,9 @@ export function useBoardDraft({
   }, [activeLesson]);
 
   useEffect(() => {
-    if (!isDocumentDirty || isPreviewing) {
+    // A new page changes the file revision. Defer only the timer and leave
+    // explicit saves, navigation checks and unload protection active.
+    if (!isDocumentDirty || isPreviewing || awaitingFolderRevision) {
       clearAutoSaveTimerEffectEvent();
       return;
     }
@@ -1051,7 +1056,7 @@ export function useBoardDraft({
     return () => {
       clearAutoSaveTimerEffectEvent();
     };
-  }, [activeLesson?.id, draftDocument, isDocumentDirty, isPreviewing]);
+  }, [activeLesson?.id, draftDocument, isDocumentDirty, isPreviewing, awaitingFolderRevision]);
 
   return {
     draftDocument,
@@ -1070,6 +1075,7 @@ export function useBoardDraft({
     setStreamingDocumentPreview,
     flushAutoSave,
     getLatestRidocRevision,
+    getDraftVersion: () => documentDraftVersionRef.current,
     flushAutoSaveWithBeacon,
     handleLocalDocumentChange,
     markStructureRemovalIntent,

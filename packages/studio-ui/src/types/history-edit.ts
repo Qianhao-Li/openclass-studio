@@ -21,7 +21,7 @@ export interface HistoryEditSession {
   draft_history: RidocHistoryPage;
 }
 export interface HistoryDocumentReference { $history_document_ref: string; }
-type EncodedHistoryDocuments<T> = T extends BoardDocument ? HistoryDocumentReference
+export type EncodedHistoryDocuments<T> = T extends BoardDocument ? HistoryDocumentReference
   : T extends Array<infer Item> ? Array<EncodedHistoryDocuments<Item>>
   : T extends object ? { [Key in keyof T]: EncodedHistoryDocuments<T[Key]> } : T;
 export type HistoryEditCleanSession = Omit<HistoryEditSession, "draft_course_package" | "draft_history"> & {

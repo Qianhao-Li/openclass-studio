@@ -1,0 +1,174 @@
+.word-editor__content:has(> [data-oc-flow="2"]) {
+  column-count: 2;
+}
+.word-editor__page .word-editor__content {
+  column-gap: var(--oc-gutter, 44px);
+}
+.word-editor__content > [data-oc-flow="1"],
+.word-editor__page:not(.word-editor__page--columns-2)
+  .word-editor__content:has(> [data-oc-flow="2"])
+  > :not([data-oc-flow]) {
+  column-span: all;
+}
+.word-editor__content > [data-flow-break="column"] {
+  break-before: column;
+}
+.word-editor__content > [data-flow-break="page"] {
+  break-before: page;
+}
+.word-editor__content > [data-guard-lines] {
+  widows: 2;
+  orphans: 2;
+}
+.oc-layout-tools {
+  display: grid;
+  gap: 14px;
+}
+.oc-layout-tools nav,
+.oc-layout-row,
+.oc-layout-tools button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.oc-layout-tools fieldset {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.oc-layout-tools .oc-layout-row :is(strong, span) {
+  flex: 1 1 10rem;
+  overflow-wrap: anywhere;
+}
+.oc-layout-row input:not([type="file"]) {
+  flex: 1 1 9rem;
+  width: 9rem;
+  min-width: 0;
+}
+.oc-layout-row label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.oc-layout-tools [role="status"]:empty {
+  display: none;
+}
+.oc-layout-tools small {
+  color: var(--ink);
+  opacity: 0.78;
+}
+.oc-layout-global {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.oc-layout-global input,
+.oc-layout-global select {
+  width: 100%;
+}
+.oc-layout-global button {
+  width: fit-content;
+}
+
+.oc-author-dialog {
+  --sheet: white;
+  --line: #dedede;
+  --ink: #172033;
+  --hint: #eef1f4;
+  background: var(--sheet);
+  color: var(--ink);
+}
+.oc-author-dialog {
+  width: min(460px, 95vw);
+  max-height: 88dvh;
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 24px 70px #0002;
+  overflow: auto;
+  font-size: 14px;
+  line-height: 1.55;
+  text-align: start;
+  white-space: normal;
+  overscroll-behavior: contain;
+}
+.oc-author-dialog.oc-wide {
+  width: min(830px, 96vw);
+}
+.oc-author-dialog::backdrop {
+  background: rgb(12 26 45 / 40%);
+}
+.oc-panel-inner {
+  padding: 18px 21px;
+}
+.oc-author-dialog header,
+.oc-author-dialog footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.oc-author-dialog header {
+  margin-bottom: 14px;
+}
+.oc-author-dialog strong {
+  font-size: 17px;
+}
+.oc-author-dialog footer {
+  margin-top: 16px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.oc-author-dialog button {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--ink);
+  background: var(--sheet);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.oc-author-dialog button:hover {
+  background: var(--hint);
+}
+.oc-author-dialog button.primary,
+.oc-author-dialog button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--sheet);
+}
+.oc-author-dialog button:disabled,
+.oc-findbar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.oc-author-dialog p {
+  margin: 10px 0;
+  color: var(--muted, #64748b);
+  font-size: 13px;
+}
+.oc-author-dialog label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.oc-author-dialog :is(input:not([type="checkbox"]), textarea, select) {
+  width: 100%;
+  font-size: 14px;
+  height: 36px;
+  padding: 6px 9px;
+}
+.oc-author-dialog textarea {
+  height: auto;
+  resize: vertical;
+}

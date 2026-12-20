@@ -7,11 +7,14 @@ from contextvars import copy_context
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from time import perf_counter
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 from fastapi.responses import StreamingResponse
+from openclass_core.services.chat_stream_transport import chat_stream_response, final_payload
+from openclass_core.services.lesson_access import authorize_lesson
 from openclass_core.models import AgentActivityEvent, ChatCancellationRequest, ChatRequest, ChatResponse, UserView, new_id, now_iso
 from openclass_core.studio_dependencies import current_user
 from openclass_core.services import workspace_state
+from openclass_core.services.teaching_agent import lesson_jobs
 from openclass_core.services.ai_logging import ai_log_context, ai_usage_logger
 from openclass_core.services.chat_service import process_chat_on_lesson
 from openclass_core.services.chat_stream_cancellation import chat_stream_cancellation_registry
@@ -73,7 +76,7 @@ def _document_delta_chunks(document_text: str) -> Iterator[str]:
     for start in range(0, len(document_text), chunk_size):
         yield document_text[start:start + chunk_size]
 
-def _start_chat_stream(lesson_id: str, request: ChatRequest, *, user_id: str, events=None):
+def _start_chat_stream(lesson_id: str, request: ChatRequest, *, user_id: str, events=None, compact: bool = False):
     if events is None:
         events = queue.Queue()
     consumer_connected = threading.Event()
@@ -169,7 +172,16 @@ def _start_chat_stream(lesson_id: str, request: ChatRequest, *, user_id: str, ev
             emit_agent_activity_event(event)
 
     def run() -> None:
-        with ai_log_context(trace_id=state.trace_id, route='/api/lessons/{lesson_id}/chat/stream', lesson_id=lesson_id, user_id=user_id):
+        from openclass_core.services.existing_board.passage_stream import passage_events
+        sequence = 0
+        def show(patch):
+            nonlocal sequence
+            if not consumer_connected.is_set() or cancel_event.is_set():
+                return
+            sequence += 1
+            log_first_delta_once(metric='document', role='board_writer', field='temporary_paragraphs')
+            emit("board_edit_preview", {**patch, "seq":sequence,"lesson_id":lesson_id,"turn_id":request.turn_id})
+        with passage_events(show), ai_log_context(trace_id=state.trace_id, route='/api/lessons/{lesson_id}/chat/stream', lesson_id=lesson_id, user_id=user_id):
             _log_stream_lifecycle(state, 'stream_started', elapsed_ms=0)
             try:
                 emit('phase', {'label': 'Preparing reply', 'role': 'request'})
@@ -180,7 +192,7 @@ def _start_chat_stream(lesson_id: str, request: ChatRequest, *, user_id: str, ev
                 emit_missing_visible_deltas(response)
                 emit_agent_activity(response)
                 state.final_enqueued = True
-                emit('final', response.model_dump(mode='json'))
+                emit('final', final_payload(response, compact))
                 _log_stream_lifecycle(state, 'stream_final_sent' if consumer_connected.is_set() else 'background_process_completed', elapsed_ms=_elapsed_ms_since(state.started_at))
             except CodexTurnCancelledError:
                 _log_stream_lifecycle(state, 'stream_cancelled', elapsed_ms=_elapsed_ms_since(state.started_at))
@@ -205,7 +217,7 @@ def _finish_stream_consumer(consumer_connected: threading.Event, state: ChatStre
     if not state.final_yielded and (not state.error_enqueued):
         _log_stream_lifecycle(state, 'stream_disconnected_background_continues', elapsed_ms=_elapsed_ms_since(state.started_at))
 
-async def _async_chat_stream_events(lesson_id: str, request: ChatRequest, *, user_id: str):
+async def _async_chat_stream_events(lesson_id: str, request: ChatRequest, *, user_id: str, compact: bool = False):
     """SSE waits do not borrow the synchronous HTTP request thread pool."""
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
@@ -218,7 +230,7 @@ async def _async_chat_stream_events(lesson_id: str, request: ChatRequest, *, use
                     loop.call_soon_threadsafe(events.put_nowait, value)
                 except RuntimeError:
                     pass
-    _, consumer_connected, state = _start_chat_stream(lesson_id, request, user_id=user_id, events=EventBridge())
+    _, consumer_connected, state = _start_chat_stream(lesson_id, request, user_id=user_id, events=EventBridge(), compact=compact)
     try:
         while True:
             try:
@@ -242,32 +254,36 @@ def chat_on_lesson(lesson_id: str, request: ChatRequest, user: UserView=Depends(
 
 @router.get('/api/lessons/{lesson_id}/model-run-history')
 def model_run_history(lesson_id: str, limit: int=Query(default=500, ge=1, le=2000), after: str | None=Query(default=None), user: UserView=Depends(current_user)) -> dict[str, object]:
-    workspace = workspace_state.load_workspace_for_user(user.id)
-    workspace_state.find_lesson_package(workspace, lesson_id)
+    authorize_lesson(user.id, lesson_id)
     history = ai_usage_logger.read_lesson_events(lesson_id=lesson_id, limit=limit, after_event_id=after)
     return {'lesson_id': lesson_id, **history}
 
 @router.post('/api/lessons/{lesson_id}/chat/stream')
-def stream_chat_on_lesson(lesson_id: str, request: ChatRequest, user: UserView=Depends(current_user)) -> StreamingResponse:
-    return StreamingResponse(_async_chat_stream_events(lesson_id, request, user_id=user.id), media_type='text/event-stream', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+def stream_chat_on_lesson(
+    lesson_id: str,
+    request: ChatRequest,
+    user: UserView = Depends(current_user),
+    history_view: str = Header(default="", alias="X-OpenClass-History-View"),
+    accept_encoding: str = Header(default="", alias="Accept-Encoding"),
+) -> StreamingResponse:
+    compact = history_view == "chat-v1"
+    events = _async_chat_stream_events(lesson_id, request, user_id=user.id, compact=compact)
+    return chat_stream_response(events, compact, accept_encoding)
 
 @router.post('/api/lessons/{lesson_id}/chat/cancel')
 def cancel_stream_chat_on_lesson(lesson_id: str, request: ChatCancellationRequest, user: UserView=Depends(current_user)) -> dict[str, object]:
-    workspace = workspace_state.load_workspace_for_user(user.id)
-    workspace_state.find_lesson_package(workspace, lesson_id)
+    authorize_lesson(user.id, lesson_id)
     active = chat_stream_cancellation_registry.cancel(user_id=user.id, lesson_id=lesson_id, session_id=request.session_id, input_event_id=request.input_event_id)
     ai_usage_logger.log_event('chat_stream_explicit_cancel_requested', lesson_id=lesson_id, user_id=user.id, session_id=request.session_id, input_event_id=request.input_event_id, active=active)
     return {'status': 'cancel_requested', 'active': active}
 
 @router.get('/api/lessons/{lesson_id}/chat/status')
 def stream_chat_status_on_lesson(lesson_id: str, session_id: str=Query(min_length=1, max_length=160), input_event_id: str=Query(min_length=1, max_length=200), user: UserView=Depends(current_user), turn_id: str | None = None) -> dict[str, object]:
-    workspace = workspace_state.load_workspace_for_user(user.id)
-    workspace_state.find_lesson_package(workspace, lesson_id)
+    package_id = authorize_lesson(user.id, lesson_id)
     if chat_stream_cancellation_registry.is_active(user_id=user.id, lesson_id=lesson_id, session_id=session_id, input_event_id=input_event_id):
         return {"status": "running"}
-    if turn_id and workspace_state.is_ridoc_lesson_for_user(user.id, lesson_id):
+    if turn_id and package_id is not None:
         store = workspace_state.get_ridoc_workspace_store()
-        package_id = store.package_id_for_lesson(user.id, lesson_id)
         row = store.runtime_turn(owner_user_id=user.id, package_id=package_id, lesson_id=lesson_id, turn_id=turn_id) if package_id else None
         if row and row["state"] == "failed":
             payload = row["payload"]
@@ -275,3 +291,13 @@ def stream_chat_status_on_lesson(lesson_id: str, session_id: str=Query(min_lengt
                     and payload.get("board_validation")):
                 return {"status": "failed", "message": row["error"], "board_validation": payload["board_validation"]}
     return {"status": "finished"}
+
+
+@router.get("/api/lessons/{lesson_id}/lesson-arrangement")
+def lesson_arrangement(lesson_id: str, user: UserView=Depends(current_user)):
+    return lesson_jobs.status(user.id,lesson_id)
+
+
+@router.post("/api/lessons/{lesson_id}/lesson-arrangement")
+def control_lesson_arrangement(lesson_id: str, payload: lesson_jobs.Control,user: UserView=Depends(current_user)):
+    return lesson_jobs.status(user.id,lesson_id,payload)

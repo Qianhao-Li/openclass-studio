@@ -1,4 +1,6 @@
 "use client";
+import { SourceImportRequestList } from "./source-import-request-list";
+import { useSourceImports } from "../../hooks/course-studio/use-source-imports";
 import { SourceReferenceButton } from "./source-reference-button";
 
 import { isManagedSource } from "../../lib/source-backend";
@@ -7,9 +9,10 @@ import { publicAgentActivityText } from "../../lib/agent-activity";
 import { mergePublishedCatalog, refinementIsActive, refinementOwnsCurrentJob } from "../../lib/source-refinement";
 import { SourceRefinementActions, SourceRefinementRun } from "./source-refinement-controls";
 
+import { ProgressiveRows } from "./progressive-rows";
 import clsx from "clsx";
 import { BookOpen, Check, Download, FileText, GitFork, Pencil, RefreshCw, RotateCcw, Square, Trash2, UploadCloud, X } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import { SourceBatchControls, type SourceSortOption } from "./source-batch-controls";
 import { SourceCloudControls } from "./source-cloud-controls";
@@ -96,8 +99,13 @@ export function SourceImportPanel({
   const { sources, setSources, isLoading, refreshSources, libraryChanged, refreshLibraryAfterChange } = useAccountSources(packageId, disabled, onError);
   const [sourceUri, setSourceUri] = useState("");
   const [title, setTitle] = useState("");
-  const [isImporting, setIsImporting] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const sourceImports = useSourceImports(packageId, disabled, (record, target) => {
+    if (target === packageId) {
+      setSources(current => [record, ...current.filter(item => item.id !== record.id)]);
+      libraryChanged();
+    } else void refreshLibraryAfterChange();
+  });
+  const isImporting = sourceImports.requests.some(item => item.status !== "failed");
   const [removingSourceId, setRemovingSourceId] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
   const [sortOption, setSortOption] = useState<SourceSortOption>("uploaded_desc");
@@ -130,7 +138,9 @@ export function SourceImportPanel({
   const activeCatalogModel = selectedCatalogModelOption?.enabled
     ? selectionForModelOption(selectedCatalogModelOption, catalogModel)
     : null;
-  const sortedSources = sortSources(sources, sortOption);
+  const modelUnavailable = !activeCatalogModel &&
+    Boolean(catalogModel.connection_id || catalogModel.access_method === "personal_api");
+  const sortedSources = useMemo(() => sortSources(sources, sortOption), [sources, sortOption]);
   const readyForQueryCount = sources.filter((source) => {
     if (sourceSearchEnabled !== true) return false;
     if (isManagedSource(source) && source.metadata.search_ready !== true) return false;
@@ -204,74 +214,23 @@ export function SourceImportPanel({
     };
   }, [catalogCache.prefetchedPackageIds, ensureCurrentSource, onError, packageId, sources]);
 
-  async function submitUrl(connectionId?: string) {
+  function submitUrl(connectionId?: string) {
     const uri = sourceUri.trim();
-    if (!uri || disabled || isImporting) {
-      return;
-    }
-    setIsImporting(true);
-    try {
-      const record = await api.importPackageSource(packageId, {
-        sourceUri: uri,
-        ...(connectionId ? { connectionId } : {}),
-        title: title.trim(),
-        catalogModel: activeCatalogModel,
-      });
-      setSources((current) => [record, ...current.filter((item) => item.id !== record.id)]);
-      libraryChanged();
-      setSourceUri("");
-      setTitle("");
-    } catch (error) {
-      onError(error instanceof Error ? error.message : "URL import failed");
-    } finally {
-      setIsImporting(false);
-    }
+    if (modelUnavailable) return onError("The previous account or model is unavailable. Select a catalog model.");
+    if (!uri || disabled || isImporting) return;
+    sourceImports.submit([{ sourceUri: uri, connectionId, title: title.trim(), catalogModel: activeCatalogModel }]);
+    setSourceUri("");
+    setTitle("");
   }
 
-  async function submitFiles(files: FileList | File[] | null) {
-    const fileList = Array.from(files ?? []);
-    if (!fileList.length || disabled || isImporting) {
-      return;
-    }
-    setIsImporting(true);
-    setUploadProgress(0);
-    const imported: SourceIngestionRecord[] = [];
-    const failures: string[] = [];
-    try {
-      for (const [fileIndex, file] of fileList.entries()) {
-        try {
-          const record = await api.importPackageSource(
-            packageId,
-            {
-              file,
-              title: fileList.length === 1 ? title.trim() : "",
-              catalogModel: activeCatalogModel,
-            },
-            {
-              onUploadProgress: (fileProgress) => {
-                const overallProgress = ((fileIndex + fileProgress / 100) / fileList.length) * 100;
-                setUploadProgress(Math.round(overallProgress));
-              },
-            }
-          );
-          imported.push(record);
-          libraryChanged();
-          setSources((current) => [record, ...current.filter((item) => item.id !== record.id)]);
-        } catch (error) {
-          failures.push(`${file.name}: ${error instanceof Error ? error.message : "Import failed"}`);
-        }
-      }
-      setTitle("");
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
-    } finally {
-      setIsImporting(false);
-      setUploadProgress(null);
-    }
-    if (failures.length) {
-      onError(`${imported.length} files imported; ${failures.length} failed: ${failures.join("; ")}`);
-    }
+  function submitFiles(files: FileList | File[] | null) {
+    if (modelUnavailable) return onError("The previous account or model is unavailable. Select a catalog model.");
+    if (!files?.length || disabled || isImporting) return;
+    sourceImports.submit(Array.from(files, file => ({
+      file, title: files.length === 1 ? title.trim() : "", catalogModel: activeCatalogModel,
+    })));
+    setTitle("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   async function removeSource(sourceId: string) {
@@ -381,6 +340,7 @@ export function SourceImportPanel({
 
           It is only used to create a table of contents after uploading; subsequent chapter-by-chapter reading uses the current model of the chat box.
         </p>
+        {modelUnavailable && <p role="alert" className="mt-1 text-xs text-amber-700">{"The previous account or model is unavailable. Select a catalog model."}</p>}
         <SourceUrlInput value={sourceUri} onChange={setSourceUri} disabled={disabled || isImporting} onSubmit={(connectionId) => void submitUrl(connectionId)} />
         <SourceCloudControls disabled={disabled} onSearchPreferenceChange={setSourceSearchEnabled} />
         {!disabled && <ConnectedSourcesControls packageId={packageId} onChanged={refreshLibraryAfterChange}  />}
@@ -421,6 +381,8 @@ export function SourceImportPanel({
           isDragActive && !disabled && !isImporting && "bg-blue-50/70 ring-2 ring-blue-200"
         )}
       >
+        <SourceImportRequestList requests={sourceImports.requests} disabled={disabled || batchManagement.isRemoving}
+          onRetry={sourceImports.retry} onDismiss={sourceImports.dismiss} />
         {sources.length ? (
           <div className="space-y-2">
             <div
@@ -430,13 +392,7 @@ export function SourceImportPanel({
               )}
             >
               {uploadButton}
-              {isImporting ? (
-                <SourceProcessingProgress
-                  className="w-full max-w-60 text-left"
-                  label={uploadProgress === 100 ? "Upload completed, processing task is being created" : "Uploading data"}
-                  value={uploadProgress ?? undefined}
-                />
-              ) : (
+              {!isImporting && (
                 <span>Continue to drag in the data, or click to upload.</span>
               )}
             </div>
@@ -465,13 +421,13 @@ export function SourceImportPanel({
                 <span>{readyForQueryCount}  share</span>
               </button>
             ) : null}
-            {sortedSources.map((source) => (
+            <ProgressiveRows items={sortedSources} batch={8} key={sortOption}>{source => (
               <SourceRow
                 key={source.id}
                 packageId={packageId}
                 source={source}
                 sourceSearchEnabled={sourceSearchEnabled}
-                catalogModel={activeCatalogModel}
+                catalogModel={modelUnavailable ? catalogModel : activeCatalogModel}
                 catalog={catalogCache.catalogsBySourceId.get(source.id) ?? null}
                 isCatalogLoading={
                   catalogCache.prefetchingPackageIds.has(packageId) ||
@@ -506,7 +462,7 @@ export function SourceImportPanel({
                   await refreshLibraryAfterChange();
                 }}
               />
-            ))}
+            )}</ProgressiveRows>
           </div>
         ) : (
           <div
@@ -517,13 +473,7 @@ export function SourceImportPanel({
           >
             <UploadCloud className={clsx("h-8 w-8", isDragActive ? "text-blue-600" : "text-gray-300")} />
             {uploadButton}
-            {isImporting ? (
-              <SourceProcessingProgress
-                className="w-full max-w-60 text-left"
-                label={uploadProgress === 100 ? "Upload completed, processing task is being created" : "Uploading data"}
-                value={uploadProgress ?? undefined}
-              />
-            ) : (
+            {!isImporting && (
               <span>{isDragActive ? "Release to upload data." : "Drag and drop files here, or click to upload data."}</span>
             )}
           </div>
@@ -628,6 +578,10 @@ function SourceRow({
     (["failed", "cancelled", "interrupted"].includes(String(source.metadata.catalog_status)) || Boolean(source.metadata.catalog_error));
   const hasActiveTask = sourceHasActiveProcessing(source);
   const isRepository = source.source_type === "code_repository";
+  const analyzed = repositoryMap?.analyzed_file_count ?? source.metadata.repository_analyzed_file_count;
+  const readable = repositoryMap?.readable_file_count ?? source.metadata.repository_readable_file_count;
+  const hasFileCounts = typeof analyzed === "number" && Number.isInteger(analyzed) && analyzed >= 0 &&
+    typeof readable === "number" && Number.isInteger(readable) && readable > 0 && analyzed <= readable;
   const catalogPresentation = sourceCatalogPresentation(source, catalog);
   const isOpenNotebookManaged = metadataString(source, "source_processing_owner") === "open_notebook";
   const isDirectoryOnlyCatalog =
@@ -741,11 +695,6 @@ function SourceRow({
     }
     setIsRetrying(true);
     try {
-      if (isRepository) {
-        await api.refreshRepositorySource(packageId, source.id, catalogModel);
-        await onRefresh();
-        return;
-      }
       onCatalogInvalidate();
       onSourceUpdate(await api.retryPackageSource(packageId, source.id, catalogModel));
     } catch (error) {
@@ -945,7 +894,7 @@ function SourceRow({
                   ? "Create directory"
                   : catalogPresentation.label || STATUS_LABELS[source.status]}
               </span>
-              {isReady && !catalogPresentation.label ? (
+              {isReady && !isRepository && !catalogPresentation.label ? (
                 <span
                   className={clsx(
                     "rounded-full px-2 py-0.5 text-[11px] font-semibold",
@@ -1056,7 +1005,11 @@ function SourceRow({
             <p className="mt-1 text-[10px] leading-4 text-gray-500">
               {metadataString(source, "repository_visibility") === "private" ? "Private warehouse" : "public repository"}
               {" · "}commit {metadataString(source, "repository_commit_sha").slice(0, 12)}
-              {" · "}learning coverage {Math.round(Number(source.metadata.repository_learning_coverage || 0) * 100)}%
+              {hasFileCounts && (
+                <span data-testid="repository-files-analyzed">
+                  {" · "}Analyzed {analyzed}/{readable} readable files
+                </span>
+              )}
             </p>
           ) : null}
           <SourceRefinementRun source={source} />
@@ -1086,7 +1039,15 @@ function SourceRow({
                 : structureNote}
             </p>
           ) : null}
-          {source.error ? <p className="mt-2 text-xs leading-5 text-rose-700">{publicAgentActivityText(source.error)}</p> : null}
+          {isRepository && Array.isArray(source.metadata.repository_warnings) &&
+            source.metadata.repository_warnings.some(w => String(w).startsWith("Only README")) &&
+            <p className="mt-2 text-xs text-amber-700">{"Only README files were read. Other documents are not covered."}</p>}
+          {source.metadata.repository_rate_limited === true ? (
+            <p className="mt-2 text-xs text-amber-700">{"GitHub is rate limiting reads. Try again later."}
+              {Number(source.metadata.repository_retry_at) > 0 &&
+                " " + new Date(Number(source.metadata.repository_retry_at) * 1000).toLocaleString()}
+            </p>
+          ) : source.error ? <p className="mt-2 text-xs leading-5 text-rose-700">{publicAgentActivityText(source.error)}</p> : null}
           {source.structure_error ? <p className="mt-2 text-xs leading-5 text-amber-700">{publicAgentActivityText(source.structure_error)}</p> : null}
           {isContentOpen ? (
             <div className="mt-3 rounded-md border border-gray-200 bg-gray-50 p-2">

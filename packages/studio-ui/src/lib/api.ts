@@ -1,3 +1,5 @@
+import { decodeCourseView, type CourseViewTransport } from "./course-view-transport";
+import { resolveImport, type SourceReceipt } from "./source-import-receipts";
 import { BoardValidationRequestError, boardValidationFailure, type BoardValidationFailure } from "./board-validation";
 import { studioApiPath } from "./studio-api-scope";
 import { localStudioApiOrigin } from "./studio-transport";
@@ -340,6 +342,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 type ChatStreamHandlers = {
+  onBoardEditPreview?: (patch: Record<string, unknown>) => void;
   onPhase?: (label: string) => void;
   onAgentActivity?: (event: NonNullable<ChatResponse["agent_activity"]>[number]) => void;
   onChatDelta?: (delta: string) => void;
@@ -466,6 +469,10 @@ function handleChatStreamBlock(block: string, handlers: ChatStreamHandlers) {
     return;
   }
   const payload = JSON.parse(parsed.data) as Record<string, unknown>;
+  if (parsed.event === "board_edit_preview") {
+    handlers.onBoardEditPreview?.(payload);
+    return;
+  }
   if (parsed.event === "heartbeat") {
     return;
   }
@@ -511,6 +518,11 @@ function handleChatStreamBlock(block: string, handlers: ChatStreamHandlers) {
     return;
   }
   if (parsed.event === "final") {
+    if ("course_view" in payload) {
+      const { course_view, ...rest } = payload;
+      handlers.onFinal?.({ ...rest, course_package: decodeCourseView(course_view as CourseViewTransport) } as ChatResponse);
+      return;
+    }
     handlers.onFinal?.(payload as unknown as ChatResponse);
     return;
   }
@@ -539,7 +551,7 @@ export async function streamRequest(
   try {
     response = await fetch(`${getApiBase()}${path}`, {
       method: "POST",
-      headers: authHeaders({ "Content-Type": "application/json" }),
+      headers: authHeaders({ "Content-Type": "application/json", "X-OpenClass-History-View": "chat-v1" }),
       body: JSON.stringify(payload),
       cache: "no-store",
       credentials: "include",
@@ -1083,6 +1095,10 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       }
     );
   },
+  sourceLibraryRevision(packageId: string) {
+    return request<{ revision: string }>(`/api/packages/${encodeURIComponent(packageId)}/source-library-revision`,
+      { cache: "no-store" });
+  },
   listPackageSources(packageId: string) {
     return request<SourceIngestionRecord[]>(`/api/packages/${packageId}/sources`);
   },
@@ -1134,9 +1150,10 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
     });
   },
   async downloadPackageSource(packageId: string, sourceId: string) {
-    const response = await fetch(`${getApiBase()}/api/packages/${packageId}/sources/${sourceId}/download`, {
+    const response = await fetch(`${getApiBase()}/api/packages/${encodeURIComponent(packageId)}/sources/${encodeURIComponent(sourceId)}/download`, {
       headers: authHeaders(),
       cache: "no-store",
+      credentials: "include",
     });
     if (!response.ok) {
       throw new Error(await responseErrorMessage(response, "Data download failed"));
@@ -1233,20 +1250,66 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       }
     );
   },
+  sourceImportStatuses(packageId: string, ids: string[]) {
+    return request<SourceIngestionRecord[]>(`/api/packages/${packageId}/source-imports/status`, {
+      method: "POST", body: JSON.stringify({ ids }),
+    });
+  },
+  async pendingSourceImports(packageId: string, signal?: AbortSignal) {
+    const path = `/api/packages/${encodeURIComponent(packageId)}/source-imports`;
+    const seen = new Set<string>();
+    const items: SourceReceipt[] = [];
+    let suffix = "";
+    do {
+      const page = await request<{items: SourceReceipt[]; next_before?: number | null; next_before_id?: string}>(
+        path + suffix, { signal }
+      );
+      if (!Array.isArray(page?.items)) break;
+      items.push(...page.items);
+      if (page.next_before == null) break;
+      suffix = "?" + new URLSearchParams({
+        before: String(page.next_before), before_id: page.next_before_id ?? "",
+      });
+      if (seen.has(suffix)) throw new Error("Invalid import cursor");
+      seen.add(suffix);
+    } while (!signal?.aborted);
+    return { items };
+  },
+  resumeSourceImport(packageId: string, item: SourceReceipt, signal: AbortSignal) {
+    return resolveImport(item, item.import_request_id, id => request<SourceReceipt>(
+      `/api/packages/${packageId}/source-imports/${encodeURIComponent(id)}`, { signal },
+    ), signal);
+  },
   async importPackageSource(
     packageId: string,
     payload: {
       file?: File | null;
       sourceUri?: string;
+      requestId?: string;
+      retryImport?: boolean;
       connectionId?: string;
       text?: string;
       title?: string;
       catalogModel?: AIModelSelection | null;
       learningGoal?: string;
     },
-    options: { onUploadProgress?: (progress: number) => void } = {}
+    options: { onUploadProgress?: (progress: number) => void; signal?: AbortSignal } = {}
   ) {
     const formData = new FormData();
+    const lookup = (id: string) => request<SourceReceipt>(
+      `/api/packages/${packageId}/source-imports/${encodeURIComponent(id)}`, { signal: options.signal },
+    );
+    const finish = (value: SourceIngestionRecord | SourceReceipt) =>
+      resolveImport(value, payload.requestId, lookup, options.signal);
+    if (payload.requestId) {
+      formData.append("request_id", payload.requestId);
+      if (payload.retryImport) {
+        const prior = await lookup(payload.requestId);
+        if (prior.import_request_id !== payload.requestId) return finish(prior);
+        if (prior.state === "failed") formData.append("retry_attempt", String(prior.attempt));
+        else if (prior.state !== "missing") return finish(prior);
+      }
+    }
     if (payload.file) {
       formData.append("file", payload.file);
     }
@@ -1281,7 +1344,7 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
         });
         request.addEventListener("load", () => {
           if (request.status < 200 || request.status >= 300) {
-            let message = request.responseText || `Source import failed with ${request.status}`;
+            let message = (!/^\s*</.test(request.responseText) && request.responseText) || `Source import failed with ${request.status}`;
             try {
               const parsed = JSON.parse(request.responseText) as { detail?: unknown };
               if (typeof parsed.detail === "string") {
@@ -1295,13 +1358,17 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
           }
           try {
             options.onUploadProgress?.(100);
-            resolve(JSON.parse(request.responseText) as SourceIngestionRecord);
+            resolve(finish(JSON.parse(request.responseText)));
           } catch {
             reject(new Error("The data was uploaded successfully, but the server returned an invalid status."));
           }
         });
         request.addEventListener("error", () => reject(new Error("Source upload failed. Check your connection and try again.")));
         request.addEventListener("abort", () => reject(new Error("Source upload was canceled.")));
+        const abort = () => request.abort();
+        options.signal?.throwIfAborted();
+        options.signal?.addEventListener("abort", abort, { once: true });
+        request.addEventListener("loadend", () => options.signal?.removeEventListener("abort", abort), { once: true });
         request.send(formData);
       });
     }
@@ -1316,7 +1383,7 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       const message = await responseErrorMessage(response, `Source import failed with ${response.status}`);
       throw new Error(message);
     }
-    return response.json() as Promise<SourceIngestionRecord>;
+    return finish(await response.json());
   },
   generateLesson(
     options: {
@@ -1400,6 +1467,11 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
     return request<ChatResponse>(`/api/lessons/${lessonId}/document/ai-edit`, {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  },
+  formatPreview(payload: Record<string,unknown>, signal?: AbortSignal) {
+    return rootRequest<import("../types").FormatReport>("/api/documents/format-preview", {
+      method: "POST", body: JSON.stringify(payload), signal,
     });
   },
   parseDocx(file: File, title: string) {
@@ -1834,10 +1906,23 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       : `/api/lessons/${lessonId}/chat/stream`;
     return streamRequest(path, payload, handlers, options);
   },
+  lessonArrangement(lessonId: string, repositoryId?: string | null,
+      control?: {id:string; action:"pause"|"discard"}, signal?: AbortSignal) {
+    const prefix = repositoryId ? `/api/repositories/${encodeURIComponent(repositoryId)}/studio` : "/api";
+    return request<{
+      id:string; status:"running"|"pause"|"paused"|"committing"|"discard"|"completed";
+      stage:"planning"|"sources"|"reading"|"dialogue"|"board"|"review"|"saving"|"completed";
+      skill:boolean; total:number|null; done:number; batches:number; board_steps:number;
+      preview:string[]; revision:string;
+    } | null>(`${prefix}/lessons/${encodeURIComponent(lessonId)}/lesson-arrangement`,
+      {method:control?"POST":"GET", cache:"no-store",signal,
+       ...(control?{body:JSON.stringify(control)}:{})});
+  },
   cancelChatOnLesson(
     lessonId: string,
     payload: { session_id: string; input_event_id: string },
-    repositoryId?: string | null
+    repositoryId?: string | null,
+    signal?: AbortSignal
   ) {
     const path = repositoryId
       ? `/api/repositories/${encodeURIComponent(repositoryId)}/studio/lessons/${encodeURIComponent(lessonId)}/chat/cancel`
@@ -1845,7 +1930,7 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
     return request<{ status: "cancel_requested"; active: boolean }>(
       path,
       {
-        method: "POST",
+        method: "POST", signal,
         body: JSON.stringify(payload),
       }
     );
@@ -1853,14 +1938,15 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
   getChatTurnStatus(
     lessonId: string,
     payload: { session_id: string; input_event_id: string; turn_id?: string },
-    repositoryId?: string | null
+    repositoryId?: string | null,
+    signal?: AbortSignal
   ) {
     const query = new URLSearchParams(payload);
     const path = repositoryId
       ? `/api/repositories/${encodeURIComponent(repositoryId)}/studio/lessons/${encodeURIComponent(lessonId)}/chat/status?${query.toString()}`
       : `/api/lessons/${encodeURIComponent(lessonId)}/chat/status?${query.toString()}`;
     return request<{ status: "running" | "finished" } | { status: "failed"; message: string; board_validation?: BoardValidationFailure }>(
-      path
+      path, { signal }
     );
   },
   connectRealtime(lessonId: string, payload: RealtimeConnectPayload, repositoryId?: string | null) {

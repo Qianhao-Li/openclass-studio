@@ -4,8 +4,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Literal
 from pydantic import BaseModel
+from openclass_core.services.lesson_access import selected_lesson
 from openclass_core.models import AgentActivityEvent
-from openclass_core.services import workspace_state
 from openclass_core.services.ai_execution_adapter import AIExecutionAdapter, CodexAIExecutionAdapter
 from openclass_core.services.board_heading_outline import BoardHeadingTargetError, board_heading_outline_payload, build_board_heading_teaching_units
 from openclass_core.services.rich_document import document_to_markdown
@@ -23,8 +23,7 @@ class BoardTeachingDecisionResult:
     activity: list[AgentActivityEvent] = field(default_factory=list)
 
 def decide_board_teaching_turn(*, owner_user_id: str, lesson_id: str, model: str | None=None, adapter: AIExecutionAdapter | None=None, user_message: str, has_selection: bool) -> BoardTeachingDecisionResult:
-    workspace = workspace_state.load_workspace_for_user(owner_user_id)
-    _package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
+    lesson = selected_lesson(owner_user_id, lesson_id)
     if has_explicit_document_mutation_request(user_message, has_board_selection=has_selection):
         return BoardTeachingDecisionResult()
     if not lesson.board_teaching_progress and (not _may_be_ordered_teaching_request(user_message)):

@@ -45,6 +45,22 @@ body>main[data-oc-layout]>details{grid-area:notes}
  #oc-panel #oc-timeline>select:not([data-action=speed]){flex:1 1 140px;width:0}
 }
 
+/* Screen readers and printed versions retain the figure's accessible title.
+   The board and the exported page supply their own heading outside the scene. */
+@media screen {
+  body>main[data-oc-layout="adjacent"]{grid-template-areas:"scene controls" "status status" "notes notes";padding:0}
+  body>main[data-oc-layout]>#oc-title{position:absolute;inset:0 auto auto 0;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+  body>main[data-oc-layout]>#oc-scene{border:0;border-radius:0}
+  body>main[data-oc-layout]>#oc-panel{top:0;border:0;border-radius:0;box-shadow:none}
+  #oc-panel:not([data-scrollable=true])>#oc-panel-title{display:none}
+}
+@media screen and (max-width:959px){
+  body>main[data-oc-layout="adjacent"]{grid-template-areas:"controls" "scene" "status" "notes"}
+}
+@media screen and (max-width:519px){
+  body>main[data-oc-layout]>#oc-panel:not([data-scrollable=true]){grid-template-rows:minmax(0,1fr) auto}
+}
+
 /* The compiled 3D view owns both the canvas and its live value table. */
 @media(min-width:560px){
   #oc-scene:has(> .oc-space[data-oc-primary] + dl){

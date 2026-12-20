@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Iterator
 from fastapi import HTTPException
 from openclass_core.models import BoardSegmentKind, CommitRecord, CoursePackage, CoursePackageView, DocumentSegmentSearchResult, Lesson, LessonMergeSession, LessonRuntimeSnapshot, LessonView, ResourceLibraryItem, WorkspaceState, WorkspaceStateView
-from openclass_core.services.blank_board_intake import active_requirement_from_history
 from openclass_core.services.config import DATA_DIR, ROOT_DIR, load_root_dotenv
 from openclass_core.services.course_store import ChatInputEventClaimStatus, LessonDocumentContext, LessonRuntimeState, SqliteCourseStore
 from openclass_core.services.studio_ports import host_service
@@ -75,11 +74,11 @@ def bind_ridoc_turn_workspace(owner_user_id: str, lesson_id: str, *, expected_re
     package_id = store.package_id_for_lesson(owner_user_id, lesson_id)
     if package_id is None:
         raise HTTPException(status_code=404, detail='RIDOC lesson not found')
-    archive = store.load_archive(owner_user_id, package_id=package_id)
-    actual = archive.revision.value if archive.revision else ''
-    if actual != expected_revision:
-        raise HTTPException(status_code=409, detail='RIDOC revision changed; reload before continuing')
+    # Validate the same snapshot that will be edited. A second load could race a save.
     package = store.load_package(owner_user_id, package_id=package_id)
+    if package.ridoc_revision != expected_revision:
+        raise HTTPException(status_code=409, detail="RIDOC revision changed; reload before continuing")
+    get_lesson(package, lesson_id)
     scope = RidocTurnWorkspaceScope(owner_user_id=owner_user_id, package_id=package_id, expected_revision=expected_revision, workspace=WorkspaceState(packages=[package], active_package_id=package_id))
     token = _RIDOC_TURN_WORKSPACE_SCOPE.set(scope)
     try:
@@ -334,8 +333,11 @@ def load_workspace_for_user_with_revision(user_id: str) -> tuple[WorkspaceState,
         workspace = _repository_workspace(scope)
         return (workspace, scope.version)
     mode = course_store_mode()
-    if mode == 'ridoc_required':
-        return (_ridoc_workspace_for_user(user_id), 0)
+    if mode == "ridoc_required":
+        from openclass_core.services.navigation_commit import remember_navigation
+        workspace = _ridoc_workspace_for_user(user_id)
+        remember_navigation(workspace, user_id)
+        return workspace, 0
     legacy, revision = get_store().load_for_user_with_revision(user_id)
     if mode == 'ridoc_new_only':
         return (_combined_workspace(user_id, legacy), revision)
@@ -373,6 +375,10 @@ def save_workspace_for_user_if_revision(user_id: str, workspace: WorkspaceState,
         _save_repository_workspace(scope, workspace, expected_version=expected_revision)
         return
     mode = course_store_mode()
+    if mode == "ridoc_required":
+        from openclass_core.services.navigation_commit import commit_navigation
+        commit_navigation(get_ridoc_workspace_store(), workspace, user_id)
+        return
     if mode != 'legacy':
         ridoc_packages = [package for package in workspace.packages if package.storage_kind == 'ridoc']
         for package in ridoc_packages:
@@ -384,10 +390,6 @@ def save_workspace_for_user_if_revision(user_id: str, workspace: WorkspaceState,
         active_is_ridoc = any((package.id == workspace.active_package_id for package in ridoc_packages))
         get_ridoc_workspace_store().set_active_package_id(user_id, workspace.active_package_id if active_is_ridoc else None)
         legacy_packages = [package for package in workspace.packages if package.storage_kind != 'ridoc']
-        if mode == 'ridoc_required':
-            if legacy_packages:
-                raise HTTPException(status_code=409, detail='Legacy courses are disabled')
-            return
         legacy_workspace = WorkspaceState(packages=legacy_packages, active_package_id=workspace.active_package_id if any((package.id == workspace.active_package_id for package in legacy_packages)) else legacy_packages[0].id if legacy_packages else None)
         saved = get_store().save_for_user_if_revision(user_id, legacy_workspace, expected_revision=expected_revision)
     else:
@@ -586,6 +588,7 @@ def lesson_view(lesson: Lesson) -> LessonView:
     return LessonView.model_validate(lesson.model_dump(mode='json', exclude={'teaching_guide', 'board_teaching_guide'}))
 
 def _codex_only_lesson(lesson: Lesson) -> Lesson:
+    from openclass_core.services.blank_board_intake import active_requirement_from_history
     from openclass_core.services.rich_document.reopen_projection import restore_board_math
 
     board_is_empty = not lesson.board_document.content_text.strip()

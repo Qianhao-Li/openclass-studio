@@ -29,7 +29,7 @@ def complete_order_operation(store: Any, record: dict[str, Any]) -> None:
         connection.execute('BEGIN IMMEDIATE')
         changed = connection.execute("UPDATE ridoc_history_orders SET state='completed' WHERE owner_id=? AND scope_id=? AND mutation_id=? AND state='prepared'", (record['owner_id'], record['scope_id'], record['mutation_id'])).rowcount
         if changed and record['changed']:
-            advance_history_context(connection, record['owner_id'], record['scope_id'], record['lesson_id'])
+            advance_history_context(connection, record['owner_id'], record['scope_id'], record['lesson_id'], keep_order_prefixes=True)
 
 def recover_history_orders(store: Any, owner: str, path: Path, archive: RidocArchiveV3) -> None:
     scope = store.deletion_scope_id(archive.package.id)

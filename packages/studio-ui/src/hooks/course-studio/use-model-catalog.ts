@@ -219,8 +219,10 @@ export function useModelCatalog() {
       const nextCatalog = catalogForCodexConnection(baseCatalogRef.current, scoped, connectionId);
       lastResolvedConnectionRef.current = { ownerId: userId, id: connectionId };
       setModelCatalog(nextCatalog);
-      const option = nextCatalog.text.find((item) => item.connection_id === connectionId && item.model === selectedTextModel.model && item.enabled)
-        ?? nextCatalog.text.find((item) => item.connection_id === connectionId && item.enabled);
+      const available = nextCatalog.text.filter((item) => item.connection_id === connectionId && item.enabled);
+      const option = available.find((item) => item.model === selectedTextModel.model)
+        ?? available.find((item) => item.default)
+        ?? available[0];
       if (option) {
         const next = option.model === selectedTextModel.model && option.provider === selectedTextModel.provider
           ? selectionForModelOption(option, { ...selectedTextModel, connection_id: connectionId }) : optionToSelection(option);

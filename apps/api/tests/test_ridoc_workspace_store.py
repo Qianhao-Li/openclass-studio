@@ -600,3 +600,153 @@ def test_materialized_compatibility_view_contains_only_c0_m_and_c(tmp_path: Path
     kinds = [commit.metadata["history_node_kind"] for commit in projected.lessons[0].history_graph.commits]
     assert kinds == ["document", "chat"]
     assert all(commit.runtime_snapshot is None for commit in projected.lessons[0].history_graph.commits)
+
+
+def test_workspace_navigation_rejects_partial_updates(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from openclass_core.services import workspace_state as state
+    store = _store(tmp_path)
+    TEST_USER = SimpleNamespace(id="native-owner")
+    monkeypatch.setenv("OPENCLASS_COURSE_STORE_MODE", "ridoc_required")
+    monkeypatch.setattr(state, "RIDOC_WORKSPACE_STORE", store)
+    ids = []
+    for title in ("First", "Second"):
+        group = [create_empty_lesson(title + str(i)) for i in range(2)]
+        pack = CoursePackage(title=title, summary="", lessons=group, active_lesson_id=group[0].id,
+                             open_lesson_ids=[group[0].id], workspace_tab_order=[group[0].id])
+        store.create_from_package(TEST_USER.id, pack)
+        ids.append(pack.id)
+    owner = TEST_USER.id
+    initial = [store._existing_index(owner, identity) for identity in ids]
+    active_before = store.active_package_id(owner)
+    draft, revision = state.load_workspace_for_user_with_revision(owner)
+    assert "_navigation_baseline" not in draft.model_dump()
+    assert "_navigation_baseline" not in draft.model_dump_json()
+    first, second = [state.get_package(draft, identity) for identity in ids]
+    draft.active_package_id = second.id if draft.active_package_id == first.id else first.id
+    first.active_lesson_id = first.lessons[1].id
+    first.open_lesson_ids.append(first.active_lesson_id)
+    first.workspace_tab_order.append(first.active_lesson_id)
+    old_title = second.title
+    second.title = "Cannot write course content through the UI path"
+    with pytest.raises(HTTPException) as error:
+        state.save_workspace_for_user_if_revision(owner, draft, expected_revision=revision)
+    assert error.value.status_code == 409
+    assert [store._existing_index(owner, identity) for identity in ids] == initial
+    assert store.active_package_id(owner) == active_before
+    second.title = old_title
+    second.ridoc_revision = "a" * 64
+    with pytest.raises(HTTPException) as conflict:
+        state.save_workspace_for_user_if_revision(owner, draft, expected_revision=revision)
+    assert conflict.value.status_code == 409
+    assert [store._existing_index(owner, identity) for identity in ids] == initial
+    assert store.active_package_id(owner) == active_before
+    second.ridoc_revision = initial[1].revision
+    first_change, last_change = sorted([first, second], key=lambda obj: obj.id)
+    second.active_lesson_id = second.lessons[1].id
+    second.open_lesson_ids.append(second.active_lesson_id)
+    second.workspace_tab_order.append(second.active_lesson_id)
+    with store._connect() as db:
+        db.execute("UPDATE ridoc_package_index SET revision=? WHERE package_id=?", ("b"*64, last_change.id))
+    with pytest.raises(HTTPException) as race:
+        state.save_workspace_for_user_if_revision(owner, draft, expected_revision=revision)
+    assert race.value.status_code == 409
+    assert store._existing_index(owner, first_change.id) == initial[ids.index(first_change.id)]
+    assert store.active_package_id(owner) == active_before
+    with store._connect() as db:
+        db.execute("UPDATE ridoc_package_index SET revision=? WHERE package_id=?", (last_change.ridoc_revision, last_change.id))
+    second.active_lesson_id = initial[1].active_lesson_id
+    second.open_lesson_ids = initial[1].open_lesson_ids
+    second.workspace_tab_order = initial[1].workspace_tab_order
+    state.save_workspace_for_user_if_revision(owner, draft, expected_revision=revision)
+    assert store._existing_index(owner, first.id).active_lesson_id == first.lessons[1].id
+    assert store._existing_index(owner, second.id) == initial[1]
+    assert store.active_package_id(owner) == draft.active_package_id
+
+
+def test_local_scoped_save_and_reopen(tmp_path, monkeypatch):
+    from openclass_core.services import ridoc_save_reads
+    store = _store(tmp_path)
+    owner = "owner"
+    package = _package()
+    first = package.lessons[0]
+    record = store.create_from_package(owner, package)
+    calls = []
+    read = ridoc_save_reads.read_ridoc_v3
+
+    def track(path):
+        result = read(path)
+        calls.append(result.revision.value)
+        return result
+
+    monkeypatch.setattr(ridoc_save_reads, "read_ridoc_v3", track)
+    with ridoc_save_reads.document_save_reads():
+        before = store.load_package(owner, package_id=package.id, only_lesson_id=first.id)
+        assert [lesson.id for lesson in before.lessons] == [first.id]
+        store.load_archive(owner, package_id=package.id).package.title = "Uncommitted"
+        assert store.load_archive(owner, package_id=package.id).package.title == package.title
+        document = build_document(title=first.title, document_id=first.board_document.id, content_text="Updated")
+        saved = store.commit_document(owner_user_id=owner, package_id=package.id, lesson_id=first.id,
+            transaction_id="scoped", document=document, expected_revision=record.revision)
+        after = store.load_package(owner, package_id=package.id, only_lesson_id=first.id)
+        store.save_lesson_runtime(owner_user_id=owner, package_id=package.id,
+                                  lesson=after.lessons[0], expected_revision=saved.revision)
+        with pytest.raises(RidocV3ConflictError):
+            store.save_lesson_runtime(owner_user_id=owner, package_id=package.id,
+                                      lesson=before.lessons[0], expected_revision=record.revision)
+        assert calls == [record.revision, saved.revision]
+    reopened = store.load_package(owner, package_id=package.id)
+    assert len(reopened.lessons) == 2 and reopened.lessons[0].board_document == after.lessons[0].board_document
+    assert len(calls) == 3
+
+
+def test_local_history_rechecks_generation(tmp_path):
+    from openclass_core.services.ridoc_history import project_lesson_history
+    store = _store(tmp_path)
+    package = _package()
+    record = store.create_from_package("owner", package)
+    seen = []
+
+    def project(archive):
+        seen.append(archive.revision.value)
+        if len(seen) == 1:
+            store.mutate("owner", package.id, record.revision, lambda a: setattr(a.package, "title", "Updated"))
+        return archive.package.title
+
+    assert project_lesson_history(store, "owner", package.id, package.lessons[0].id, project) == "Updated"
+    assert len(seen) == 2 and seen[0] != seen[1]
+
+
+def test_library_revision_tracks_a_non_latest_row_without_full_records(tmp_path, monkeypatch):
+    from openclass_core.services.source_evidence_store import SourceEvidenceStore
+    from openclass_core.models import SourceIngestionRecord
+    store = SourceEvidenceStore(tmp_path / "library.sqlite3")
+    for title in ("first", "last"):
+        store.save_source(SourceIngestionRecord(owner_user_id="owner", package_id="one", title=title))
+    with store._connect() as db:
+        db.execute("UPDATE source_ingestions SET updated_at='2099-01-01' WHERE title='last'")
+    monkeypatch.setattr(store, "_source_from_row", lambda *_: pytest.fail("read source payload"))
+    initial = store.library_revision("owner")
+    other = store.library_revision("other")
+    with store._connect() as db:
+        db.execute("UPDATE source_ingestions SET updated_at='2026-01-01' WHERE title='first'")
+    assert store.library_revision("owner") != initial
+    assert store.library_revision("other") == other
+
+
+def test_chat_can_start_before_workspace_or_router_initialization(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    # A normal suite imports the app first, masking cycles in individual services.
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+           "OPENCLASS_DATABASE_PATH": str(tmp_path / "index.db"),
+           "OPENCLASS_RIDOC_WORKSPACE_DIR": str(tmp_path / "courses"),
+           "OPENCLASS_RIDOC_REPOSITORY_DIR": str(tmp_path / "repositories")}
+    subprocess.run([sys.executable, "-B", "-c",
+                    "from openclass_core.services.chat_service import process_chat_on_lesson; "
+                    "from openclass_core.services.lesson_access import selected_lesson"],
+                   env=env, check=True)

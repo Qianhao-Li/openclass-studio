@@ -292,7 +292,8 @@ def _resolve_original_source_board_plan(*, owner_user_id: str, lesson: Lesson, s
         try:
             from openclass_core.services.source_range_reader import iter_source_range_for_ai
             from openclass_core.services.original_source_delivery import collect_original_inventory
-            reads = iter_source_range_for_ai(owner_user_id=owner_user_id, package_id=package.id, source=source, structure=view.structure, chapter=chapter, selection=selection, is_cancelled=is_cancelled)
+            reads = iter_source_range_for_ai(owner_user_id=owner_user_id, package_id=package.id, source=source, structure=view.structure, chapter=chapter, selection=selection, is_cancelled=is_cancelled,
+                allow_pdf_context=is_page_range and selection.pdf_context != "strict")
             first_read = next(reads)
             from itertools import chain
             evidence, image_inputs, image_manifest, _coverage, original_delivery = collect_original_inventory(chain((first_read,), reads), owner_user_id=owner_user_id, package_id=package.id, is_cancelled=is_cancelled)

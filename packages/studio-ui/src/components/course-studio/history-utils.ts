@@ -97,6 +97,7 @@ export function createChatMessage(
       ChatMessage,
       | "commitId"
       | "parentCommitIds"
+      | "authoredPrompt"
       | "editableContent"
       | "interactionMode"
       | "editedFromCommitId"
@@ -105,6 +106,7 @@ export function createChatMessage(
       | "followUpSuggestions"
       | "sourceSelections"
       | "sourceCitations"
+      | "boardReviewDraft"
     >
   >
 ): ChatMessage {
@@ -476,6 +478,18 @@ function conversationTargetCommitId(lesson: Lesson, commitId?: string | null): s
   return commit.id;
 }
 
+function authoredPromptKind(source: string | null | undefined): ChatMessage["authoredPrompt"] {
+  switch (source) {
+    case "pi_authored_lecture":
+    case "external_authored_lecture": return "lecture";
+    case "pi_authored_followup":
+    case "external_authored_followup": return "followup";
+    case "pi_authored_summary":
+    case "external_authored_summary": return "summary";
+    default: return undefined;
+  }
+}
+
 function chatUserContentFromCommit(commit: CommitRecord): string | null {
   const userMessage = metadataText(commit, "user_message");
   if (!userMessage) {
@@ -539,7 +553,10 @@ export function buildLessonMessagesFromHistory(
     const nativeMessage = metadataBool(commit, "ridoc_native");
     const assistantMessage = metadataText(commit, "assistant_message");
     if (nativeMessage && (!userContent || !assistantMessage)) return;
+    const assistantMessageSource = metadataText(commit, "assistant_message_source");
     if (userContent) {
+      // Only tagged native prompts are teaching cues. Keep the pair intact for history and branches.
+      const authoredPrompt = nativeMessage ? authoredPromptKind(assistantMessageSource) : undefined;
       const persistedSelection = selectionFromMetadata(commit.metadata?.selection);
       messages.push(
         createChatMessage(
@@ -552,6 +569,7 @@ export function buildLessonMessagesFromHistory(
           {
             commitId: commit.id,
             parentCommitIds: commit.parent_ids,
+            ...(authoredPrompt ? { authoredPrompt } : {}),
             editableContent: metadataText(commit, "user_message") ?? userContent,
             interactionMode: chatInteractionModeFromCommit(commit),
             editedFromCommitId: metadataText(commit, "chat_edit_source_commit_id"),
@@ -561,7 +579,6 @@ export function buildLessonMessagesFromHistory(
       );
     }
 
-    const assistantMessageSource = metadataText(commit, "assistant_message_source");
     const legacyChatbotGeneratedDuringHandoff =
       metadataLearningClarificationForcedStart(commit) && assistantMessageSource === "ai";
     if (

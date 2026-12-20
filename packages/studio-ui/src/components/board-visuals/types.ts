@@ -1,5 +1,5 @@
 export type VisualProps = {
-  spec: { title: string; engine: "mermaid" | "markmap" | "echarts"; payload: unknown };
+  spec: { title: string; engine: "mermaid" | "markmap" | "echarts" | "activity"; payload: unknown };
 };
 
 export function object(value: unknown): Record<string, unknown> {

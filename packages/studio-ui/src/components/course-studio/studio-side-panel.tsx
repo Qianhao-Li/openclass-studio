@@ -1,6 +1,8 @@
+import { useSyncExternalStore } from "react";
+import type { SidebarTab, StudioSidebar } from "../../hooks/course-studio/use-studio-sidebar";
 import clsx from "clsx";
+import { PanelSeparator } from "./studio-panel-grid";
 import { X } from "lucide-react";
-import type { HTMLAttributes } from "react";
 import type { HistoryEditController as HistoryOrderController } from "../../hooks/course-studio/use-history-edit-session";
 import type { CoursePrStudioBinding } from "../../hooks/course-studio/use-course-pr-review";
 
@@ -27,19 +29,14 @@ import type {
   SelectionRef,
 } from "../../types";
 
-export type CourseStudioSidebarTab = "geometry" | "history" | "models" | "sources" | "voice";
-
 type CourseStudioSidePanelProps = {
   coursePrBinding?: CoursePrStudioBinding;
   prepareCoursePr?: () => Promise<boolean>;
   readOnly?: boolean;
   historyInteractionLocked?: boolean;
   sourcesDisabled?: boolean;
-  open: boolean;
-  resizeHandleProps: HTMLAttributes<HTMLDivElement>;
-  isResizing: boolean;
-  sidebarTab: CourseStudioSidebarTab;
-  onSidebarTabChange: (tab: CourseStudioSidebarTab) => void;
+  sidebar: StudioSidebar;
+  onSidebarTabChange: (tab: SidebarTab) => void;
   onClose: () => void;
   activeLesson: Lesson;
   packageId: string;
@@ -123,10 +120,7 @@ export function CourseStudioSidePanel({
   readOnly = false,
   historyInteractionLocked = false,
   sourcesDisabled = false,
-  open,
-  resizeHandleProps,
-  isResizing,
-  sidebarTab,
+  sidebar,
   onSidebarTabChange,
   onClose,
   activeLesson,
@@ -200,6 +194,7 @@ export function CourseStudioSidePanel({
   onSpeechVoiceChange,
   onSpeechRateChange,
 }: CourseStudioSidePanelProps) {
+  const { open, tab: sidebarTab } = useSyncExternalStore(sidebar.subscribe, sidebar.get, sidebar.get);
   const geometryWorkspace = useGeometryWorkspace({
     lessonId: activeLesson.id,
     incomingSelection: geometryReference,
@@ -218,20 +213,7 @@ export function CourseStudioSidePanel({
           : "hidden"
       )}
     >
-      <div
-        {...resizeHandleProps}
-        className={clsx(
-          "group absolute inset-y-0 left-[-6px] z-30 hidden w-3 cursor-col-resize items-center justify-center outline-none xl:flex",
-          isResizing && "bg-gray-100/60"
-        )}
-      >
-        <span
-          className={clsx(
-            "h-14 w-1 rounded-full bg-gray-200 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100",
-            isResizing && "bg-gray-400 opacity-100"
-          )}
-        />
-      </div>
+      <PanelSeparator panel="sidebar" />
 
       <div className="flex h-12 items-center justify-between border-b border-gray-200 bg-white px-5">
         <h4 className="text-[10px] font-bold uppercase tracking-widest text-gray-500">
@@ -258,7 +240,8 @@ export function CourseStudioSidePanel({
           <button
             key={tab.value}
             type="button"
-            onClick={() => onSidebarTabChange(tab.value as CourseStudioSidebarTab)}
+            aria-pressed={sidebarTab === tab.value}
+            onClick={() => onSidebarTabChange(tab.value as SidebarTab)}
             className={clsx(
               "min-w-20 flex-1 py-3 text-[10px] font-bold uppercase tracking-wider transition-colors",
               sidebarTab === tab.value
@@ -271,8 +254,8 @@ export function CourseStudioSidePanel({
         ))}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-5 custom-scrollbar">
-        {sidebarTab === "models" ? (
+      <div data-studio-scroll className="min-h-0 flex-1 overflow-y-auto p-5 custom-scrollbar">
+        {!open && sidebarTab === "history" ? null : sidebarTab === "models" ? (
           <ModelSelectionPanel
             options={textModelOptions}
             selectedModel={selectedTextModel}

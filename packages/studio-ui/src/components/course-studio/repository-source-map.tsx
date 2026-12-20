@@ -53,15 +53,15 @@ export function RepositorySourceMap({
 
   return (
     <div>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex rounded-md border border-blue-100 bg-white p-0.5">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 max-w-full rounded-md border border-blue-100 bg-white p-0.5">
           {(["project", "learning"] as const).map((kind) => (
             <button
               key={kind}
               type="button"
               onClick={() => changeTree(kind)}
               className={clsx(
-                "rounded px-2 py-1 text-[11px] font-medium transition",
+                "min-w-0 rounded px-2 py-1 text-[11px]! leading-4! font-medium! [overflow-wrap:anywhere] transition",
                 treeKind === kind ? "bg-blue-600 text-white" : "text-gray-600 hover:bg-blue-50"
               )}
             >

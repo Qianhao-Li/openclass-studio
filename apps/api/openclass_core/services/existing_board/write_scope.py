@@ -23,9 +23,15 @@ def verify_materialization(
     }:
         raise ValueError("The materializer changed the document root")
     old, new = left.get("content", []), right.get("content", [])
-    if old == new:
-        return
+    materialized_positions(old, new, authored_blocks)
+
+
+def materialized_positions(old, new, authored_blocks):
+    """Return final indices within the authored spans after rich nodes have expanded."""
     writable = set(authored_blocks)
+    if old == new:
+        return writable
+    positions = set(range(len(new)))
     if not writable:
         raise ValueError("The materializer changed content outside the authorized blocks")
     cursor = 0
@@ -51,6 +57,8 @@ def verify_materialization(
         if at < cursor or new[at : at + len(run)] != run:
             raise ValueError("The materializer changed content outside the authorized blocks")
         cursor = at + len(run)
+        positions.difference_update(range(at, cursor))
+    return positions
 
 
 def verify_write_result(before: BoardDocument, after: BoardDocument, audit: dict[str, object]) -> None:

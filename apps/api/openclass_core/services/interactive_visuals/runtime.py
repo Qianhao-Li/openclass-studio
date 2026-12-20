@@ -12,6 +12,27 @@ from pathlib import Path
 from openclass_core.services.interactive_visuals.models import InteractiveVisualArtifact, VisualSource
 
 STATIC = Path(__file__).with_name("static")
+ROOT = Path(__file__).resolve().parents[5]
+
+
+def runtime_source() -> str:
+    return (STATIC / "three-primitives.js").read_text() + "\n" + (STATIC / "runtime.js").read_text()
+
+
+def runtime_styles() -> str:
+    return (STATIC / "runtime.css").read_text()
+
+
+def vendor_source(dimension: str) -> str:
+    if dimension != "3d":
+        return ""
+    path = ROOT / ".cache/interactive-visuals/three.js"
+    if not path.exists():
+        raise ValueError("3D runtime is unavailable; run npm run build:interactive-runtime")
+    return path.read_text()
+
+
+
 
 
 class _Markup(HTMLParser):

@@ -31,7 +31,7 @@ StructuredModel = TypeVar('StructuredModel', bound=BaseModel)
 PiProcessRunner = Callable[..., subprocess.CompletedProcess[str]]
 PI_REQUEST_TIMEOUT_SECONDS = 10 * 60
 PI_TRANSIENT_RETRY_ATTEMPTS = 1
-PI_TRANSIENT_ERROR_MARKERS = ('websocket error', 'connection reset', 'connection closed', 'connection lost', 'network error')
+PI_TRANSIENT_ERROR_MARKERS = ('websocket error', 'connection reset', 'econnreset', 'connection closed', 'connection lost', 'network error')
 PI_OPENAI_CODEX_SERVICE_TIERS = {'priority'}
 PI_ACTIVITY_EMIT_CHARACTER_INTERVAL = 120
 PI_MAX_IMAGE_INPUT_BYTES = 20 * 1024 * 1024
@@ -539,6 +539,13 @@ def pi_personal_api_configured(*, owner_user_id: str, provider: str, runtime_roo
             return False
     return configured
 
+def read_pi_personal_api_key(*,owner_user_id: str, provider: str):
+    if not pi_personal_api_configured(owner_user_id=owner_user_id,provider=provider):
+        return None
+    d=_pi_user_agent_directory(owner_user_id=owner_user_id,runtime_root=pi_runtime_root())
+    return _read_json_object(d / "auth.json")[_validated_personal_api_provider(provider)]["key"].strip()
+
+
 def save_pi_personal_api_key(*, owner_user_id: str, provider: str, api_key: str, provider_config: dict[str, str] | None=None, runtime_root: Path | None=None) -> None:
     normalized_provider = _validated_personal_api_provider(provider)
     normalized_key = api_key.strip()
@@ -724,13 +731,22 @@ class PiTextClient:
             temporary_path = Path(temporary)
             agent_dir = persistent_agent_dir or temporary_path / '.pi-platform-agent'
             agent_dir.mkdir(parents=True, exist_ok=True, mode=448)
+            if self.access_method in {'personal_api', 'chatgpt_subscription'}:
+                from openclass_core.services.pi_provider_catalog import ensure_pi_text_model
+                ensure_pi_text_model(binary=self.binary, agent_dir=agent_dir, owner_user_id=self.owner_user_id,
+                                     provider=self.provider, model=self.model, connection_id=self.connection_id)
             environment['PI_CODING_AGENT_DIR'] = str(agent_dir)
             from openclass_core.services.original_source_delivery import current_original_source_batch
             if current_original_source_batch() is not None:
                 preserve_image_bytes = True
             image_paths = _stage_image_inputs(image_inputs or [], workspace=temporary_path, preserve_image_bytes=preserve_image_bytes, provider=self.provider, model=self.model)
-            if preserve_image_bytes:
-                _write_private_text(temporary_path / '.pi' / 'settings.json', json.dumps({'images': {'autoResize': False, 'blockImages': False}}))
+            from .learner.memory_access import verify_attempt
+            private_input=verify_attempt()
+            if preserve_image_bytes or private_input:
+                _write_private_text(temporary_path / '.pi' / 'settings.json', json.dumps({
+                    **({"images":{"autoResize":False,"blockImages":False}} if preserve_image_bytes else {}),
+                    **({"retry":{"enabled":False}} if private_input else {}),
+                }))
             timeout_seconds = _pi_request_timeout_seconds(long_running=long_running)
             recorder = _PiActivityRecorder(turn_id=turn_id, request_id=request_id, owner_user_id=self.owner_user_id, lesson_id=str(current_ai_log_context().get('lesson_id') or '') or None, provider=self.provider, model=self.model, request_kind=request_id.rsplit(':', 2)[-2], callback=on_activity, on_text_delta=on_text_delta)
             billing: BillingService | None = None
@@ -748,6 +764,7 @@ class PiTextClient:
                 image_dispatch = log_image_dispatch(transport='pi_cli_staged_images', provider=self.provider, model=self.model, run_id=request_id, turn_id=turn_id, user_id=self.owner_user_id, preserve_image_bytes=preserve_image_bytes, image_contents=[path.read_bytes() for path in image_paths])
                 from openclass_core.services.original_source_wire import validate_staged_original_images
                 validate_staged_original_images(system_prompt=system_prompt, user_prompt=user_prompt, image_paths=image_paths)
+                verify_attempt()
                 if self._process_runner is None:
                     result = _run_streaming_pi_process(command, input_text=user_prompt, cwd=temporary_path, env=environment, timeout=timeout_seconds, recorder=recorder, is_cancelled=is_cancelled)
                 else:
@@ -787,7 +804,9 @@ class PiTextClient:
         return output_text
 
     def _run(self, *, system_prompt: str, user_prompt: str, turn_id: str, request_kind: str, on_activity: Callable[[AgentActivityEvent], None] | None, on_text_delta: Callable[[str], None] | None=None, image_inputs: list[str] | None=None, is_cancelled: Callable[[], bool] | None=None, preserve_image_bytes: bool=False, long_running: bool=False) -> str:
+        from .learner.memory_access import verify_attempt
         for attempt in range(PI_TRANSIENT_RETRY_ATTEMPTS + 1):
+            verify_attempt()
             attempt_emitted_text = False
 
             def publish_text_delta(delta: str) -> None:
@@ -806,7 +825,7 @@ class PiTextClient:
         raise RuntimeError('Pi model request failed after a transient retry')
 
     @guarded_codex_call
-    def parse(self, *, system_prompt: str, user_prompt: str, schema: type[StructuredModel], image_inputs: list[str] | None=None, on_activity: Callable[[AgentActivityEvent], None] | None=None, is_cancelled: Callable[[], bool] | None=None, preserve_image_bytes: bool=False, long_running: bool=False) -> PiStructuredResponse:
+    def parse(self, *, system_prompt: str, user_prompt: str, schema: type[StructuredModel], on_text_delta=None, image_inputs: list[str] | None=None, on_activity: Callable[[AgentActivityEvent], None] | None=None, is_cancelled: Callable[[], bool] | None=None, preserve_image_bytes: bool=False, long_running: bool=False) -> PiStructuredResponse:
         turn_id = new_id('piturn')
         activity_by_id: dict[str, AgentActivityEvent] = {}
         activity_order: list[str] = []
@@ -822,7 +841,7 @@ class PiTextClient:
             return [activity_by_id[event_id] for event_id in activity_order]
         schema_text = json.dumps(schema.model_json_schema(), ensure_ascii=False, separators=(',', ':'))
         structured_system_prompt = f'{system_prompt}\n\nReturn one valid JSON object matching this JSON schema. Do not wrap it in Markdown and do not add prose outside the JSON.\nJSON schema: {schema_text}'
-        output_text = self._run(system_prompt=structured_system_prompt, user_prompt=user_prompt, turn_id=turn_id, request_kind='primary', on_activity=record_activity, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes, long_running=long_running)
+        output_text = self._run(system_prompt=structured_system_prompt, user_prompt=user_prompt, turn_id=turn_id, request_kind='primary', on_activity=record_activity, on_text_delta=on_text_delta, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes, long_running=long_running)
         validation_event = AgentActivityEvent(turn_id=turn_id, stage='verify', label='OpenClass is validating the model result', status='running', role='OpenClass', metadata={'kind': 'structured_validation', 'detail': f'Checking the result against the {schema.__name__} schema.', 'agent_backend': 'pi', 'provider': self.provider, 'model': self.model})
         record_activity(validation_event)
         try:
@@ -833,7 +852,9 @@ class PiTextClient:
                 raise StructuredOutputValidationError.from_validation(first_error, schema) from None
             record_activity(validation_event.model_copy(update={'label': 'Model result needs structural repair', 'status': 'blocked', 'metadata': {**validation_event.metadata, 'detail': 'The first result did not match the required structure; requesting a repaired result.'}}))
             initial_issues = validation_issues(first_error)
-            repaired_text = self._run(system_prompt=structured_system_prompt, user_prompt=f'{user_prompt}\n\nPrevious response:\n{output_text}\n\n{validation_repair_prompt(first_error)}', turn_id=turn_id, request_kind='repair', on_activity=record_activity, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes)
+            if reset := getattr(getattr(on_text_delta, "__self__", None), "reset", None):
+                reset()
+            repaired_text = self._run(system_prompt=structured_system_prompt, user_prompt=f'{user_prompt}\n\nPrevious response:\n{output_text}\n\n{validation_repair_prompt(first_error)}', turn_id=turn_id, request_kind='repair', on_activity=record_activity, on_text_delta=on_text_delta, image_inputs=image_inputs, is_cancelled=is_cancelled, preserve_image_bytes=preserve_image_bytes)
             try:
                 parsed = schema.model_validate(json_object(repaired_text))
             except Exception as repair_error:

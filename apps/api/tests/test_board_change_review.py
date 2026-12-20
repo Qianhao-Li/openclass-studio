@@ -188,3 +188,74 @@ def test_reopened_ratio_keeps_citations_code_and_plain_text():
     assert unchanged == [literal, time, escaped]
     assert view.content_text == old.content_text
     assert old.model_dump() == before and restore_board_math(view) is view
+
+
+def test_generated_board_keeps_the_paragraphs_around_an_unrenderable_formula(tmp_path):
+    from openclass_core.services.board_generation_feedback import capture_board_repairs, current_board_repairs
+
+    course = Course(tmp_path)
+    draft = build_document(title="Board", content_text="A verified introduction.\n\n"
+        "Inline $" + "+".join(["100x"] * 180) + "$.\n\nA verified example.")
+
+    @capture_board_repairs
+    def review_then_save():
+        with board_format_review(authored=True):
+            ready = review_board_change(BoardDocument(title="Board"), draft, recover_local=True)
+        assert current_board_repairs()[0]["draft"]["content_text"] == draft.content_text
+        assert "A verified introduction." in ready.content_text
+        assert "A verified example." in ready.content_text
+        assert "awaiting review" in ready.content_text
+        course.write("commit_turn", transaction_id="partial-board", user_message="Generate",
+                     assistant_message="The board is ready and one passage awaits review.", document=ready)
+        return ready
+
+    saved = review_then_save()
+    reopened = course.store.load_package("owner", package_id=course.package.id).lessons[0].board_document
+    assert reopened.content_text == saved.content_text
+
+
+def test_generated_symbolic_ratios_survive_review_save_and_replay(tmp_path):
+    from openclass_core.services.ridoc_learning_sequence import branch_sequence, replay_sequence
+
+    course = Course(tmp_path)
+    body = r"设 $a:b$，同乘正数后得到 $(ka):(kb)$，也记作 $ka:kb$。再比较 \(m:2\)、$x:y:z$ 和 $α : β$。"
+    draft = build_document(title="Board", document_id=course.lesson.board_document.id, content_text=body)
+    expected = tuple((term, False) for term in ("a:b", "(ka):(kb)", "ka:kb", "m:2", "x:y:z", "α : β"))
+    assert document_formulas(draft) == expected
+    with board_format_review(lambda: pytest.fail("Explicit ratios need no model repair")):
+        saved = review_board_change(course.lesson.board_document, draft, authored=True)
+    assert document_formulas(saved) == expected
+    course.chat("scale", saved)
+    reopened = course.store.load_package("owner", package_id=course.package.id).lessons[0].board_document
+    assert document_formulas(reopened) == expected
+    archive = course.archive()
+    ids = branch_sequence(archive, course.lesson.id)
+    assert [archive.nodes[f"{course.lesson.id}/{node}"].kind for node in ids] == ["C", "M", "C"]
+    replay = replay_sequence(archive, course.lesson.id, ids)
+    assert not replay["blockers"]
+    assert document_formulas(replay["document"]) == expected
+
+
+@pytest.mark.parametrize("text", [
+    r"Plain a:b, ka:kb, x:y:z at 12:30.",
+    r"Read https://example.org/a:b and C:\notes\a:b.",
+    r"$ka$ and $cat$ are words. $name:value$ is a label.",
+    r"Malformed $(ka:kb$ and $ka):kb$.",
+    r"Escaped \$a:b\$.",
+    "```latex\n$a:b$\n```",
+    r"Literal `$a:b$` and `\(ka:kb\)`.",
+])
+def test_prose_and_code_do_not_turn_into_ratios(text):
+    draft = build_document(title="Board", content_text=text)
+    assert not document_formulas(draft)
+    assert restore_board_math(draft) is draft
+
+
+def test_restore_delimited_ratio_between_adjacent_words():
+    old = board_with_text("将$a:b$缩放到$ka:kb$即可。")
+    original = old.model_dump()
+    projected = restore_board_math(old)
+    assert document_formulas(projected) == (("a:b", False), ("ka:kb", False))
+    assert projected.content_text == old.content_text
+    assert old.model_dump() == original
+    assert restore_board_math(projected) is projected

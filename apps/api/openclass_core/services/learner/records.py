@@ -8,6 +8,7 @@ from openclass_core.services.learning_session_context import learning_session_sc
 
 from . import materials
 from .policy import project
+from .plan_scope import active_slot, selected_slot
 from .store import (
     attempts,
     conflict,
@@ -27,8 +28,11 @@ def goal_view(row, evidence, timezone_name):
     usable = (
         not row["session_id"] or learning_session_scope.get() is not None or row["saved_repository"]
     )
+    last = next((r for r in reversed(evidence) if r["result"] not in {"pending","void"} and r["method"] != "step"), None)
     return {
         "id": row["id"],
+        "last_result": last["result"] if last else None,
+        "last_hint_used": bool(last and last["hint_used"]),
         "title": row["title"],
         "lesson_id": row["origin_lesson"],
         "material": json.loads(row["material_json"]) if row["material_json"] and usable else None,
@@ -115,6 +119,7 @@ def check_view(row):
 
 
 def overview(owner, lesson_id=None):
+    slot = active_slot(owner, lesson_id)
     with connection() as conn:
         clause, args = visible(owner)
         rows = conn.execute(
@@ -131,10 +136,11 @@ def overview(owner, lesson_id=None):
             evidence[item["goal_id"]].append(item)
         prefs = preferences(conn, owner)
         goals = [goal_view(row, evidence[row["id"]], prefs["timezone"]) for row in rows]
+        slot = selected_slot(conn, owner, lesson_id, slot)
         plan = (
             conn.execute(
                 """SELECT id,title FROM learner_plans WHERE owner_user_id=? AND lesson_id=? AND ready=1""",
-                (owner, lesson_id),
+                (owner, slot),
             ).fetchone()
             if lesson_id
             else None

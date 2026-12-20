@@ -1,3 +1,5 @@
+import { ReferenceRole, courseSources } from "./course-context-sources";
+import { useMemo, useSyncExternalStore } from "react";
 import clsx from "clsx";
 import {
   AudioLines,
@@ -11,9 +13,11 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { useRef, useState, type Dispatch, type HTMLAttributes, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 
 import { CourseChatMessage } from "../chatbot";
+import { ChatPanel, type ChatPanelProps } from "./chat-panel";
+import { useChatScroll } from "../../hooks/course-studio/use-chat-scroll";
 import type { MessageSpeech } from "./chat-message-actions";
 import { ChatAttachmentChips, ChatAttachmentMenu } from "./chat-attachment-menu";
 import { CodexModelSettingsPicker } from "./codex-model-settings-picker";
@@ -31,9 +35,10 @@ import { chatHistoryDeletionAction } from "./chat-history-deletion-action";
 import { popoverPositionFromDomSelection } from "./selection-utils";
 import { sourceQuerySelectionLabel } from "./source-query-scope";
 import { LearningClarityCard } from "../learning-clarity-card";
+import { LessonArrangement } from "./lesson-arrangement";
 import { useStudioApi } from "../../contexts/studio-api-context";
 import { boardWorkflowLabel } from "../../lib/learning-requirement-display";
-import { openSourceEvidencePreview } from "../../lib/source-evidence-preview";
+import { openOriginalCitation, openSourceEvidencePreview } from "../../lib/source-evidence-preview";
 import {
   codexLiveTaskHasVisibleActivity,
   codexLiveTaskIsLoading,
@@ -425,11 +430,20 @@ function CodexLiveLoadingMessage({
   );
 }
 
+const multiKey = "openclass.studio.multiNodeEditing";
+function subscribeMultiNode(update: () => void) {
+  window.addEventListener("storage", update);
+  window.addEventListener(multiKey, update);
+  return () => {
+    window.removeEventListener("storage", update);
+    window.removeEventListener(multiKey, update);
+  };
+}
+
 type CourseStudioChatSidebarProps = {
   attachmentsDisabled?: boolean;
   packageId: string;
-  resizeHandleProps: HTMLAttributes<HTMLDivElement>;
-  isResizing: boolean;
+  panel: ChatPanelProps;
   clarityBarTone: string;
   clarityStatus: LearningClarificationStatus;
   activeLesson: Lesson;
@@ -447,7 +461,6 @@ type CourseStudioChatSidebarProps = {
   activeRequirementSheet: LearningRequirementSheet | null;
   currentNeedPending: boolean;
   latestBoardDecision: BoardDecision | null;
-  chatScrollEndRef: RefObject<HTMLDivElement | null>;
   chatInputRef: RefObject<HTMLTextAreaElement | null>;
   remoteAudioRef: RefObject<HTMLAudioElement | null>;
   modelCatalog: AIModelCatalog;
@@ -466,6 +479,7 @@ type CourseStudioChatSidebarProps = {
   composerSelection: SelectionRef | null;
   composerSelections: SelectionRef[];
   sourceQuerySelections: SelectionRef[];
+  hasSourceScope: boolean;
   sourceQueryAllReady: boolean;
   includeSelectionInPrompt: boolean;
   onApplySelection: (selection: SelectionRef, popoverPosition: ReturnType<typeof popoverPositionFromDomSelection>) => void;
@@ -495,8 +509,7 @@ type CourseStudioChatSidebarProps = {
 export function CourseStudioChatSidebar({
   attachmentsDisabled = false,
   packageId,
-  resizeHandleProps,
-  isResizing,
+  panel,
   clarityBarTone,
   clarityStatus,
   activeLesson,
@@ -514,7 +527,6 @@ export function CourseStudioChatSidebar({
   activeRequirementSheet,
   currentNeedPending,
   latestBoardDecision,
-  chatScrollEndRef,
   chatInputRef,
   remoteAudioRef,
   modelCatalog,
@@ -533,6 +545,7 @@ export function CourseStudioChatSidebar({
   composerSelection,
   composerSelections,
   sourceQuerySelections,
+  hasSourceScope,
   sourceQueryAllReady,
   includeSelectionInPrompt,
   onApplySelection,
@@ -558,13 +571,22 @@ export function CourseStudioChatSidebar({
   onAdjustComposerHeight,
   onError,
 }: CourseStudioChatSidebarProps) {
+  const multi = useSyncExternalStore(subscribeMultiNode, () => localStorage.getItem(multiKey) === "on", () => false);
+  const courseBasis = useMemo(() => new Map(activeLesson.history_graph.commits.map(commit =>
+    [commit.id, courseSources(commit.metadata?.course_context_sources)])), [activeLesson.history_graph.commits]);
   const api = useStudioApi();
+  const { area: chatAreaRef, end: chatEndRef } = useChatScroll(packageId, activeLesson.id, displayedMessages, isChatBusy);
   const modelControlsRef = useRef<HTMLDivElement | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingMessageContent, setEditingMessageContent] = useState("");
   const textModelReady = Boolean(selectedTextOption?.enabled);
   const attachmentsReady = composerAttachments.every(
     (attachment) => attachment.kind === "image" || attachment.status === "ready"
+  );
+  const canSubmit = !interactionLocked && textModelReady && attachmentsReady && Boolean(
+    chatInput.trim() || composerAttachments.length ||
+    (includeSelectionInPrompt && composerSelections.length) ||
+    (hasSourceScope && composerMode !== "direct_edit")
   );
 
   async function openSourceCitation(citation: SourceCitation) {
@@ -578,11 +600,7 @@ export function CourseStudioChatSidebar({
       return;
     }
     try {
-      const blob = await api.downloadPackageSource(packageId, citation.source_id);
-      const objectUrl = URL.createObjectURL(blob);
-      const page = citation.page_start && citation.page_start > 0 ? citation.page_start : 1;
-      window.open(`${objectUrl}#page=${page}`, "_blank", "noopener,noreferrer");
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      await openOriginalCitation(citation, () => api.downloadPackageSource(packageId, citation.source_id));
     } catch (error) {
       onError(error instanceof Error ? error.message : "Unable to open citation");
     }
@@ -604,22 +622,8 @@ export function CourseStudioChatSidebar({
   }
 
   return (
-    <aside className="relative flex h-full min-h-0 flex-col border-r border-gray-200 bg-white">
-      <div
-        {...resizeHandleProps}
-        className={clsx(
-          "group absolute inset-y-0 right-[-6px] z-30 flex w-3 cursor-col-resize items-center justify-center outline-none",
-          isResizing && "bg-gray-100/60"
-        )}
-      >
-        <span
-          className={clsx(
-            "h-14 w-1 rounded-full bg-gray-200 opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100",
-            isResizing && "bg-gray-400 opacity-100"
-          )}
-        />
-      </div>
-      <div data-chat-scroll-area className="flex-1 overflow-y-auto p-6 custom-scrollbar">
+    <ChatPanel {...panel}>
+      <div ref={chatAreaRef} data-chat-scroll-area className={clsx("min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar", panel.mobile ? "px-4 py-2" : "p-6")}>
         <div className="space-y-6">
           <CurrentNeedCard
             activeBoardTask={!isPreviewMode ? activeBoardTask : null}
@@ -632,6 +636,23 @@ export function CourseStudioChatSidebar({
             onSubmitChat={onSubmitChat}
             targetCommitId={targetCommitId}
           />
+          {!isPreviewMode && !readOnly && (
+            <label className="flex items-center justify-between gap-3 text-xs font-medium text-gray-800">
+              {typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")
+                ? "允许 AI 一次编辑多个节点" : "Allow AI to edit multiple nodes on request"}
+              <input type="checkbox" role="switch" className="h-5 w-9 cursor-pointer appearance-none rounded-full bg-gray-300 p-0.5 before:block before:h-4 before:w-4 before:rounded-full before:bg-white checked:bg-emerald-700 checked:before:translate-x-4 focus-visible:outline-2 disabled:opacity-50"
+                checked={multi} disabled={isChatBusy}
+                onChange={event => {
+                  localStorage.setItem(multiKey, event.target.checked ? "on" : "off");
+                  window.dispatchEvent(new Event(multiKey));
+                }} />
+            </label>
+          )}
+          {multi && !isPreviewMode && !readOnly && (
+            <LessonArrangement key={packageId+activeLesson.id} lesson={activeLesson.id}
+              busy={isChatBusy} disabled={voiceActive || !textModelReady}
+              onResume={id=>onSubmitChat({message:"/resume-lesson "+id, source_query_scope:null})} />
+          )}
           <div className="space-y-5">
             {previewCommit ? (
               <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-xs leading-6 text-violet-800">
@@ -643,6 +664,8 @@ export function CourseStudioChatSidebar({
             {displayedMessages.map((message, index) => (
               <div
                 key={message.id}
+                data-course-message={message.commitId}
+                data-course-speaker={message.role}
                 onMouseUp={() => {
                   const excerpt = window.getSelection()?.toString().trim();
                   if (excerpt) {
@@ -650,6 +673,8 @@ export function CourseStudioChatSidebar({
                       {
                         kind: "chat",
                         lesson_id: activeLesson.id,
+                        source_commit_id: message.commitId ?? undefined,
+                        course_part: message.role === "assistant" ? "answer" : "question",
                         excerpt,
                       },
                       popoverPositionFromDomSelection()
@@ -658,6 +683,21 @@ export function CourseStudioChatSidebar({
                 }}
               >
                 <CourseChatMessage
+                  locateCourseSource={(node, question) => {
+                    const target = Array.from(chatAreaRef.current?.querySelectorAll<HTMLElement>("[data-course-message]") ?? [])
+                      .find(row => row.dataset.courseMessage === node && row.dataset.courseSpeaker === (question ? "user" : "assistant"));
+                    if (!target) return false;
+                    requestAnimationFrame(() => {
+                      if (!target.isConnected) return;
+                      target.scrollIntoView({ block: "center" });
+                      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+                        target.animate([{ backgroundColor: "rgba(245, 179, 44, 0.32)" },
+                          { backgroundColor: "transparent" }], { duration: 1500 });
+                      }
+                    });
+                    return true;
+                  }}
+                  courseSources={message.commitId ? courseBasis.get(message.commitId) : undefined}
                   message={message}
                   speech={speech}
                   onRegenerate={
@@ -737,7 +777,7 @@ export function CourseStudioChatSidebar({
               </div>
             ))}
             <CodexLiveLoadingMessage state={codexLiveTaskState} statusText={voiceStatusText} />
-            <div ref={chatScrollEndRef} aria-hidden="true" />
+            <div ref={chatEndRef} aria-hidden="true" />
           </div>
 
           {!isPreviewMode && !interactionLocked && clarificationQuestions.length ? (
@@ -759,7 +799,7 @@ export function CourseStudioChatSidebar({
         </div>
       </div>
 
-      <div className="shrink-0 border-t border-gray-100 bg-white px-3 py-3">
+      <div className={clsx("shrink-0 border-t border-gray-100 bg-white", panel.mobile ? "p-2" : "p-3")}>
         <CodexLiveTaskQueuePanel
           state={codexLiveTaskState}
           onResolve={onResolveCodexLiveTask}
@@ -878,6 +918,20 @@ export function CourseStudioChatSidebar({
                         {selection.source_scope_kind === "chapter" ? "chapter" : selection.source_scope_kind === "page_range" ? "page segment" : "material"}
                       </span>
                       <p className="truncate text-xs text-blue-900">{sourceQuerySelectionLabel(selection)}</p>
+                      {selection.source_scope_kind === "page_range" ? (
+                        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-blue-900">
+                          <input type="checkbox" checked={selection.pdf_context !== "strict"}
+                            onChange={(event) => {
+                              const mode = event.target.checked ? "nearby" : "strict";
+                              onUpdateComposerState((current) => ({
+                                ...current,
+                                sourceQuerySelections: current.sourceQuerySelections.map((item, itemIndex) =>
+                                  itemIndex === index ? { ...item, pdf_context: mode } : item),
+                              }));
+                            }} />
+                          Allow adjacent pages
+                        </label>
+                      ) : null}
                     </div>
                     <button
                       type="button"
@@ -910,7 +964,8 @@ export function CourseStudioChatSidebar({
                 {composerSelections.map((selection, index) => (
                   <div
                     key={`${selection.document_id ?? selection.source_ingestion_id ?? selection.kind}:${selection.segment_id ?? selection.text_hash ?? selection.excerpt}:${index}`}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-gray-50 px-2.5 py-1.5"
+                    data-testid="composer-quote"
+                    className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-0.5 rounded-xl bg-gray-50 px-2.5 py-1.5"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       {composerMode === "direct_edit" ? (
@@ -918,14 +973,16 @@ export function CourseStudioChatSidebar({
                       ) : (
                         <TextQuote className="h-4 w-4 shrink-0 text-gray-500" />
                       )}
-                      <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">
+                      <span className="min-w-0 truncate rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-700">
 
                         Quote {index + 1} · {composerSelectionLabel(selection)}
                       </span>
-                      <p className="min-w-0 truncate text-xs leading-5 text-gray-700">
-                        “{selection.excerpt.replace(/\s+/g, " ").slice(0, 160)}”
-                      </p>
                     </div>
+                    <ReferenceRole selection={selection} onChange={course_relation => onUpdateComposerState(current => {
+                      const next = (current.composerSelections ?? []).map((item, offset) =>
+                        offset === index ? { ...item, course_relation } : item);
+                      return { ...current, composerSelections: next, composerSelection: next[next.length - 1] ?? null };
+                    })} />
                     <button
                       type="button"
                       onClick={() =>
@@ -947,6 +1004,9 @@ export function CourseStudioChatSidebar({
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
+                    <p className="col-span-full min-w-0 truncate text-xs leading-5 text-gray-700" title={selection.excerpt.slice(0, 160)}>
+                      “{selection.excerpt.replace(/\s+/g, " ").slice(0, 160)}”
+                    </p>
                   </div>
                 ))}
               </div>
@@ -994,15 +1054,7 @@ export function CourseStudioChatSidebar({
             onInput={() => onAdjustComposerHeight()}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                if (
-                  interactionLocked ||
-                  isChatBusy ||
-                  !textModelReady ||
-                  !attachmentsReady ||
-                  (!chatInput.trim() && !composerAttachments.length && !composerSelections.length)
-                ) {
-                  return;
-                }
+                if (isChatBusy || !canSubmit) return;
                 event.preventDefault();
                 void onSubmitChat();
               }
@@ -1072,19 +1124,13 @@ export function CourseStudioChatSidebar({
                   onStopChat();
                   return;
                 }
-                if (!interactionLocked) {
+                if (canSubmit) {
                   void onSubmitChat();
                 }
               }}
               aria-label={isChatBusy ? "Stop replying" : "Send message"}
               title={isChatBusy ? "Stop replying" : "Send message"}
-              disabled={
-                !isChatBusy &&
-                (interactionLocked ||
-                  (!chatInput.trim() && !composerAttachments.length && !composerSelections.length) ||
-                  !textModelReady ||
-                  !attachmentsReady)
-              }
+              disabled={!isChatBusy && !canSubmit}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1a1a1a] text-white shadow-sm transition-colors hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
             >
               {isChatBusy ? (
@@ -1096,7 +1142,7 @@ export function CourseStudioChatSidebar({
           </div>
         </div>
       </div>
-    </aside>
+    </ChatPanel>
   );
 }
 

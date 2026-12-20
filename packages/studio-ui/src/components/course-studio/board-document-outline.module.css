@@ -163,6 +163,11 @@
   .marker { height: 18px; }
 }
 
+[data-studio-mobile] .outline { right: 0; width: 26px; }
+[data-studio-mobile] .rail { width: 100%; }
+[data-studio-mobile] .line { max-width: 100%; }
+[data-studio-mobile] .panel { right: 8px; }
+
 @media (prefers-reduced-motion: reduce) {
   .panel { animation: none; }
   .line, .chevron { transition: none; }

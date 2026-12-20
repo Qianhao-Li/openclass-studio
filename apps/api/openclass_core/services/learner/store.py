@@ -11,7 +11,6 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
-from openclass_core.services import workspace_state
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS learner_goals (
@@ -92,6 +91,8 @@ def conflict(message):
 def connection(write=False, *, owner=None):
     # Use the active installation's private business store. Courses, source data and
     # credentials have separate authorities. Tests and local Studio use their own path.
+    from openclass_core.services import workspace_state
+
     path = Path(workspace_state.DATABASE_PATH)
     scope = workspace_state.learning_session_scope.get()
     guard = scope.ridoc_store.sessions.lock(scope.session_id) if write and scope else nullcontext()
@@ -131,7 +132,14 @@ def _initialize(conn):
 
 @contextmanager
 def _database(path, write, owner):
-    conn = sqlite3.connect(path, timeout=15)
+    from .memory_access import read_deadline, remaining
+    bounded_read = read_deadline()
+    # SQLite busy waits can overshoot the requested timeout. Reserve the rest
+    # of the turn budget for validation. Ordinary course writes keep their timeout.
+    wait = min(0.05, remaining()) if bounded_read else 15
+    conn = sqlite3.connect(path, timeout=wait)
+    if bounded_read:
+        conn.set_progress_handler(lambda: int(remaining() <= 0), 5000)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys=ON")
@@ -142,6 +150,10 @@ def _database(path, write, owner):
         if version < 2:
             _initialize(conn)
         conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        if write and owner:
+            from . import memory_schema, evidence_versions
+            if memory_schema.present(conn) and memory_schema.present(conn,"learner_memory_schema"):
+                evidence_versions.enroll(conn,owner)
         yield conn
         conn.commit()
     finally:
@@ -149,6 +161,8 @@ def _database(path, write, owner):
 
 
 def visible(owner):
+    from openclass_core.services import workspace_state
+
     scope = workspace_state.learning_session_scope.get()
     if scope is None:
         return "g.retained=1", ()

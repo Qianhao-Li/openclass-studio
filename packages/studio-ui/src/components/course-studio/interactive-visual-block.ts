@@ -2,11 +2,13 @@ import { NodeSelection } from "@tiptap/pm/state";
 import { figureAction, figureExpansion, setFigureAction } from "./figure-actions";
 import { Node as TiptapNode } from "@tiptap/core";
 import { requestFrameView, validSnapshot, type ReadingSnapshot } from "../board-visuals/reading-snapshot";
+import { classroomQuiz, quizTransport } from "../learner/classroom-quiz";
 import { api } from "../../lib/api";
 import { writeTextToClipboard } from "../../lib/clipboard";
 import { loadNearbyFigure } from "../board-visuals/nearby";
 
 type VisualView = {
+  spec?: unknown;
   title: string;
   description: string;
   srcdoc: string;
@@ -64,11 +66,11 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
       dom.contentEditable = "false";
       dom.setAttribute("aria-busy", "true");
 
+      dom.setAttribute("aria-label", String(node.attrs.title));
       const toolbar = document.createElement("div");
+      toolbar.className = "oc-figure-tools";
       const heading = document.createElement("strong");
-      const displayTitle = (title: string) => node.attrs.bindingStatus === "snapshot" ? title + " · Saved chart snapshot"
-        : node.attrs.bindingStatus === "partial" ? title + " · Some series are snapshots" : title;
-      heading.textContent = displayTitle(node.attrs.title);
+      heading.textContent = node.attrs.title;
       const reference = figureAction(document, "reference", "Reference");
       reference.addEventListener("click", () => {
         const position = getPos();
@@ -86,7 +88,8 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
 
       const frame = document.createElement("iframe");
       frame.title = node.attrs.title;
-      // Reserve the figure's height so preloading remains bounded to nearby blocks.
+      // Reserve the saved figure height before starting the request. Inserting
+      // an iframe at response time can move the reader's next click target.
       frame.style.visibility = "hidden";
       frame.setAttribute("sandbox", "allow-scripts");
       frame.referrerPolicy = "no-referrer";
@@ -94,13 +97,19 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
       const status = document.createElement("p");
       status.setAttribute("role", "status");
       status.textContent = "Loading interactive figure…";
+      status.className = "oc-figure-loading";
       const preview = document.createElement("img");
       preview.alt = node.attrs.title;
       preview.hidden = true;
       const caption = document.createElement("p");
-      caption.className = "word-editor__interactive-caption";
-      dom.append(toolbar, status, frame, preview, caption);
+      caption.className = "oc-figure-description";
+      dom.append(toolbar, frame, preview, status, caption);
 
+      if (node.attrs.bindingStatus === "snapshot" || node.attrs.bindingStatus === "partial") {
+        const notice = document.createElement("small");
+        notice.textContent = node.attrs.bindingStatus === "snapshot" ? "Saved chart snapshot" : "Some series are snapshots";
+        toolbar.after(notice);
+      }
       let view: VisualView | undefined;
       let reading: ReadingSnapshot | undefined;
       let readyTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -109,6 +118,7 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         clearTimeout(readyTimeout);
         dom.setAttribute("aria-busy", "false");
         frame.hidden = true;
+        status.classList.remove("oc-figure-loading");
         preview.hidden = !view?.preview_png;
         copy.disabled = true;
         status.textContent = preview.hidden ? "Interactive figure unavailable." : "Showing the saved preview.";
@@ -120,7 +130,9 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
         }
         if (event.data.type === "ready") {
           clearTimeout(readyTimeout);
-          frame.style.visibility = "visible";
+          frame.hidden = false;
+          frame.style.removeProperty("visibility");
+          status.classList.remove("oc-figure-loading");
           dom.setAttribute("aria-busy", "false");
           status.textContent = "";
           copy.disabled = false;
@@ -161,11 +173,12 @@ export const InteractiveVisualBlock = TiptapNode.create<{ client: typeof api; le
           if (controller.signal.aborted) return;
           view = result;
           frame.title = result.title;
-          heading.textContent = displayTitle(result.title);
+          heading.textContent = result.title;
           caption.textContent = result.description;
           if (result.preview_png) preview.src = "data:image/png;base64," + result.preview_png;
-          frame.srcdoc = result.srcdoc;
-          frame.hidden = false;
+          const sheet = editor.isEditable && client === api && classroomQuiz(frame,result.spec,result.channel,controller.signal,
+            quizTransport(client.request, lessonId, String(node.attrs.artifactHash), String(node.attrs.componentId), () => !controller.signal.aborted && editor.isEditable));
+          frame.srcdoc = sheet || result.srcdoc;
           readyTimeout = setTimeout(fallback, 15000);
         }).catch(() => {
           if (!controller.signal.aborted) fallback();

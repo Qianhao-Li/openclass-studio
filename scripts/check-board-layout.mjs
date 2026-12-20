@@ -17,6 +17,7 @@ const css = readFileSync(katexCss, "utf8").replace(/url\((?:["']?)(fonts\/[^)'"]
 }) + "\n" + readFileSync(stylesheetFile, "utf8").replace(/^\s*@import[^;]+;/gm, "");
 
 const browser = await chromium.launch({
+  ...(process.env.OPENCLASS_TEST_CHROME_CHANNEL === "chrome" ? { channel: "chrome" } : {}),
   args: [
     "--disable-background-networking",
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -52,7 +53,20 @@ try {
       });
       const measurements = await page.evaluate(measure, rendered);
       const math = formulas.map((formula, i) => ({ ...formula, error: rendered[i].error ?? "" }));
-      process.stdout.write(JSON.stringify({ math, blocks, ...measurements }) + "\n");
+      const result = { math, blocks, ...measurements };
+      if (input.settings.responsive_review) {
+        result.viewports = [{ width, issues: measurements.issues }];
+        const narrow = 360;
+        await page.setViewportSize({ width: narrow, height: 800 });
+        try {
+          await page.evaluate(prepare, { ...input, width: narrow, margin: { ...margin, paddingX: 16 } });
+          const mobile = await page.evaluate(measure, rendered);
+          result.viewports.push({ width: narrow, issues: mobile.issues });
+        } finally {
+          await page.setViewportSize({ width: 1540, height: 960 });
+        }
+      }
+      process.stdout.write(JSON.stringify(result) + "\n");
       await page.locator(".word-editor__content").evaluate(element => element.replaceChildren());
     } catch {
       process.stdout.write(JSON.stringify({ unavailable: true }) + "\n");
@@ -69,6 +83,10 @@ function prepare({ html, width, settings, margin }) {
   page.classList.toggle("word-editor__page--columns-2", settings.columns === 2);
   root.style.padding = margin.paddingY + "px " + margin.paddingX + "px";
   root.innerHTML = html;
+  root.style.columnGap = settings.column_gap_mm == null ? "" : settings.column_gap_mm + "mm";
+  for (const index of settings.single_blocks ?? []) {
+    if (root.children[index]) root.children[index].style.columnSpan = "all";
+  }
   root.querySelectorAll("table").forEach(table => {
     const wrapper = document.createElement("div");
     wrapper.className = "tableWrapper";
@@ -133,7 +151,7 @@ function measure(rendered) {
   });
   return document.fonts.ready.then(() => {
     const issues = new Map();
-    const targets = root.querySelectorAll(".katex-html :is(.base,.katex-base), img[src^='data:'], table, [data-type='resource-visual-block']");
+    const targets = root.querySelectorAll(".katex-html :is(.base,.katex-base), img[src^='data:'], table, [data-type='resource-visual-block'], [data-type='interactive-visual-block']");
     for (const element of targets) {
       const owner = element.closest("[data-checked-block]");
       const key = owner?.dataset.checkedBlock;
@@ -163,15 +181,29 @@ function measure(rendered) {
         const x = box.left + box.width / 2;
         window.scrollTo({ top: scrollY + box.top + box.height / 2 - innerHeight / 2 });
         const y = element.getBoundingClientRect().top + box.height / 2;
-        const covering = document.elementFromPoint(x, y);
-        const other = covering?.closest("[data-checked-block]");
-        if (other && other !== owner) clip = { kind: "covered" };
+        if (coveredByAnotherBlock(owner, x, y)) clip = { kind: "covered" };
       }
       if (clip && (!issues.has(key) || (issues.get(key).pixels ?? 0) < (clip.pixels ?? 0)))
         issues.set(key, { block: Number(key), ...clip });
     }
     return { issues: [...issues.values()] };
   });
+
+  function coveredByAnotherBlock(owner, x, y) {
+    if (document.elementFromPoint(x, y)?.closest("[data-checked-block]") === owner) return false;
+    // Hit testing may include transparent elements and zero-height math
+    // positioning spans. Walk through them to the first visible box at this point.
+    for (const hit of document.elementsFromPoint(x, y)) {
+      const block = hit.closest("[data-checked-block]");
+      if (!block) continue;
+      if (block === owner) return false;
+      if (!hit.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      for (const rect of hit.getClientRects()) {
+        if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) return true;
+      }
+    }
+    return false;
+  }
 
   function unreachable(start, end, bound, available, total, offset, overflow) {
     if (overflow === "visible" || available === 0) return 0;

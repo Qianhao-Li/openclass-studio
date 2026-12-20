@@ -1,5 +1,6 @@
 from __future__ import annotations
 from collections.abc import Callable
+from openclass_core.services.lesson_access import lesson_workspace
 from openclass_core.models import AIModelSelection, AgentActivityEvent, BoardDecision, BoardTaskRequirementSheet, ChatRequest, ChatResponse, DecisionTrace, LearningClarificationStatus, Lesson, new_id
 from openclass_core.services import workspace_state
 from openclass_core.services.ai_execution_adapter import AIExecutionAdapter
@@ -71,7 +72,7 @@ def _persist_interaction(lesson: Lesson, *, user_id: str, expected_branch: str, 
         raise ExistingBoardInteractionWorkflowError('The lesson changed while the interaction turn was being persisted')
 
 def _build_response(*, lesson_id: str, user_id: str, task: BoardTaskRequirementSheet, active_task: BoardTaskRequirementSheet | None, phase: str, run_id: str, version_id: str, chatbot_message: str, activity: list[AgentActivityEvent], decision_reason: str) -> ChatResponse:
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     return ChatResponse(chatbot_message=chatbot_message, decision_trace=DecisionTrace(intent_signals=['active_interaction_session'], matched_rules=['interaction_session_runtime'], selected_action='learning_need', target_resolver='persisted_interaction_target', sequence_mode='interaction_session', role_executed='chatbot' if chatbot_message else 'interaction_router', board_access='bounded_board_role', requirement_effect='updated', document_changed=False, reason=decision_reason), agent_activity=activity, learning_requirement_sheet=build_requirements(lesson.title), active_requirement_sheet=None, learning_clarification=LearningClarificationStatus(progress=0, label='', reason=''), board_task_sheet=task, active_board_task_sheet=active_task, board_task_run_id=run_id, board_task_version_id=version_id, board_task_phase=phase, board_decision=BoardDecision(action='no_change', reason=decision_reason), requirement_cleared=False, board_document_operation_status='none', course_package=workspace_state.package_view_for_lesson(workspace, package, lesson.id))
 

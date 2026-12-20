@@ -32,7 +32,7 @@ def lesson_visuals(archive: RidocArchiveV3, lesson_id: str) -> set[str]:
     }
 
 
-def visual_view(archive: RidocArchiveV3, digest: str) -> dict[str, str]:
+def visual_view(archive: RidocArchiveV3, digest: str) -> dict[str, object]:
     artifact = parse_artifact(archive.assets[digest], digest)
     channel = secrets.token_hex(16)
     if isinstance(artifact, ComponentArtifact):
@@ -45,6 +45,7 @@ def visual_view(archive: RidocArchiveV3, digest: str) -> dict[str, str]:
     else:
         srcdoc = sandbox_document(artifact, channel=channel)
     return {
+        **({"spec":artifact.spec.model_dump(mode="json")} if isinstance(artifact,ComponentArtifact) and artifact.spec.engine=="activity" else {}),
         "channel": channel,
         "title": artifact.spec.title,
         "description": artifact.spec.description,

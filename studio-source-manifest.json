@@ -15,7 +15,7 @@
     },
     {
       "path": "apps/api/openclass_core/models.py",
-      "sha256": "aa2f0a09d64212e25878524024b059d5b33c1dd49c7ed51dc5e5cfd42743139a",
+      "sha256": "2b98d833cf6d74938c562a79b92036f47f05422d9432327f0553ff9bda68219b",
       "source": "apps/api/app/models.py",
       "facade": true
     },
@@ -33,7 +33,7 @@
     },
     {
       "path": "apps/api/openclass_core/routers/chat.py",
-      "sha256": "640fdf853bff3743c2fe6011ff27ee9f9252e2f02e1eca8243fc08eaca338e10",
+      "sha256": "cd6c700bcfd1624ee050b9fd7aaf78fc864fb71e78978f49b8902698d86bf531",
       "source": "apps/api/app/routers/chat.py",
       "facade": true
     },
@@ -165,7 +165,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/ai_execution_adapter.py",
-      "sha256": "ff9efe6cb6417bddfec8111d5a35182873f623ca40da36ec39f1a386753c0cc5",
+      "sha256": "28050522044e9ca945bc65f2ee60ee2beab019ce04efbe73efe1b28aee9cff4e",
       "source": "apps/api/app/services/ai_execution_adapter.py",
       "facade": true
     },
@@ -285,7 +285,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/board_segment_index.py",
-      "sha256": "8429c6fc6c2bde95b60fbce4c3f796834fad61c55248013ce8b213ea3af2d961",
+      "sha256": "fbd2b5a38cf19d22ef108137437f8eed4abf9673c1e9008b0ca14e9493889fe3",
       "source": "apps/api/app/services/board_segment_index.py",
       "facade": true
     },
@@ -369,7 +369,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/chat_service.py",
-      "sha256": "5b51485942492f719a433fc839d77be65cbb0b9757e6cbd3c1c52090cf2b4e81",
+      "sha256": "1fab9d02c08c9de7940d1184a96846813fd19a053efb60fe730eb46ff862ab15",
       "source": "apps/api/app/services/chat_service.py",
       "facade": true
     },
@@ -381,7 +381,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/chat_turn_gate.py",
-      "sha256": "821a637472ccd544658d6fe73fa3cdf193785c67a72945f3d6b89767ebcc246d",
+      "sha256": "1080de760d8327c6f538eeeca28b6518c9c0e26181ad39dc9c78390f384080d8",
       "source": "apps/api/app/services/chat_turn_gate.py",
       "facade": true
     },
@@ -405,7 +405,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/codex_chat.py",
-      "sha256": "c69bc0b7e735a5bc77debe3167411279db23219693cf15062556a4f22714cc19",
+      "sha256": "6b4580dad5c948ae2dd213fe32fc4193dfeb95d68e8c43ceac8d4b93e3b853e3",
       "source": "apps/api/app/services/codex_chat.py",
       "facade": true
     },
@@ -500,6 +500,30 @@
       "facade": true
     },
     {
+      "path": "apps/api/openclass_core/services/existing_board/passage_execution.py",
+      "sha256": "2087bbbfb9f0ef53990b44b606b322133ea0d8f0aa4ee1587843ed6d09f3d0fe",
+      "source": "apps/api/app/services/existing_board/passage_execution.py",
+      "facade": false
+    },
+    {
+      "path": "apps/api/openclass_core/services/existing_board/passage_stream.py",
+      "sha256": "f11de0310e45780d7e70061cf4443d5afae877182a440e86104872d22fb46174",
+      "source": "apps/api/app/services/existing_board/passage_stream.py",
+      "facade": false
+    },
+    {
+      "path": "apps/api/openclass_core/services/existing_board/passage_target.py",
+      "sha256": "a0e216093f212a417dd3658ccc339110f2d9a853188443aba37199c146166972",
+      "source": "apps/api/app/services/existing_board/passage_target.py",
+      "facade": false
+    },
+    {
+      "path": "apps/api/openclass_core/services/existing_board/confirmation.py",
+      "sha256": "a0a4b8e1c06aa9591a537fcb2a87c37a045c308fab93048c633609e9f1959f6d",
+      "source": "apps/api/app/services/existing_board/confirmation.py",
+      "facade": false
+    },
+    {
       "path": "apps/api/openclass_core/services/existing_board/data_dependencies.py",
       "sha256": "78b92f1c1c5bca8c6d9871845e6fc6fb4e7d699fbcdad2367266ab3cb8f9ecf2",
       "source": "apps/api/app/services/existing_board/data_dependencies.py",
@@ -513,7 +537,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/explanation_workflow.py",
-      "sha256": "6504d838dda5a71ccbd13949b0c7ec794d9079bedea0cf75fef4b9545406af79",
+      "sha256": "8e102b4ffae5a172f577978846377d7543fd85ccebfdaca8b4ad0b54423daa72",
       "source": "apps/api/app/services/existing_board/explanation_workflow.py",
       "facade": true
     },
@@ -549,7 +573,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/mutation_binding.py",
-      "sha256": "48ec88a25403649651fbc87d9c3972bdaa963c07deaff8075248ee00f7c52013",
+      "sha256": "3456d91afff4d6022eaecd57d8b7304a1c73d926ed00666d1bfb11cfe70d4e1c",
       "source": "apps/api/app/services/existing_board/mutation_binding.py",
       "facade": true
     },
@@ -561,7 +585,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/mutation_planner.py",
-      "sha256": "5ebffcd6283ae4e9cf18ad8807d2bd08d803e0227daa90fa4c434b772b6c1a64",
+      "sha256": "12549446381a61ac919c3c2a6be3eab72ce33243e4e3c0362b3983f4e7280035",
       "source": "apps/api/app/services/existing_board/mutation_planner.py",
       "facade": true
     },
@@ -579,19 +603,19 @@
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/task_manager.py",
-      "sha256": "78cd5b2161c80e60cb54a64ebedeaf62c13f4e21d11c1bff6ac6b22860c44b82",
+      "sha256": "e3d43b905a01abc6a1ec0b8ce64e2e95542adc10be1b3161d39d6470d4611293",
       "source": "apps/api/app/services/existing_board/task_manager.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/teaching_target.py",
-      "sha256": "7fb656c100e905471c55e3d9bc785b64dbdde893621aaffb0a9661f014ce22b5",
+      "sha256": "5fee8845615636b10c4002f90d682f0942680c069228897c2115312f609e6eb5",
       "source": "apps/api/app/services/existing_board/teaching_target.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/existing_board/workflow.py",
-      "sha256": "e8c3966ab753482b70609ff06f76308bb4c0d48da08721db4d0030f539c8d6aa",
+      "sha256": "61176de2433d7efa19f42a15dbdf0c66c3fb89ff2ba5821fb5c192576fb03a25",
       "source": "apps/api/app/services/existing_board/workflow.py",
       "facade": true
     },
@@ -711,13 +735,13 @@
     },
     {
       "path": "apps/api/openclass_core/services/google_sources/board_context.py",
-      "sha256": "2d7fcfe680a7dc63a510993349af189cc331aa73732989d6d6ffabfa2e0f33e2",
+      "sha256": "39ee068bbfdec5daeae03f2947b49470bfeca644c58b3cc6bd13482389fa2cc3",
       "source": "apps/api/app/services/google_sources/board_context.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/google_sources/board_scope.py",
-      "sha256": "bc128080bc091c0ee357608908b34b9b32fdf747b207c3d75f36bbc7172f53b0",
+      "sha256": "ccdd732192fd717b9b7f5080e80227791dd606dff1dabcb6348ce7c932f1b392",
       "source": "apps/api/app/services/google_sources/board_scope.py",
       "facade": true
     },
@@ -783,7 +807,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/google_sources/catalog_scope.py",
-      "sha256": "5243463e34999bb4203651fc760df8a410b3952120bc2f0d04ca4c13ed888068",
+      "sha256": "41f1c5eb8ccb777c7d87acd57f0880731ca02c3d1006435144116384cb99d1a9",
       "source": "apps/api/app/services/google_sources/catalog_scope.py",
       "facade": true
     },
@@ -825,7 +849,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/google_sources/config.py",
-      "sha256": "2e079894f475eef59ff383e22afa3f03a48e00df7ffce51602ea7166e2bbe7a0",
+      "sha256": "53f4bd2ba38627645a33f9f6ebdaed273f2ca240baf26c43a6976b758b994819",
       "source": "apps/api/app/services/google_sources/config.py",
       "facade": true
     },
@@ -1281,13 +1305,13 @@
     },
     {
       "path": "apps/api/openclass_core/services/pending_teaching_offer.py",
-      "sha256": "af2d6e5286e25dc6f73cbf11a263064e2c8112578907d7742414f54d1bc6df65",
+      "sha256": "5ff704b9547c76748bb3895f215a6d4f5d3bbfbdcf7da6c31fc906b1aaca0d8b",
       "source": "apps/api/app/services/pending_teaching_offer.py",
       "facade": true
     },
     {
       "path": "apps/api/openclass_core/services/pi_agent_runtime.py",
-      "sha256": "893c9994688cf7951ded7b558ee047a8b6940b44562437054cf21f0d5d19c7c5",
+      "sha256": "264043e5adfc31338736be431750e6f32f6381ea5d5e80d4ef1801bf9aeef837",
       "source": "apps/api/app/services/pi_agent_runtime.py",
       "facade": true
     },
@@ -2049,7 +2073,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/source_content_reader.py",
-      "sha256": "da7cd2214a42e027d20c5a5378b9ead71fa7ef008656d982fc3c169e56ba9f8c",
+      "sha256": "faae66e1216aa52e0bebbf2304da5181e8a3ae5748a8011e4d1e6439ee0deff8",
       "source": "apps/api/app/services/source_content_reader.py",
       "facade": true
     },
@@ -2247,7 +2271,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/source_retrieval_policy.py",
-      "sha256": "8d357f8d3533f1e516037733879df95d35a2ac1cbc2c66b02fe59c0863f94ca3",
+      "sha256": "500bc54976e02d40ad5919747d2ec56976a3c27a45a9a975b975db6860992895",
       "source": "apps/api/app/services/source_retrieval_policy.py",
       "facade": true
     },
@@ -2463,7 +2487,7 @@
     },
     {
       "path": "apps/api/openclass_core/services/teaching_attachments.py",
-      "sha256": "08eec07f606b0b58bbffeabb7cd9a6c73ec0d2469305b1e22f0d0f250f79ae9b",
+      "sha256": "a5f4ccbfdda61742b8003f9ef76e837c1db0866144cde95bfdfe9a586a469805",
       "source": "apps/api/app/services/teaching_attachments.py",
       "facade": true
     },
@@ -2661,7 +2685,7 @@
     },
     {
       "path": "packages/studio-ui/src/app/globals.css",
-      "sha256": "389814be49435e300015402300dedf065ffff7f51037263571a6ef0ea7e9735d",
+      "sha256": "c5e0970e7ef26005454163fb7c0d45965cebd023215e0c33c2cdf17088270826",
       "source": "apps/web/src/app/globals.css",
       "facade": true
     },
@@ -2721,7 +2745,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio.tsx",
-      "sha256": "bb26d48e69fbce71d0c52f36049f2ee4e3511e63f0bbdaf5ab1d7713ad601e20",
+      "sha256": "c289becc7c84ef374a414e85f5fa2008ac2a5fa713f30872a0c91fc2218c1e24",
       "source": "apps/web/src/components/course-studio.tsx",
       "facade": true
     },
@@ -2757,7 +2781,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/board-editor-panel.tsx",
-      "sha256": "cf0e8ff2a8df62d0d6429ed4037c1be4a47310156f1558c05e63b4b1d054381a",
+      "sha256": "bcca74b748578256db02d8104be636673c385fcfb661669a2f0da4c1a972a811",
       "source": "apps/web/src/components/course-studio/board-editor-panel.tsx",
       "facade": true
     },
@@ -2780,6 +2804,12 @@
       "facade": true
     },
     {
+      "path": "packages/studio-ui/src/components/course-studio/chat-panel.tsx",
+      "sha256": "026a25806793d63718b332469315172569018d481e0a409e4989dcb2524b372d",
+      "source": "apps/web/src/components/course-studio/chat-panel.tsx",
+      "facade": true
+    },
+    {
       "path": "packages/studio-ui/src/components/course-studio/chat-selection-previews.tsx",
       "sha256": "74521e2eaaf7b34260b99bc1c883bb2599f0b967b314fa9eb12c0702f290917f",
       "source": "apps/web/src/components/course-studio/chat-selection-previews.tsx",
@@ -2787,7 +2817,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/chat-sidebar.tsx",
-      "sha256": "0b853458f8f0478ab6a809ac38447feb5112fcef9c596f6c49827360f3e83c11",
+      "sha256": "96c87fe012234ce6ce207d76354cb468a6b1d29946a94bf53c57dbc0f151281a",
       "source": "apps/web/src/components/course-studio/chat-sidebar.tsx",
       "facade": true
     },
@@ -2799,7 +2829,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/citation-extension.ts",
-      "sha256": "aece2b901a829e9105bcc61ef08b77760a9e43d1600e952e9b56ceafe9027c11",
+      "sha256": "246ca00bd735ea0f9fddf79e39693f744be3571dfe22bd7ef4f72b02b0539e49",
       "source": "apps/web/src/components/course-studio/citation-extension.ts",
       "facade": true
     },
@@ -2871,7 +2901,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/course-studio-page-shell.tsx",
-      "sha256": "057d5d54b5788deae2b3c06020931563e0bc6b516f6f7f2bcef887a372bb9f84",
+      "sha256": "2778ac894a265add1c8f153e4a9abafacf504b31a7034d668d1caaf06a042815",
       "source": "apps/web/src/components/course-studio/course-studio-page-shell.tsx",
       "facade": true
     },
@@ -2913,7 +2943,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/history-git-graph.tsx",
-      "sha256": "edeb97baf872b96742146b2f028af3cc7feed845479bf52ba891ed886ca70ec7",
+      "sha256": "707ce9083d27c05a4a9d037c2d4e50d7a7efc678ce966bdf87d86de0382342a2",
       "source": "apps/web/src/components/course-studio/history-git-graph.tsx",
       "facade": true
     },
@@ -2925,7 +2955,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/history-graph-rows.tsx",
-      "sha256": "9b53001de548b814417b7676a2909cebd41fd67c44362b6f02c57aa808da58b9",
+      "sha256": "50aedf4dcf5159678bc6278b5a14e3efc8cb6179c5d5d567d9e62f509b550933",
       "source": "apps/web/src/components/course-studio/history-graph-rows.tsx",
       "facade": true
     },
@@ -3021,7 +3051,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/lesson-tabs.tsx",
-      "sha256": "ebedf87c9ac8ad56228825a77d14c125e61ce2a0c6fb2d2d39cbc4510c9f2b7d",
+      "sha256": "1f205e69191a9390c724157b88f9b2b281fc6e800c87a8263a48327eebd79dbe",
       "source": "apps/web/src/components/course-studio/lesson-tabs.tsx",
       "facade": true
     },
@@ -3200,6 +3230,12 @@
       "facade": true
     },
     {
+      "path": "packages/studio-ui/src/components/course-studio/studio-panel-grid.tsx",
+      "sha256": "f481a19ef270fd5e4ac06198c835671b80228db1d940ddcf8bde3cdfa9af80b2",
+      "source": "apps/web/src/components/course-studio/studio-panel-grid.tsx",
+      "facade": true
+    },
+    {
       "path": "packages/studio-ui/src/components/course-studio/studio-side-panel.tsx",
       "sha256": "427e8520c8e2fa7964888252a9aedc2fc92b5823575f82aaddae3efd9f38d3b4",
       "source": "apps/web/src/components/course-studio/studio-side-panel.tsx",
@@ -3231,7 +3267,7 @@
     },
     {
       "path": "packages/studio-ui/src/components/course-studio/word-board-editor.tsx",
-      "sha256": "0f277b40242f5b614c8312a96e8ea93bf97a4cf32af811b20ae5d2bb5d72d980",
+      "sha256": "3201d3e22e68e4ee85cb764806b7bb6aa1acb91cadb526e8c077978856249cc9",
       "source": "apps/web/src/components/course-studio/word-board-editor.tsx",
       "facade": true
     },
@@ -3261,13 +3297,13 @@
     },
     {
       "path": "packages/studio-ui/src/components/local-studio-controls.tsx",
-      "sha256": "d480e46d84807cd0b5e7c89a9675a6285d53fb934d1d41e5baaab66f2984149c",
+      "sha256": "991465dab771a6a98bc307f5bca141458341737e7ba7c3cf4d64483cc3412006",
       "source": "apps/web/src/components/local-studio-controls.tsx",
       "facade": true
     },
     {
       "path": "packages/studio-ui/src/components/local-studio.tsx",
-      "sha256": "5e86e8622df7376c163212847f1751525b121401c24af2afe666db1ffe05cfc7",
+      "sha256": "4ef3f8440d8c80b9457cd6266ed8ea60360bfcbe21a97e44f881147349f5496a",
       "source": "apps/web/src/components/local-studio.tsx",
       "facade": true
     },
@@ -3291,7 +3327,7 @@
     },
     {
       "path": "packages/studio-ui/src/contexts/studio-host-context.tsx",
-      "sha256": "f0a23075ea8ff21ee40a5718d3210f5c7fb19d82f4abd61238ec2cd2c509e944",
+      "sha256": "c02caec2c4a22a939db5f6a522eb9288d7241a3fc541de688103dc53be9e4e06",
       "source": "apps/web/src/contexts/studio-host-context.tsx",
       "facade": true
     },
@@ -3321,9 +3357,15 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-board-draft.ts",
-      "sha256": "db809d272194e5be9c482b5108624fc009ed3db07362d0c811bf8e413102e83a",
+      "sha256": "d9b2a33f9e8fb55a1039409d052da358fabf0b31d89103b945fc01d05d90a59e",
       "source": "apps/web/src/hooks/course-studio/use-board-draft.ts",
       "facade": true
+    },
+    {
+      "path": "packages/studio-ui/src/hooks/course-studio/use-chat-scroll.ts",
+      "sha256": "e1432ff6f625bc954cb2223fa12b01ff7fd5dfb7b438594173a93ca96ab0eca5",
+      "source": "apps/web/src/hooks/course-studio/use-chat-scroll.ts",
+      "facade": false
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-chat-speech.ts",
@@ -3339,7 +3381,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-course-workspace.ts",
-      "sha256": "bad5365030fe6e79d314c243a53b7322ad9cd0d39c0a875cc25aa4dbb6894ceb",
+      "sha256": "07829ab5e7e3b9598c2fece8bd4bcadf841c52aeeb7c773d85e371e76e9248eb",
       "source": "apps/web/src/hooks/course-studio/use-course-workspace.ts",
       "facade": true
     },
@@ -3399,7 +3441,7 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-lesson-chat-agent.ts",
-      "sha256": "b2a25e7eeccb8ca4e8241bc29d426afdee29724212a261f661428f01ea53c35f",
+      "sha256": "df138e94700645986457d941f94ea35b11e3e8447bf213ecab7a58570ab5f4c3",
       "source": "apps/web/src/hooks/course-studio/use-lesson-chat-agent.ts",
       "facade": true
     },
@@ -3482,6 +3524,12 @@
       "facade": true
     },
     {
+      "path": "packages/studio-ui/src/hooks/course-studio/use-studio-layout.ts",
+      "sha256": "17690865123b8d640d46289c6d29df1f119bb18cdf5cca597781e90763fe37d2",
+      "source": "apps/web/src/hooks/course-studio/use-studio-layout.ts",
+      "facade": false
+    },
+    {
       "path": "packages/studio-ui/src/hooks/course-studio/use-studio-lifecycle.ts",
       "sha256": "5d717b6477a18ca1d6a8f1402bef99a49c87e2b1bbe06eeaa5e512b78fb67fa4",
       "source": "apps/web/src/hooks/course-studio/use-studio-lifecycle.ts",
@@ -3489,13 +3537,19 @@
     },
     {
       "path": "packages/studio-ui/src/hooks/course-studio/use-studio-navigation.ts",
-      "sha256": "7be0d837029932ccfee659a390b96d5c20ff7a1b01ff743805b9b41971cc4f35",
+      "sha256": "3d1c1e0bb3458566adead47480a0f5cd780427e283c0da44441f0c0a69ecead4",
       "source": "apps/web/src/hooks/course-studio/use-studio-navigation.ts",
       "facade": true
     },
     {
+      "path": "packages/studio-ui/src/hooks/course-studio/use-studio-panels.ts",
+      "sha256": "aab06edbbac2758746a1273659446a8945ba50c7f8c121670ba0e2e1a5ed2b73",
+      "source": "apps/web/src/hooks/course-studio/use-studio-panels.ts",
+      "facade": true
+    },
+    {
       "path": "packages/studio-ui/src/hooks/course-studio/use-workspace-actions.ts",
-      "sha256": "5191bfa5be85cf5b5768b3282a7be71a3dec725b616cc454eb714905222466e4",
+      "sha256": "2c1392bf5cc4eaa834b730d50cbcd45900b058fcc262ed84a922cb084f3d6b79",
       "source": "apps/web/src/hooks/course-studio/use-workspace-actions.ts",
       "facade": true
     },
@@ -3506,10 +3560,10 @@
       "facade": true
     },
     {
-      "path": "packages/studio-ui/src/hooks/use-resizable-panel-width.ts",
-      "sha256": "6574a3a8ab29c74ef028d8e111603788ac67737376dc7e4091ed7b29cceb7694",
-      "source": "apps/web/src/hooks/use-resizable-panel-width.ts",
-      "facade": true
+      "path": "packages/studio-ui/src/hooks/use-resizable-panel-size.ts",
+      "sha256": "0a2bb920107705a06c11fb47eea5100766fae8bf6fa08a49d49026cde13b8380",
+      "source": "apps/web/src/hooks/use-resizable-panel-size.ts",
+      "facade": false
     },
     {
       "path": "packages/studio-ui/src/hooks/use-route-panel.ts",
@@ -3531,7 +3585,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/api.ts",
-      "sha256": "d5a980d9804082988930eab2caef96041002ab9f1c4e00fb46500c2888aeca83",
+      "sha256": "b46c24d942692e42e3f1ff8c94c35c0fdb996d451d910c924c836ebe6a4cd4b8",
       "source": "apps/web/src/lib/api.ts",
       "facade": true
     },
@@ -3603,7 +3657,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/course-handoff.ts",
-      "sha256": "f1d3578ce243c80de2f97602516e15b7547d43456b72a68403b9e9f491b3755e",
+      "sha256": "2d62ceb2e1cc535c378cfd3f3359342940ed90bc32e37141abfcc29cf6b8afbd",
       "source": "apps/web/src/lib/course-handoff.ts",
       "facade": true
     },
@@ -3687,7 +3741,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/i18n/product-ui.ts",
-      "sha256": "e2bcb9d48bdb9618987cbb7f8932d35862facd6f2846d914876d2532344ee06d",
+      "sha256": "3b1f937ed95a5d461ce8eac042351587adc9c27ba40f811a680459391173d554",
       "source": "apps/web/src/lib/i18n/product-ui.ts",
       "facade": true
     },
@@ -3723,7 +3777,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/local-studio-api.ts",
-      "sha256": "77995889ac5dc57d4be839a0063bdbb07a86c96da38878d0694de1be90a22f59",
+      "sha256": "7bb4316a2f3e732ee50b1fd9e39083f8eda05225944b3401ef8d00612e6cc002",
       "source": "apps/web/src/lib/local-studio-api.ts",
       "facade": true
     },
@@ -3743,6 +3797,12 @@
       "path": "packages/studio-ui/src/lib/merge-event-order.ts",
       "sha256": "99b664a09c9145dfd13a6097f18240b2693889cfb1d0c59735471b247c06d22d",
       "source": "apps/web/src/lib/merge-event-order.ts",
+      "facade": true
+    },
+    {
+      "path": "packages/studio-ui/src/lib/passage-preview.ts",
+      "sha256": "56e5b09abcf0fa12d73b043e6dea34d83d72b7669f5705b6032d850b3bbcef8b",
+      "source": "apps/web/src/lib/passage-preview.ts",
       "facade": true
     },
     {
@@ -3807,7 +3867,7 @@
     },
     {
       "path": "packages/studio-ui/src/lib/source-evidence-preview.ts",
-      "sha256": "8047496e41ed726121eeacc63486ad7782b8d6329174ad79a9b4bb26523d0782",
+      "sha256": "0954c240b9a20b9f43312299a643c782667834de9c0dbdc8b2c8adc0b464f0ed",
       "source": "apps/web/src/lib/source-evidence-preview.ts",
       "facade": true
     },

@@ -1,6 +1,21 @@
 """Format-native source units must stay inside the grant used by retrieval."""
 from openclass_core.services.google_sources.config import GoogleSourceError
 
+def allows_pdf_context(source_range):
+    """Only a whole physical-page focus can carry the surrounding-page grant."""
+    if not source_range or source_range.get("kind") != "pdf_pages":
+        return False
+    return (
+        all(type(source_range.get(key)) is int for key in ("start", "end"))
+        and 1 <= source_range["start"] <= source_range["end"]
+        and source_range.get("end_inclusive", True) is True
+        and not any(value for key, value in source_range.items()
+                    if key not in {"kind", "start", "end", "metadata", "end_inclusive", "display_label"})
+        and (source_range.get("metadata") or {}).get("index_base", 1) == 1
+        and not (set(source_range.get("metadata") or {}) - {"read_original_images", "index_base"})
+    )
+
+
 def ensure_unit_authorized(unit, authorized):
     unit, authorized = (dict(unit), dict(authorized))
     for value in (unit, authorized):

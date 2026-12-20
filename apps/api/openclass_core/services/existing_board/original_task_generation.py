@@ -5,7 +5,7 @@ module prepares final fragments and temporary visuals only; existing task and
 RIDOC transaction owners retain all write authority.
 """
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from pydantic import BaseModel, ConfigDict, Field
 from openclass_core.services.source_figure_redraw import PLACEMENT_INSTRUCTIONS
@@ -38,7 +38,7 @@ class OriginalTaskPreparation:
     def apply_visuals(self, document, *, lesson_id):
         if not self.insertion_plan.items:
             return document
-        return apply_board_insertion_plan(document, plan=self.insertion_plan, placements=derive_board_visual_placements(document, plan=self.insertion_plan), owner_user_id=self.delivery.owner_user_id, lesson_id=lesson_id, visual_bytes_resolver=self.visuals.read_visual_bytes, strict_positions=True).document
+        return apply_board_insertion_plan(document, plan=self.insertion_plan, placements=derive_board_visual_placements(document, plan=self.insertion_plan), owner_user_id=self.delivery.owner_user_id, lesson_id=lesson_id, visual_bytes_resolver=self.visuals.read_visual_bytes, strict_positions=True, allow_missing_assets=True).document
 
 @dataclass
 class OriginalTaskResult:
@@ -58,8 +58,9 @@ def prepare_task_originals(*, source_context, safe_task, adapter, on_activity=No
     requirement = OriginalBoardTaskInput(board_task=safe_task, learning_content=str(safe_task['question_or_topic']), learning_goal=str(safe_task['question_or_topic']), output_preference=str(safe_task.get('special_interaction_requirements') or 'none'), content_extent=str(safe_task['content_extent']), source_grounding=LearningSourceGrounding(frozen_evidence=delivery.evidence_items))
     visuals = prepare_original_visuals(delivery, frozen_requirement=requirement, adapter=adapter, owner_user_id=delivery.owner_user_id, package_id=delivery.package_id, on_activity=on_activity, is_cancelled=is_cancelled)
     insertion = build_board_insertion_plan(visuals.evidence, allow_editable_recreation=False, reviewed_redraws=visuals.reviewed_redraws, source_titles={item.source_ingestion_id: item.source_title for item in delivery.evidence_items})
-    register_teaching_original_sources(delivery)
-    register_teaching_original_dependencies(delivery, visual_evidence=visuals.evidence)
+    resolved = visuals.delivery_with_context(delivery)
+    register_teaching_original_sources(resolved)
+    register_teaching_original_dependencies(resolved, visual_evidence=visuals.evidence)
     return OriginalTaskPreparation(delivery, requirement, visuals, insertion)
 
 def generate_task_from_originals(*, adapter, source_context, safe_task, system_prompt, current_board_markdown=None, approved_target=None, citation_style='numbers', on_activity=None, is_cancelled=None):
@@ -80,7 +81,12 @@ def generate_task_from_originals(*, adapter, source_context, safe_task, system_p
         return (response, output.markdown)
     result = generate_original_board(adapter=adapter, delivery=preparation.delivery, requirement=preparation.requirement, teaching_plan='Execute this frozen BoardTask within its authorized destination and extent.', content_extent=safe_task['content_extent'], visual_provider=preparation.visuals, visual_plan=preparation.insertion_plan, write_original_fragment=write_fragment, on_activity=on_activity, is_cancelled=is_cancelled)
     from openclass_core.services.teaching_original_sources import register_teaching_original_dependencies
-    register_teaching_original_dependencies(preparation.delivery, input_parts=result.input_parts)
+    register_teaching_original_dependencies(preparation.visuals.delivery_with_context(preparation.delivery),
+                                            input_parts=result.input_parts)
+    if result.omitted_visual_ids:
+        omitted = set(result.omitted_visual_ids)
+        preparation.insertion_plan = replace(preparation.insertion_plan, items=tuple(
+            item for item in preparation.insertion_plan.items if item.visual_id not in omitted))
     title = titles[0] if titles else str(safe_task['question_or_topic']).strip()[:200]
     return OriginalTaskResult(title, result.content, list(result.turn.activity), preparation, result.input_parts)
 

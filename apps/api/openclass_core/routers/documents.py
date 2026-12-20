@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from fastapi.responses import FileResponse, Response
 from lxml.etree import XMLSyntaxError
 from starlette.background import BackgroundTask
+from openclass_core.services.lesson_access import lesson_workspace
 from openclass_core.models import BoardDocument, BoardSegmentKind, ChatCommitVisibilityRequest, ChatResponse, CoursePackageView, CreateBranchRequest, DeleteBranchRequest, DocumentAIEditRequest, DocumentHistoryStepRequest, EnsureDocumentHistoryBranchRequest, DocumentSaveRequest, DocumentSaveDelta, DocumentSegmentSearchResponse, ManualCommitRequest, RestoreCommitRequest, RenameBranchRequest, RidocHistoryDocumentView, RidocHistoryPageView, SwitchBranchRequest, UserView, WorkspaceState
 from openclass_core.studio_dependencies import current_user
 from openclass_core.services.chat_service import document_ai_edit_request
@@ -23,8 +24,8 @@ from openclass_core.services.rich_document import document_changed, export_docx,
 from openclass_core.services.route_context import bind_ai_request_context
 from openclass_core.services.ridoc_history import history_document, history_page
 from openclass_core.services.ridoc_v3 import RIDOC_V3_MEDIA_TYPE, RidocV3ConflictError, RidocV3Error
-from openclass_core.services.ridoc_workspace_store import document_at_history_node, resolve_history_branch_parent
 from openclass_core.services.workspace_state import EXPORT_DIR, UPLOAD_DIR, commit_document_snapshot, find_lesson_package, load_workspace_for_user, load_workspace_for_user_with_revision, package_view_for_lesson, get_course_store, get_ridoc_workspace_store, is_ridoc_lesson_for_user, save_workspace_for_user_if_revision, search_document_segments_for_user
+from openclass_core.services.formatting.preview import FormatPreview, preview as preview_style
 router = APIRouter()
 _DOCX_NO_STORE_HEADERS = {'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', 'Pragma': 'no-cache', 'Expires': '0'}
 _BOARD_ASSET_CACHE_CONTROL = 'private, max-age=86400, immutable'
@@ -33,14 +34,18 @@ _BOARD_ASSET_CACHE_CONTROL = 'private, max-age=86400, immutable'
 def get_ridoc_history_nodes(lesson_id: str, response: Response, branch: str | None=None, scope: Literal['branch', 'all']=Query('branch'), cursor: str | None=None, limit: int=Query(100, ge=1, le=300), q: str='', user: UserView=Depends(current_user), include_replay_documents: bool=True) -> RidocHistoryPageView:
     if not is_ridoc_lesson_for_user(user.id, lesson_id):
         raise HTTPException(status_code=404, detail='RIDOC lesson not found')
-    from openclass_core.services.ridoc_lock import ridoc_file_lock
+    from openclass_core.services.ridoc_history import project_lesson_history
     store = get_ridoc_workspace_store()
     package_id = store.package_id_for_lesson(user.id, lesson_id)
-    assert package_id is not None
+    if package_id is None:
+        raise HTTPException(status_code=404, detail='RIDOC lesson not found')
+
+    def project(archive):
+        return history_page(archive, lesson_id, branch_name=branch, scope=scope, cursor=cursor,
+                            limit=limit, query=q, store=store, owner_user_id=user.id,
+                            include_replay_documents=include_replay_documents)
     try:
-        with store._lock, ridoc_file_lock(store.package_path(user.id, package_id)):
-            archive = store.load_archive(user.id, lesson_id=lesson_id)
-            result = history_page(archive, lesson_id, branch_name=branch, scope=scope, cursor=cursor, limit=limit, query=q, store=store, owner_user_id=user.id, include_replay_documents=include_replay_documents)
+        result = project_lesson_history(store, user.id, package_id, lesson_id, project)
     except RidocV3Error as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     response.headers['Cache-Control'] = 'no-store'
@@ -77,7 +82,7 @@ def get_formula_preview() -> dict[str, str]:
 
 @router.get('/api/lessons/{lesson_id}/interactive-artifacts/{artifact_hash}')
 def get_interactive_artifact(lesson_id: str, artifact_hash: str, response: Response,
-                             user: UserView = Depends(current_user)) -> dict[str, str]:
+                             user: UserView = Depends(current_user)) -> dict[str, object]:
     from openclass_core.services.interactive_visuals.read_service import lesson_visuals, visual_view
 
     if not is_ridoc_lesson_for_user(user.id, lesson_id):
@@ -130,7 +135,8 @@ def _legacy_document_package(user_id: str, lesson_id: str) -> CoursePackageView:
 
 def _save_document_request(lesson_id: str, request: DocumentSaveRequest, user_id: str, *, response_mode: Literal['full', 'delta']='full') -> CoursePackageView | DocumentSaveDelta:
     from openclass_core.services.board_change_review import BoardValidationError, board_format_review, document_review_adapter
-    with board_format_review(document_review_adapter(request.format_review_model, user_id)):
+    from openclass_core.services.ridoc_save_reads import document_save_reads
+    with board_format_review(document_review_adapter(request.format_review_model, user_id)), document_save_reads():
         try:
             return _commit_document_request(lesson_id, request, user_id, response_mode=response_mode)
         except BoardValidationError as exc:
@@ -149,14 +155,14 @@ def _commit_document_request(lesson_id: str, request: DocumentSaveRequest, user_
         if package_id is None:
             raise HTTPException(status_code=404, detail=f'Unknown lesson {lesson_id}')
         try:
-            before = store.load_package(user_id, package_id=package_id)
+            before = store.load_package(user_id, package_id=package_id, only_lesson_id=lesson_id)
             _package, before_lesson = find_lesson_package(WorkspaceState(packages=[before], active_package_id=package_id), lesson_id)
             base_document = before_lesson.board_document
             branch_action = request.history_branch_action
             if branch_action is not None:
                 archive = store.load_archive(user_id, package_id=package_id)
-                _source_node, parent_id = resolve_history_branch_parent(archive, lesson_id, branch_action.kind, branch_action.source_node_id)
-                base_document = document_at_history_node(archive, lesson_id, parent_id)
+                from openclass_core.services.ridoc_workspace_store import document_for_history_action
+                base_document = document_for_history_action(archive, lesson_id, branch_action.kind, branch_action.source_node_id)
             changed = document_changed(base_document, request.document.model_copy(update={'title': base_document.title}))
             record = store.commit_document(owner_user_id=user_id, package_id=package_id, lesson_id=lesson_id, expected_revision=expected_revision, transaction_id=transaction_id, document=request.document, source='manual', label=request.label, branch_action_kind=branch_action.kind if branch_action else None, branch_source_node_id=branch_action.source_node_id if branch_action else '')
         except RidocV3ConflictError as exc:
@@ -165,10 +171,17 @@ def _commit_document_request(lesson_id: str, request: DocumentSaveRequest, user_
             raise
         except RidocV3Error as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        package = store.load_package(user_id, package_id=package_id)
+        package = store.load_package(user_id, package_id=package_id,
+                                     only_lesson_id=lesson_id if response_mode == 'delta' else None)
+        if package.ridoc_revision != record.revision:
+            raise HTTPException(status_code=409, detail="The course changed after this save. Reload the current board.")
         _package, lesson = find_lesson_package(WorkspaceState(packages=[package], active_package_id=package_id), lesson_id)
         _clear_transient_ai_state(lesson)
-        store.save_lesson_runtime(owner_user_id=user_id, package_id=package_id, lesson=lesson)
+        try:
+            store.save_lesson_runtime(owner_user_id=user_id, package_id=package_id,
+                                      lesson=lesson, expected_revision=record.revision)
+        except RidocV3ConflictError as exc:
+            raise HTTPException(status_code=409, detail="The course changed after this save. Reload the current board.") from exc
         if response_mode == 'delta':
             head = current_head_commit(lesson)
             branch = lesson.history_graph.branches[lesson.history_graph.current_branch]
@@ -300,6 +313,14 @@ def _parse_uploaded_docx(file: UploadFile, *, title: str | None=None) -> BoardDo
     finally:
         destination.unlink(missing_ok=True)
 
+@router.post("/api/documents/format-preview")
+def format_document_preview(payload: FormatPreview, user: UserView = Depends(current_user)):
+    try:
+        return preview_style(payload)
+    except (TypeError, ValueError, KeyError, OverflowError, RecursionError) as exc:
+        raise HTTPException(status_code=422, detail="Check the selected range, template and style values.") from exc
+
+
 @router.post('/api/documents/import-docx', response_model=BoardDocument)
 def parse_document_docx(file: UploadFile=File(...), title: str | None=Form(None), user: UserView=Depends(current_user)) -> BoardDocument:
     """Parse an upload; the caller saves through its active document scope."""
@@ -307,7 +328,7 @@ def parse_document_docx(file: UploadFile=File(...), title: str | None=Form(None)
 
 @router.post('/api/lessons/{lesson_id}/document/import-docx', response_model=CoursePackageView)
 def import_document_docx(lesson_id: str, file: UploadFile=File(...), user: UserView=Depends(current_user), expected_ridoc_revision: Annotated[str | None, Query(min_length=64, max_length=64)]=None, transaction_id: Annotated[str | None, Query(min_length=1, max_length=200)]=None) -> CoursePackageView:
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     _, lesson = find_lesson_package(workspace, lesson_id)
     if is_ridoc_lesson_for_user(user.id, lesson_id) and (not (expected_ridoc_revision or '').strip() or not (transaction_id or '').strip()):
         raise HTTPException(status_code=409, detail='RIDOC document saves require revision and transaction identity')
@@ -318,7 +339,7 @@ def import_document_docx(lesson_id: str, file: UploadFile=File(...), user: UserV
 
 @router.get('/api/lessons/{lesson_id}/document/export-docx')
 def export_document_docx(lesson_id: str, user: UserView=Depends(current_user)) -> FileResponse:
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     _, lesson = find_lesson_package(workspace, lesson_id)
     document = _exportable_document_for_lesson(lesson)
     if is_document_empty(document):
@@ -329,7 +350,7 @@ def export_document_docx(lesson_id: str, user: UserView=Depends(current_user)) -
 
 @router.get('/api/lessons/{lesson_id}/document/export-html')
 def export_document_html(lesson_id: str, user: UserView=Depends(current_user)) -> FileResponse:
-    workspace = load_workspace_for_user(user.id)
+    workspace = lesson_workspace(user.id, lesson_id)
     _, lesson = find_lesson_package(workspace, lesson_id)
     document = _exportable_document_for_lesson(lesson)
     if is_document_empty(document):

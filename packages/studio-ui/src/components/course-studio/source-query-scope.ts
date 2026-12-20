@@ -113,6 +113,7 @@ export function sourceQueryScopeFromComposer(
     return {
       source_ingestion_id: selection.source_ingestion_id!,
       source_content_hash: selection.source_content_hash!,
+      ...(kind === "page_range" && selection.pdf_context ? { pdf_context: selection.pdf_context } : {}),
       ...(selection.source_chapter_id ? { source_chapter_id: selection.source_chapter_id } : {}),
       ...(selection.source_chapter_id && typeof selection.catalog_version === "number" && selection.catalog_version > 0
         ? { catalog_version: selection.catalog_version } : {}),

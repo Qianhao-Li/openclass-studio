@@ -61,6 +61,12 @@ class SourceEvidenceStore:
             evidence_columns = {str(row['name']) for row in conn.execute('PRAGMA table_info(evidence_bundles)').fetchall()}
             if 'visual_items_json' not in evidence_columns:
                 conn.execute("ALTER TABLE evidence_bundles ADD COLUMN visual_items_json TEXT NOT NULL DEFAULT '[]'")
+            # Old rows can have partially populated metadata. Invalid rows
+            # remain visible to recovery, never eligible for content reuse.
+            conn.execute("""CREATE INDEX IF NOT EXISTS idx_source_owner_digest
+                ON source_ingestions(owner_user_id,
+                    CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json,'$.content_hash') END,
+                    updated_at DESC, created_at DESC)""")
             self._initialized_paths.add(path_key)
 
     def get_notebook_id(self, *, owner_user_id: str, package_id: str) -> str | None:
@@ -91,6 +97,48 @@ class SourceEvidenceStore:
                 conn.execute('\n                    INSERT INTO source_ingestions(\n                        id, owner_user_id, package_id, title, source_type, source_uri, file_name, mime_type,\n                        size_bytes, status, error, open_notebook_notebook_id, open_notebook_source_id,\n                        open_notebook_command_id, created_at, updated_at, metadata_json\n                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n                    ON CONFLICT(id) DO UPDATE SET\n                        title = excluded.title,\n                        source_type = excluded.source_type,\n                        source_uri = excluded.source_uri,\n                        file_name = excluded.file_name,\n                        mime_type = excluded.mime_type,\n                        size_bytes = excluded.size_bytes,\n                        status = excluded.status,\n                        error = excluded.error,\n                        open_notebook_notebook_id = excluded.open_notebook_notebook_id,\n                        open_notebook_source_id = excluded.open_notebook_source_id,\n                        open_notebook_command_id = excluded.open_notebook_command_id,\n                        updated_at = excluded.updated_at,\n                        metadata_json = excluded.metadata_json\n                    ', (record.id, record.owner_user_id, record.package_id, record.title, record.source_type, record.source_uri, record.file_name, record.mime_type, record.size_bytes, record.status, record.error, record.open_notebook_notebook_id, record.open_notebook_source_id, record.open_notebook_command_id, record.created_at, record.updated_at, _dumps(record.metadata)))
             return record
         return save_record() if connection is not None else self.coordinator.run_write(self.path, save_record)
+
+    def library_revision(self, owner_user_id: str) -> str:
+        """Idle synchronization hint only. Never substitutes for resource authorization."""
+        from hashlib import blake2s
+
+        fingerprint = blake2s()
+        with self._lock, self._connect() as conn:
+            conn.execute("BEGIN")
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for table in ("source_ingestions", "source_ingestion_jobs", "source_structures"):
+                if table not in tables:
+                    continue
+                # An older row can change while the newest timestamp stays fixed.
+                # Stream small scalar columns only, never task history or catalog JSON.
+                fingerprint.update(table.encode())
+                for row in conn.execute(f"""SELECT rowid, updated_at, status
+                    FROM {table} WHERE owner_user_id=? ORDER BY rowid""", (owner_user_id,)):
+                    fingerprint.update(repr(tuple(row)).encode())
+        return fingerprint.hexdigest()
+
+    def matching_content(self, owner_user_id: str, digest: str) -> list[SourceIngestionRecord]:
+        if not digest:
+            return []
+        with self._lock, self._connect() as conn:
+            rows = conn.execute("""
+                SELECT * FROM source_ingestions WHERE owner_user_id=?
+                AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json,'$.content_hash') END = ?
+                ORDER BY updated_at DESC, created_at DESC""", (owner_user_id, digest)).fetchall()
+        return [item for row in rows if not (item := self._source_from_row(row)).metadata.get("external_turn_temporary")]
+
+    def select_sources(self, owner_user_id: str, ids: list[str]) -> list[SourceIngestionRecord]:
+        if not ids:
+            return []
+        keys = list(dict.fromkeys(ids))
+        placeholders = ",".join("?" for _ in keys)
+        with self._lock, self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM source_ingestions WHERE owner_user_id=? AND id IN ({placeholders})",
+                [owner_user_id, *keys],
+            ).fetchall()
+        records = (self._source_from_row(row) for row in rows)
+        return [record for record in records if not record.metadata.get("external_turn_temporary")]
 
     def list_sources(self, *, owner_user_id: str, package_id: str, include_temporary: bool=False) -> list[SourceIngestionRecord]:
         with self._lock:

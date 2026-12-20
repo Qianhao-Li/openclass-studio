@@ -22,7 +22,7 @@ export type StudioHost = {
   capabilities?: { speech?: boolean; realtime?: boolean; cloudSources?: boolean; platformCollaboration?: boolean };
   getModelPreferences?: () => Promise<StudioModelPreferences>;
   accountMenu?: ReactNode;
-  renderAccountMenu?: (navigation: ReturnType<typeof useStudioNavigation>) => ReactNode;
+  renderAccountMenu?: (navigation: ReturnType<typeof useStudioNavigation>, lesson?:string, model?:import("../types").AIModelSelection|null, prepareRestore?: () => Promise<void>) => ReactNode;
   collaborationChrome?: (navigation: ReturnType<typeof useStudioNavigation>) => ReactNode;
 };
 

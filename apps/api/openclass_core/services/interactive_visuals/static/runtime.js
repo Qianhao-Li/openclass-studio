@@ -98,12 +98,27 @@
     x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
     return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
   }
+  const rangeInputs = new Map();
+  let drawing = false;
+
+  function changeRange(input, value) {
+    if (drawing || !input || input.disabled || !Number.isFinite(value)) return false;
+    const bounded = Math.max(Number(input.min), Math.min(Number(input.max), value));
+    if (input.valueAsNumber !== bounded) {
+      input.value = String(bounded);
+      input.dispatchEvent(new Event("input"));
+    }
+    return true;
+  }
   function draw() {
     if (!render) return;
     const recovering = Boolean(state.error);
+    drawing = true;
     try {
       const observations = render({
         root, time, progress:time/duration, parameters:{...parameters},
+        setParameter: (id, value) => changeRange(rangeInputs.get(id), value),
+        seek: value => changeRange(seekInput, value),
         seed:spec.seed, random, images, threeView,
         THREE:window.OpenClassThree, OrbitControls:window.OpenClassThree?.OrbitControls
       });
@@ -129,6 +144,7 @@
       if (!state.ready || recovering) parent.postMessage({channel:window.__OC_CONFIG.channel,type:"ready"},"*");
       state.ready = true;
     } catch(error) { fail(error); }
+    finally { drawing = false; }
   }
   function stop() {
     playing = false; cancelAnimationFrame(frame);
@@ -150,6 +166,7 @@
     if(control.kind==="range") {
       // Native decimal step validation can make endpoints such as pi unreachable.
       // Preserve exact defaults/endpoints and apply the declared stride ourselves.
+      rangeInputs.set(control.id, input);
       input.type="range"; input.min=control.minimum; input.max=control.maximum; input.step="any"; input.value=control.default;
     } else if(control.kind==="toggle") {
       input.type="checkbox"; input.checked=control.default;

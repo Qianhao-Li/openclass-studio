@@ -41,7 +41,8 @@ def _rebind_result(result, expected, *, owner_user_id, package_id):
             if key in original.metadata:
                 copied.metadata[key] = original.metadata[key]
         receipt = candidate.metadata['source_read_receipt']
-        issue_read_receipt(items=[copied], owner_user_id=owner_user_id, package_id=package_id, source_id=candidate.source_ingestion_id, source_version=receipt['source_version'], content_hash=receipt['content_hash'], source_range=receipt['range'], authorized_range=receipt.get('authorized_range'), authorization=receipt['authorization'], grant_id=receipt['grant_id'], role=receipt['role'])
+        issue_read_receipt(items=[copied], owner_user_id=owner_user_id, package_id=package_id, source_id=candidate.source_ingestion_id, source_version=receipt['source_version'], content_hash=receipt['content_hash'], source_range=receipt['range'], authorized_range=receipt.get('authorized_range'), authorization=receipt['authorization'], grant_id=receipt['grant_id'], role=receipt['role'],
+            allow_pdf_context=bool(original.metadata["source_read_receipt"].get("allow_pdf_context")))
         rebound.append(copied)
     if {item.id for item in rebound} != {item.id for item in expected}:
         raise GoogleSourceError('The original reader did not reproduce every requested original unit.')

@@ -1,16 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FolderClosed, KeyRound, LogIn, UserRound } from "lucide-react";
+import { Brain, FolderClosed, KeyRound, LogIn, UserRound } from "lucide-react";
+import { MemoryDialog } from "./learner/memory";
+import { useInterfaceLanguage } from "../contexts/interface-language-context";
+import { useStudyText } from "./learner/common";
+import type { AIModelSelection } from "../types";
 
 type LocalAccountMenuProps = {
+  lesson?:string;
+  model?:AIModelSelection|null;
   connected: boolean;
   onCourses: () => void;
   onModels: () => void;
   onPlatform: () => void;
 };
 
-export function LocalAccountMenu({ connected, onCourses, onModels, onPlatform }: LocalAccountMenuProps) {
+export function LocalAccountMenu({ connected, onCourses, onModels, onPlatform, lesson, model }: LocalAccountMenuProps) {
+  const t=useStudyText();
+  const { language } = useInterfaceLanguage();
+  const [memory,setMemory]=useState(false);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -43,6 +52,7 @@ export function LocalAccountMenu({ connected, onCourses, onModels, onPlatform }:
 
   const itemClass = "flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-stone-700 outline-none hover:bg-stone-50 focus:bg-stone-100";
   return <div ref={root} className="relative" data-account-menu-root>
+    {memory && <MemoryDialog lesson={lesson} model={model} close={()=>setMemory(false)}/>}
     <button
       ref={trigger}
       type="button"
@@ -77,8 +87,11 @@ export function LocalAccountMenu({ connected, onCourses, onModels, onPlatform }:
       <button type="button" role="menuitem" className={itemClass} onClick={() => choose(onModels)}>
         <KeyRound className="h-4 w-4" aria-hidden="true" />Model settings
       </button>
+      <button type="button" role="menuitem" className={itemClass} onClick={() => choose(()=>setMemory(true))}>
+        <Brain className="h-4 w-4" aria-hidden="true" />{t("memory")}
+      </button>
       <button type="button" role="menuitem" className={itemClass} onClick={() => choose(onCourses)}>
-        <FolderClosed className="h-4 w-4" aria-hidden="true" />Courses on this device
+        <FolderClosed className="h-4 w-4" aria-hidden="true" />{language === "zh-CN" ? "本机课程" : "Courses on this device"}
       </button>
     </div> : null}
   </div>;

@@ -1,5 +1,6 @@
 "use client";
 
+import { useSidebarOpen, type StudioSidebar } from "../../hooks/course-studio/use-studio-sidebar";
 import clsx from "clsx";
 import { ArrowLeft, ChevronDown, ChevronUp, PanelRight, X } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
@@ -9,12 +10,12 @@ import type { StudioUiBundle } from "../../lib/i18n/product-ui";
 type CourseStudioPageShellProps = {
   texts: StudioUiBundle;
   workspaceTitle: string | null;
+  mobile: boolean;
   topCollapsed: boolean;
-  rightSidebarOpen: boolean;
+  sidebar: StudioSidebar;
   error: string | null;
   tabs: ReactNode;
   accountMenu: ReactNode;
-  learningAction?: ReactNode;
   selectionPopover?: ReactNode;
   children: ReactNode;
   onReturnHome: () => void;
@@ -64,12 +65,12 @@ function installTranslationDomGuard(): () => void {
 export function CourseStudioPageShell({
   texts,
   workspaceTitle,
+  mobile,
   topCollapsed,
-  rightSidebarOpen,
+  sidebar,
   error,
   tabs,
   accountMenu,
-  learningAction,
   selectionPopover,
   children,
   onReturnHome,
@@ -77,6 +78,7 @@ export function CourseStudioPageShell({
   onRightSidebarOpenChange,
   onClearError,
 }: CourseStudioPageShellProps) {
+  const rightSidebarOpen = useSidebarOpen(sidebar);
   useEffect(() => {
     translationGuardUsers += 1;
     if (!restoreTranslationGuard) {
@@ -94,39 +96,42 @@ export function CourseStudioPageShell({
   return (
     <main
       data-openclass-studio-root
-      className="flex h-screen flex-col overflow-hidden bg-[#f8f6f0] text-[#1a1a1a]"
+      data-studio-mobile={mobile || undefined}
+      className="flex h-dvh flex-col overflow-hidden bg-[#f8f6f0] text-[#1a1a1a]"
     >
       <div
+        inert={topCollapsed}
         className={clsx(
-          "relative z-[60] flex shrink-0 flex-col bg-white transition-all duration-300",
-          topCollapsed && "-translate-y-full -mb-12"
+          "relative z-[60] shrink-0 flex-col bg-white",
+          mobile && topCollapsed ? "hidden" : "flex",
+          !mobile && "motion-safe:transition-all duration-300",
+          !mobile && topCollapsed && "-translate-y-full -mb-12"
         )}
       >
-        <header className="flex h-12 items-center justify-between border-b border-gray-200 px-4">
-          <div className="flex min-w-0 flex-1 items-center gap-6 overflow-hidden">
-            <div className="flex shrink-0 items-center gap-2">
+        <header className={clsx("flex items-center justify-between border-b border-gray-200", mobile ? "flex-wrap px-2" : "h-12 px-4")}>
+          <div className={mobile ? "contents" : "flex min-w-0 flex-1 items-center gap-6 overflow-hidden"}>
+            <div className={clsx("flex h-12 min-w-0 items-center gap-2", mobile ? "flex-1" : "max-w-[30%] shrink-0")}>
               <button
                 type="button"
                 onClick={onReturnHome}
-                className="group flex h-8 w-8 items-center justify-center rounded-full text-gray-600 transition-colors duration-150 hover:bg-gray-100 hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-300"
+                className="group flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-600 transition-colors duration-150 hover:bg-gray-100 hover:text-gray-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-300"
                 title={texts.returnHome}
                 aria-label={texts.returnHome}
               >
                 <ArrowLeft className="h-5 w-5 stroke-[1.8] transition-transform duration-150 group-hover:-translate-x-0.5" />
               </button>
               {workspaceTitle ? (
-                <span data-testid="course-package-title" className="text-[13px] font-semibold tracking-tight">
+                <span data-testid="course-package-title" title={workspaceTitle} className="truncate text-[13px] font-semibold tracking-tight">
                   {workspaceTitle}
                 </span>
               ) : null}
             </div>
 
-            {tabs}
+            <div className={mobile ? "order-last w-full min-w-0" : "min-w-0 flex-1"}>{tabs}</div>
           </div>
 
           <div className="flex shrink-0 items-center gap-4">
             <div className="mr-12 flex items-center gap-1 border-l border-gray-200 pl-4">
-              {learningAction}
               <button
                 type="button"
                 onClick={() => onRightSidebarOpenChange(!rightSidebarOpen)}
@@ -145,7 +150,7 @@ export function CourseStudioPageShell({
               <button
                 type="button"
                 onClick={() => onTopCollapsedChange(true)}
-                aria-pressed={!topCollapsed}
+                aria-expanded={!topCollapsed}
                 className={clsx(
                   "rounded-md border p-1.5 transition-colors",
                   !topCollapsed
@@ -162,21 +167,27 @@ export function CourseStudioPageShell({
         </header>
       </div>
 
-      <div className="fixed right-3 top-1 z-[80]">
+      <div className={clsx("fixed right-3 top-1 z-[80]", mobile && topCollapsed && "hidden")}>
         {accountMenu}
       </div>
 
       <button
         type="button"
+        tabIndex={topCollapsed ? 0 : -1}
+        aria-expanded={false}
+        aria-hidden={!topCollapsed}
         onClick={() => onTopCollapsedChange(false)}
         className={clsx(
-          "fixed left-1/2 top-0 z-[70] flex h-4 w-16 -translate-x-1/2 items-center justify-center rounded-b-lg border border-t-0 border-gray-200 bg-white shadow-sm transition-all hover:h-5 hover:bg-gray-50",
-          topCollapsed ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+          "z-[70] w-16 shrink-0 items-center justify-center rounded-b-lg border border-t-0 border-gray-200 bg-white text-gray-500 shadow-sm hover:bg-gray-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500",
+          mobile ? (topCollapsed ? "mx-auto flex h-7" : "hidden") : [
+            "fixed left-1/2 top-0 flex h-4 -translate-x-1/2 transition-all hover:h-5",
+            !topCollapsed && "pointer-events-none opacity-0",
+          ]
         )}
         title={texts.expandTopToolbar}
         aria-label={texts.expandTopToolbar}
       >
-        <ChevronDown className="h-3 w-3 text-gray-400" />
+        <ChevronDown className={mobile ? "size-4" : "size-3"} aria-hidden />
       </button>
 
       {error ? (

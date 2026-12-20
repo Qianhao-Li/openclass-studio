@@ -133,7 +133,16 @@ export type DocumentOrientation = "portrait" | "landscape";
 export type DocumentPageSize = "a4" | "letter" | "a3";
 export type DocumentBackgroundStyle = "plain" | "warm" | "grid";
 
+export type StyleTemplate = { name: string; steps: {target: string; property: string; value: string}[] };
+export type FormatReport = {
+  content: Record<string, unknown>;
+  settings: DocumentPageSettings;
+  issues: { index: number; code: "heading"|"widows"|"image"|"table"|"pageBreak"|"break"|"formula"|"overlap"|"unavailable"; fix: Record<string, unknown> }[];
+};
 export interface DocumentPageSettings {
+  column_gap_mm?: number;
+  style_templates?: StyleTemplate[];
+
   margin_preset: DocumentMarginPreset;
   orientation: DocumentOrientation;
   page_size: DocumentPageSize;
@@ -750,6 +759,7 @@ export type SourceQueryScopeMode =
   | "all_ready_sources";
 
 export interface SourceQueryRef {
+  pdf_context?: SelectionRef["pdf_context"];
   source_ingestion_id: string;
   source_content_hash: string;
   source_chapter_id?: string | null;
@@ -1454,6 +1464,9 @@ export interface CodexLoginStatusResponse {
 }
 
 export interface SelectionRef {
+  pdf_context?: "nearby" | "strict";
+  course_part?: "question" | "answer";
+  course_relation?: "quotes" | "uses" | "replaces";
   kind: "chat" | "board" | "source";
   excerpt: string;
   location_kind?: BoardTaskLocationKind | null;
@@ -1636,6 +1649,7 @@ export interface BoardDecision {
 }
 
 export interface ChatRequestPayload {
+  learner_timezone?: string;
   message: string;
   session_id?: string;
   turn_id?: string;
@@ -1643,6 +1657,7 @@ export interface ChatRequestPayload {
   expected_ridoc_revision?: string | null;
   history_branch_action?: {
     kind: "regenerate" | "fork";
+    expected_branch?: string;
     source_node_id: string;
   } | null;
   channel?: "text" | "realtime";
@@ -1655,6 +1670,7 @@ export interface ChatRequestPayload {
   attachments?: ChatAttachmentRef[];
   source_query_scope?: SourceQueryScope | null;
   interaction_mode?: ChatInteractionMode;
+  allow_multi_node_edit?: boolean;
   board_generation_action?: "start" | null;
   teaching_action?: "continue" | "restart" | null;
   board_task_confirmation?: "confirm" | "decline" | null;
@@ -1738,7 +1754,9 @@ export interface GuidedRequirementDiscovery {
 }
 
 export interface ChatResponse {
+  board_review_draft?: import("../lib/board-validation").BoardValidationFailure | null;
   chatbot_message: string;
+  lesson_arranged?: boolean;
   turn_decision?: TurnDecision | null;
   decision_trace?: DecisionTrace | null;
   source_citations?: SourceCitation[];

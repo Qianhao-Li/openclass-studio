@@ -1,4 +1,7 @@
 from __future__ import annotations
+from openclass_core.services.lesson_access import lesson_workspace
+from .course_context_projection import current_inputs, selected_board_context
+from openclass_core.services.learner.continuity import teaching_input
 import base64
 import copy
 import hashlib
@@ -9,7 +12,7 @@ import shutil
 import stat
 import tempfile
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 from openclass_core.models import AgentActivityEvent, AIModelSelection, BoardContentExtent, BoardDecision, BoardDocument, ChatRequest, ChatResponse, ConversationTurn, LearningClarificationStatus, LearningRequirementSheet, RetrievalEvidence, SelectionRef, SourceQueryRef, SourceQueryScope, SourceVisualAsset, SourceVisualEvidence, new_id
@@ -25,6 +28,7 @@ from openclass_core.services.chat.prompts.existing_board import CODEX_DEVELOPER_
 from openclass_core.services.chat.prompts.source_qa import SOURCE_QA_INSTRUCTIONS, SOURCE_VISUAL_ANALYSIS_INSTRUCTIONS, SourceQATurn as _SourceQATurn
 from openclass_core.services.chat.response_factory import build_existing_board_response, build_source_qa_response
 from openclass_core.services.chat.turn_context import BoardState, board_state as _board_state, conversation_context as _conversation_context, turn_prompt as _turn_prompt
+from openclass_core.services.codex_model_catalog import DEFAULT_CODEX_TEXT_MODEL
 from openclass_core.services.codex_app_server import CodexAppServerError, CodexTurnCancelledError, CodexTurnResult, delete_codex_thread, run_codex_thread_turn
 from openclass_core.services.history import commit_operations, current_head_commit
 from openclass_core.services.follow_up_suggestions import generate_follow_up_suggestions
@@ -39,7 +43,6 @@ from openclass_core.services.source_retrieval_service import SourceRetrievalErro
 from openclass_core.services.teaching_agent_mode import native_pi_teaching_enabled
 from openclass_core.services.turn_intent import BoardWriteDecision, board_write_decision_trace, board_write_policy_prompt, decide_board_write_action, has_explicit_document_mutation_request, pending_board_write_offer as load_pending_board_write_offer, pending_board_write_offer_after as build_pending_board_write_offer_after
 BOARD_FILE_NAME = 'board.md'
-DEFAULT_CODEX_MODEL = 'gpt-5.5'
 DEFAULT_BOARD_MAX_BYTES = 2 * 1024 * 1024
 CODEX_BOARD_GENERATION_TIMEOUT_SECONDS = 300
 MAX_FORMULA_IMAGE_DATA_URL_CHARS = 12 * 1024 * 1024
@@ -56,6 +59,8 @@ class CodexBoardGenerationResult:
     registered_visuals: list[dict[str, object]] = field(default_factory=list)
     excluded_visuals: list[dict[str, object]] = field(default_factory=list)
     visual_warnings: list[str] = field(default_factory=list)
+    missing_sections: list[str] = field(default_factory=list)
+    missing_visuals: list[dict] = field(default_factory=list)
     visual_bytes_resolver: Callable | None = None
     source_input_parts: list[dict[str, object]] = field(default_factory=list)
     strict_visual_positions: bool = False
@@ -295,7 +300,7 @@ def _codex_model(request: ChatRequest, *, user_id: str) -> str:
         return build_model_catalog(user_id).defaults['text'].model
     except Exception:
         pass
-    return (os.getenv('OPENAI_CODEX_MODEL') or DEFAULT_CODEX_MODEL).strip() or DEFAULT_CODEX_MODEL
+    return (os.getenv('OPENAI_CODEX_MODEL') or DEFAULT_CODEX_TEXT_MODEL).strip() or DEFAULT_CODEX_TEXT_MODEL
 
 def _text_model_selection(request: ChatRequest, *, user_id: str) -> AIModelSelection:
     return resolve_text_model_selection(request.text_model, user_id=user_id, catalog_builder=build_model_catalog)
@@ -358,6 +363,12 @@ def _merge_handoff_context(lesson) -> str:
     metadata = head.metadata if isinstance(head.metadata, dict) else {}
     if metadata.get('reset_codex_thread') is not True:
         return ''
+    inputs = current_inputs()
+    if inputs is not None:
+        return "Saved merge context (data): " + json.dumps({
+            "branch": inputs.plan.branch, "reading_tip": inputs.plan.scope_end,
+            "origin_branches": sorted(inputs.plan.origin_branches), "current_document": inputs.plan.current_document,
+        }, ensure_ascii=False)
     target_head_id = metadata.get('merge_target_head_commit_id')
     source_head_id = metadata.get('merge_source_head_commit_id')
     if not isinstance(target_head_id, str) or not isinstance(source_head_id, str):
@@ -400,7 +411,7 @@ def _run_frozen_board_generation(*, user_id: str, model: str, requirement: Learn
 
         def turn_is_cancelled() -> bool:
             return quota_exceeded.is_set() or bool(is_cancelled and is_cancelled())
-        payload = {'learning_requirement': requirement_for_model(requirement), 'teaching_plan': teaching_plan, 'content_extent': content_extent, 'visual_manifest': visual_manifest or []}
+        payload = {**selected_board_context(), 'learning_requirement': requirement_for_model(requirement), 'teaching_plan': teaching_plan, 'content_extent': content_extent, 'visual_manifest': visual_manifest or []}
         try:
             result = run_codex_thread_turn(user_id=user_id, model=model, cwd=workspace_path, user_prompt='Frozen board-generation payload (use frozen_evidence.metadata.citation_numbers as readable [^n] references; never output internal IDs):\n' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')), developer_instructions=BOARD_GENERATION_DEVELOPER_INSTRUCTIONS, thread_id=None, image_urls=image_inputs, timeout_seconds=CODEX_BOARD_GENERATION_TIMEOUT_SECONDS, on_delta=None, on_activity=on_activity, is_cancelled=turn_is_cancelled)
         finally:
@@ -473,7 +484,7 @@ def _prepare_existing_board_source_context(*, owner_user_id: str, lesson, select
     plan = resolve_source_grounded_board_plan(owner_user_id=owner_user_id, lesson=lesson, selection=selection, visual_adapter=adapter, visual_model_supports_images=include_raster_images, visual_model_identity=visual_model_identity, is_cancelled=is_cancelled, on_activity=on_activity)
     if plan is None:
         return None
-    workspace = workspace_state.load_workspace_for_user(owner_user_id)
+    workspace = lesson_workspace(owner_user_id, lesson.id)
     package, _current_lesson = workspace_state.find_lesson_package(workspace, lesson.id)
     scoped_requirement, _scope, _source_document_path, _excluded, _warnings = _load_registered_board_visual_scope(requirement=plan.requirement, owner_user_id=owner_user_id, package_id=package.id, supports_source_visual_tools=getattr(adapter, 'supports_source_visual_tools', False))
     from openclass_core.services.long_source_generation import prepare_single_original_input
@@ -523,20 +534,37 @@ def _generate_blank_board_with_adapter(*, adapter: AIExecutionAdapter, user_id: 
         from openclass_core.services.long_source_generation import generate_original_board
         from openclass_core.services.teaching_original_sources import register_teaching_original_sources
         delivery = from_frozen_requirement(requirement, user_id, is_cancelled=is_cancelled)
-        register_teaching_original_sources(delivery)
         if not include_raster_images and any((item.metadata.get('input_kind') == 'image' for item in delivery.evidence_items)):
             raise CodexAppServerError('The selected model cannot read original source images; no text substitute is permitted')
         visuals = prepare_original_visuals(delivery, frozen_requirement=requirement, adapter=adapter, owner_user_id=user_id, package_id=delivery.package_id, is_cancelled=is_cancelled, on_activity=on_activity)
         insertion = build_board_insertion_plan(visuals.evidence, allow_editable_recreation=False, reviewed_redraws=visuals.reviewed_redraws, source_titles={reference.source_ingestion_id: reference.source_title for reference in grounding.confirmed_references})
         generated = generate_original_board(adapter=adapter, delivery=delivery, requirement=requirement, teaching_plan=teaching_plan, content_extent=content_extent, visual_provider=visuals, visual_plan=insertion, max_document_bytes=_board_max_bytes(), is_cancelled=is_cancelled, on_activity=on_activity)
         from openclass_core.services.teaching_original_sources import register_teaching_original_dependencies
-        register_teaching_original_dependencies(delivery, visual_evidence=visuals.evidence, input_parts=generated.input_parts)
-        return (CodexBoardGenerationResult(turn=generated.turn, insertion_plan=insertion, visual_assets={}, visual_bytes_resolver=visuals.read_visual_bytes, registered_visuals=[{'visual_id': item.visual_id, 'source_ingestion_id': item.source_ingestion_id, 'content_hash': item.content_hash, 'position_hash': item.position_hash, 'source_unit_id': item.metadata.get('source_unit_id'), 'visual_review_status': item.metadata.get('visual_review_status')} for item in visuals.evidence], source_input_parts=generated.input_parts, strict_visual_positions=True), generated.content)
+        omitted = set(generated.omitted_visual_ids)
+        missing = [*visuals.missing, *(
+            {"reason": "visual_placement_unavailable", "page": item.page_no} for item in insertion.items
+            if item.visual_id in omitted
+        )]
+        retained = [item for item in visuals.evidence if item.visual_id not in omitted]
+        resolved = visuals.delivery_with_context(delivery)
+        register_teaching_original_sources(resolved)
+        register_teaching_original_dependencies(resolved, visual_evidence=retained, input_parts=generated.input_parts)
+        return CodexBoardGenerationResult(turn=generated.turn,
+            insertion_plan=replace(insertion, items=tuple(item for item in insertion.items if item.visual_id not in omitted)),
+            visual_assets={}, visual_bytes_resolver=visuals.read_visual_bytes,
+            registered_visuals=[{"visual_id": item.visual_id, "source_ingestion_id": item.source_ingestion_id,
+                "content_hash": item.content_hash, "position_hash": item.position_hash,
+                "source_unit_id": item.metadata.get("source_unit_id"),
+                "visual_review_status": item.metadata.get("visual_review_status")} for item in retained],
+            excluded_visuals=[*visuals.exclusions, *missing],
+            missing_visuals=missing, missing_sections=generated.missing_sections,
+            source_input_parts=generated.input_parts, strict_visual_positions=True), generated.content
     scoped_requirement, source_scope, source_document_path, excluded_visuals, source_visual_warnings = _load_registered_board_visual_scope(requirement=requirement, owner_user_id=user_id, package_id=package_id, supports_source_visual_tools=getattr(adapter, 'supports_source_visual_tools', False))
     prepared_requirement, image_inputs = _prepare_source_generation_inputs(adapter=adapter, requirement=scoped_requirement, owner_user_id=user_id, is_cancelled=is_cancelled, on_activity=on_activity, include_raster_images=include_raster_images)
     insertion_plan = build_board_insertion_plan(prepared_requirement.source_grounding.frozen_visual_evidence, source_titles={reference.source_ingestion_id: reference.source_title for reference in prepared_requirement.source_grounding.confirmed_references})
     visual_manifest = _visual_manifest_payload(plan=insertion_plan, requirement=prepared_requirement, image_input_visual_ids=[item.visual_id for item in prepared_requirement.source_grounding.frozen_visual_evidence if not _is_structured_table_evidence(item)] if image_inputs else [])
-    turn, content = adapter.generate_board(BoardGenerationExecutionRequest(requirement=prepared_requirement, teaching_plan=teaching_plan, content_extent=content_extent, image_inputs=image_inputs, visual_manifest=visual_manifest, source_scope=source_scope, source_document_path=source_document_path, preserve_image_bytes=bool(image_inputs) and _uses_original_pdf_pages(prepared_requirement)), is_cancelled=is_cancelled, on_activity=on_activity)
+    from .teaching_agent.tasks import generate_reviewed
+    turn, content = generate_reviewed(adapter,BoardGenerationExecutionRequest(requirement=prepared_requirement, teaching_plan=teaching_plan, content_extent=content_extent, image_inputs=image_inputs, visual_manifest=visual_manifest, source_scope=source_scope, source_document_path=source_document_path, preserve_image_bytes=bool(image_inputs) and _uses_original_pdf_pages(prepared_requirement)), is_cancelled=is_cancelled, on_activity=on_activity)
     if is_cancelled is not None and is_cancelled():
         raise CodexTurnCancelledError('Board generation was cancelled')
     if not content.strip():
@@ -698,7 +726,7 @@ def _process_source_qa_turn(*, lesson_id: str, request: ChatRequest, user_id: st
     except ValueError as exc:
         raise CodexAppServerError(str(exc)) from exc
     follow_up_suggestions = generate_follow_up_suggestions(adapter=adapter, user_message=request.message, assistant_message=chatbot_message, board_state=board_state_before, workflow_state='source_qa')
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     if lesson.history_graph.current_branch != branch_name or current_head_commit(lesson).id != base_commit_id:
         raise CodexAppServerError('The lesson changed while source QA was working')
@@ -716,7 +744,7 @@ def _process_source_qa_turn(*, lesson_id: str, request: ChatRequest, user_id: st
         raise CodexAppServerError('The lesson changed while source QA was working')
     if on_delta is not None:
         on_delta(chatbot_message)
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     from openclass_core.services.chat.preserved_state import preserved_learning_response_state
     return build_source_qa_response(lesson_title=lesson.title, course_package=workspace_state.package_view_for_lesson(workspace, package, lesson.id), chatbot_message=chatbot_message, citations=citations, follow_up_suggestions=follow_up_suggestions, agent_activity=response.activity, clarification=clarification, preserved_state=preserved_learning_response_state(lesson))
@@ -728,7 +756,7 @@ def _process_structured_existing_board_turn(*, lesson_id: str, request: ChatRequ
     codex_board_text, preserved_visuals = _document_for_codex(initial_lesson.board_document)
     verified_context = '\n\n'.join((part for part in (source_context.prompt_context if source_context is not None else '', attachment_context, _merge_handoff_context(initial_lesson)) if part))
     document_write_authorized = board_write_decision.action in {'edit_now', 'confirm_offered_write'}
-    turn_payload = {'board_markdown': codex_board_text, 'board_write_policy': board_write_policy_prompt(board_write_decision, pending_write_offer), 'conversation': [turn.model_dump(mode='json') for turn in request.conversation], 'selection': request.selection.model_dump(mode='json') if request.selection is not None else None, 'formula_latex': request.formula_ink.source_latex if request.formula_ink is not None else None, 'verified_context': verified_context, 'user_message': request.message}
+    turn_payload = {**(teaching_input() if not document_write_authorized else {}), 'board_markdown': codex_board_text, 'board_write_policy': board_write_policy_prompt(board_write_decision, pending_write_offer), 'conversation': [turn.model_dump(mode='json') for turn in request.conversation], 'selection': request.selection.model_dump(mode='json') if request.selection is not None else None, 'formula_latex': request.formula_ink.source_latex if request.formula_ink is not None else None, 'verified_context': verified_context, 'user_message': request.message}
     chatbot_streamed = False
     complete_text = getattr(adapter, 'complete_text', None)
     if not document_write_authorized and callable(complete_text):
@@ -739,8 +767,9 @@ def _process_structured_existing_board_turn(*, lesson_id: str, request: ChatRequ
                 return
             chatbot_streamed = True
             on_delta(delta)
-        response = complete_text(system_prompt=EXISTING_BOARD_CHAT_INSTRUCTIONS, user_prompt=json.dumps(turn_payload, ensure_ascii=False), image_inputs=image_inputs, **{'source_delivery': original_delivery} if original_delivery is not None else {}, is_cancelled=is_cancelled, on_activity=on_agent_activity, on_text_delta=publish_chat_delta, **{'preserve_image_bytes': True} if preserve_image_bytes else {})
-        chatbot_message = response.output_text.strip()
+        from .learner import exercise_choice
+        response = complete_text(system_prompt=EXISTING_BOARD_CHAT_INSTRUCTIONS+exercise_choice.instructions(turn_payload), user_prompt=json.dumps(turn_payload, ensure_ascii=False), image_inputs=image_inputs, **{'source_delivery': original_delivery} if original_delivery is not None else {}, is_cancelled=is_cancelled, on_activity=on_agent_activity, on_text_delta=None if exercise_choice.fresh_request(turn_payload) else publish_chat_delta, **{'preserve_image_bytes': True} if preserve_image_bytes else {})
+        chatbot_message = exercise_choice.choose(response.output_text.strip(),turn_payload,request.message)
         candidate_markdown = codex_board_text
     else:
         response = adapter.parse_structured(system_prompt=STRUCTURED_EXISTING_BOARD_INSTRUCTIONS, user_prompt=json.dumps({**turn_payload, 'response_contract': _StructuredExistingBoardTurn.model_json_schema()}, ensure_ascii=False), schema=_StructuredExistingBoardTurn, image_inputs=image_inputs, **{'source_delivery': original_delivery} if original_delivery is not None else {}, on_activity=on_agent_activity, **{'preserve_image_bytes': True} if preserve_image_bytes else {}, **{'is_cancelled': is_cancelled} if is_cancelled is not None else {})
@@ -775,7 +804,7 @@ def _process_structured_existing_board_turn(*, lesson_id: str, request: ChatRequ
     changed = document_changed(current_document, next_document)
     follow_up_suggestions = generate_follow_up_suggestions(adapter=adapter, user_message=request.message, assistant_message=chatbot_message, board_state='non_empty', workflow_state='board_changed' if changed else 'conversation') if document_write_authorized else []
     pending_write_offer_after = build_pending_board_write_offer_after(board_write_decision, question=request.message, content=chatbot_message)
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     if lesson.history_graph.current_branch != branch_name or current_head_commit(lesson).id != base_commit_id:
         raise CodexAppServerError(f'The lesson changed while {execution_source} was working')
@@ -794,14 +823,14 @@ def _process_structured_existing_board_turn(*, lesson_id: str, request: ChatRequ
         remember_document_numbering(candidate_markdown)
     if on_delta is not None and (not chatbot_streamed):
         on_delta(chatbot_message)
-    workspace = workspace_state.load_workspace_for_user(user_id)
+    workspace = lesson_workspace(user_id, lesson_id)
     package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
     return build_existing_board_response(lesson_title=lesson.title, course_package=workspace_state.package_view_for_lesson(workspace, package, lesson.id), chatbot_message=chatbot_message, follow_up_suggestions=follow_up_suggestions, agent_activity=response.activity, clarification=clarification, changed=changed, no_change_reason=board_write_decision.reason, changed_reason='The user authorized a board change and the selected agent changed the document.')
 
 def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_id: str, on_delta: Callable[[str], None] | None=None, on_requirement_update: Callable[[dict[str, object]], None] | None=None, on_agent_activity: Callable[[AgentActivityEvent], None] | None=None, on_document_commit: Callable[[str, str], None] | None=None, is_cancelled: Callable[[], bool] | None=None, prepared_source_access=None) -> ChatResponse:
     from openclass_core.services.teaching_policy import current_teaching_decision, default_board_teaching, learning_answer_mode
     with _turn_lock(user_id):
-        initial_workspace = workspace_state.load_workspace_for_user(user_id)
+        initial_workspace = lesson_workspace(user_id, lesson_id)
         initial_package, initial_lesson = workspace_state.find_lesson_package(initial_workspace, lesson_id)
         initial_package.active_lesson_id = initial_lesson.id
         branch_name = initial_lesson.history_graph.current_branch
@@ -868,7 +897,8 @@ def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_i
             return _process_source_qa_turn(lesson_id=lesson_id, request=request, user_id=user_id, adapter=adapter, model_selection=model_selection, initial_lesson=initial_lesson, branch_name=branch_name, base_commit_id=base_commit_id, board_state_before=board_state_before, retrieval=source_retrieval, on_delta=on_delta, on_agent_activity=on_agent_activity, attachment_delivery=attachment_delivery, attachment_image_inputs=prepared_attachments.image_inputs[:-len(source_retrieval.image_inputs)] if source_retrieval.image_inputs else prepared_attachments.image_inputs, is_cancelled=is_cancelled)
         if learning_answer_mode() is not None and (board_state_before == 'empty' or request.teaching_action is None):
             from openclass_core.services.readonly_learning import answer_without_board
-            return answer_without_board(lesson_id=lesson_id, request=request, user_id=user_id, adapter=adapter, verified_context=prepared_attachments.prompt_context, image_inputs=prepared_attachments.image_inputs, preserve_image_bytes=bool(source_access_plan.image_inputs), on_delta=on_delta, on_activity=on_agent_activity, is_cancelled=is_cancelled)
+            return answer_without_board(lesson_id=lesson_id, request=request, user_id=user_id, adapter=adapter, verified_context=prepared_attachments.prompt_context, image_inputs=prepared_attachments.image_inputs,
+                source_delivery=attachment_delivery if source_access_plan.mode == "none" else None, preserve_image_bytes=bool(source_access_plan.image_inputs), on_delta=on_delta, on_activity=on_agent_activity, is_cancelled=is_cancelled)
         if board_state_before == 'empty':
             uses_structured_adapter = model_selection.agent_backend == 'pi' or model_selection.provider == 'deepseek'
 
@@ -893,7 +923,7 @@ def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_i
                     on_agent_activity(event)
             if teaching_result.chatbot_message and on_delta is not None and (not teaching_result.chatbot_streamed):
                 on_delta(teaching_result.chatbot_message)
-            workspace = workspace_state.load_workspace_for_user(user_id)
+            workspace = lesson_workspace(user_id, lesson_id)
             package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
             return ChatResponse(chatbot_message=teaching_result.chatbot_message, follow_up_suggestions=teaching_result.follow_up_suggestions, agent_activity=teaching_activity, learning_requirement_sheet=build_requirements(lesson.title), active_requirement_sheet=None, learning_clarification=_neutral_clarification(), board_task_sheet=teaching_result.board_task, active_board_task_sheet=None, board_task_run_id=teaching_result.board_task_run_id, board_task_version_id=teaching_result.board_task_version_id, board_task_phase='consumed' if teaching_result.status == 'succeeded' else 'not_executed', board_task_questions=[], board_decision=BoardDecision(action='no_change', reason='The Board AI authorized a bounded section explanation.'), requirement_cleared=True, board_document_operation_status='none', teaching_progress=teaching_result.progress, auto_teaching_operation_status=teaching_result.status, auto_teaching_operation_failure_reason=teaching_result.failure_reason, course_package=workspace_state.package_view_for_lesson(workspace, package, lesson.id))
         pending_write_offer = load_pending_board_write_offer(initial_lesson)
@@ -967,7 +997,7 @@ def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_i
             assert result is not None
             try:
                 codex_content = _read_validated_board(workspace_path)
-                workspace = workspace_state.load_workspace_for_user(user_id)
+                workspace = lesson_workspace(user_id, lesson_id)
                 package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
                 package.active_lesson_id = lesson.id
                 if lesson.history_graph.current_branch != branch_name:
@@ -1006,7 +1036,7 @@ def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_i
                 if changed:
                     from openclass_core.services.google_sources.turn_evidence import remember_document_numbering
                     remember_document_numbering(codex_content)
-                workspace = workspace_state.load_workspace_for_user(user_id)
+                workspace = lesson_workspace(user_id, lesson_id)
                 package, lesson = workspace_state.find_lesson_package(workspace, lesson_id)
                 return build_existing_board_response(lesson_title=lesson.title, course_package=workspace_state.package_view_for_lesson(workspace, package, lesson.id), chatbot_message=result.final_response, follow_up_suggestions=follow_up_suggestions, agent_activity=result.activity, clarification=clarification, changed=changed, no_change_reason=board_write_decision.reason, changed_reason='The user authorized a board change and Codex changed the document.')
             except Exception:

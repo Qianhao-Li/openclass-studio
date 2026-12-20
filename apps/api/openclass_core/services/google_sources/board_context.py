@@ -2,7 +2,7 @@
 from __future__ import annotations
 from openclass_core.services.source_retrieval_preferences import auto_source_retrieval_enabled
 
-def source_context_provider(*, owner_user_id, lesson_id, question, adapter, package_id=None, is_cancelled=None, on_activity=None, source_scope=None, citation_style='numbers', require_complete=False, allow_deferred=False):
+def source_context_provider(*, frozen_scope=False, optional_plan=None, owner_user_id, lesson_id, question, adapter, package_id=None, is_cancelled=None, on_activity=None, source_scope=None, citation_style='numbers', require_complete=False, allow_deferred=False):
 
     def provide(approved_target):
         from openclass_core.services.teaching_attachments import with_turn_attachments
@@ -23,6 +23,10 @@ def source_context_provider(*, owner_user_id, lesson_id, question, adapter, pack
             from openclass_core.services.source_retrieval_policy import SourceAccessDecision, SourceAccessPlan
             action = 'read' if require_complete or any((ref.source_chapter_id or ref.page_start is not None or ref.source_range is not None for ref in source_scope.refs)) else 'search'
             plan = SourceAccessPlan(mode='explicit', decision=SourceAccessDecision(action=action, query=question, explicit_source_request=True), refs=list(source_scope.refs), explicit_selection=True, adapter=adapter)
+        elif optional_plan is not None:
+            plan = optional_plan
+        elif frozen_scope:
+            return with_turn_attachments('')
         else:
             plan = decide_source_access(owner_user_id=owner_user_id, package_id=selected_package, message=question, adapter=adapter, is_cancelled=is_cancelled, approved_target={'excerpt': excerpt, 'heading_path': list(getattr(approved_target, 'heading_path', []) or [])})
             for event in plan.activity:

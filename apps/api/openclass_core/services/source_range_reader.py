@@ -133,7 +133,19 @@ def _authorize_selected_source_range(*, owner_user_id: str, package_id: str, sou
 def is_pdf_source(source: SourceIngestionRecord) -> bool:
     return Path(source.file_name or '').suffix.lower() == '.pdf' or source.mime_type.split(';', 1)[0].strip().lower() == 'application/pdf'
 
-def read_source_range_for_ai(*, owner_user_id: str, package_id: str, source: SourceIngestionRecord, structure: Any, chapter: SourceChapter | None, selection: SelectionRef, is_cancelled: Callable[[], bool] | None=None, page_offset: int | None=None, pages_per_batch: int=6) -> SourceRangeReadResult:
+def read_source_range_for_ai(
+    *,
+    owner_user_id: str,
+    package_id: str,
+    source: SourceIngestionRecord,
+    structure: Any,
+    chapter: SourceChapter | None,
+    selection: SelectionRef,
+    is_cancelled: Callable[[], bool] | None = None,
+    page_offset: int | None = None,
+    pages_per_batch: int = 6,
+    allow_pdf_context: bool = False,
+) -> SourceRangeReadResult:
     """Prepare original PDF page images for the final role, never derived text.
 
     Non-PDF chapter readers retain their existing behavior. The legacy/UI PDF
@@ -141,42 +153,57 @@ def read_source_range_for_ai(*, owner_user_id: str, package_id: str, source: Sou
     Image payloads are transient; only page identities belong in stored evidence.
     """
     if is_cancelled is not None and is_cancelled():
-        raise SourceRangeReadError('Source page reading was cancelled.')
+        raise SourceRangeReadError("Source page reading was cancelled.")
     if not is_pdf_source(source):
         if chapter is None:
-            raise SourceRangeReadError('Select a verified chapter before reading this source.')
-        return read_verified_source_range(owner_user_id=owner_user_id, package_id=package_id, source=source, structure=structure, chapter=chapter, selection=selection)
+            raise SourceRangeReadError("Select a verified chapter before reading this source.")
+        return read_verified_source_range(
+            owner_user_id=owner_user_id, package_id=package_id, source=source,
+            structure=structure, chapter=chapter, selection=selection,
+        )
     if chapter is not None:
-        path, source_hash, source_range, catalog_version = _authorize_selected_source_range(owner_user_id=owner_user_id, package_id=package_id, source=source, structure=structure, chapter=chapter, selection=selection, require_catalog_pipeline=False)
-        if source_range['kind'] != 'pdf_pages':
-            raise SourceRangeReadError('This PDF chapter has no verified physical page range. Rebuild the catalog.')
-        if any((key in source_range.get('metadata', {}) for key in ('native_boundary_points', 'basic_unit_start', 'basic_unit_end', 'basic_start_char', 'basic_end_char'))):
-            raise SourceRangeReadError("This reader cannot deliver the chapter's precise native boundary. Use the positioned original reader or explicitly select physical pages.")
+        path, source_hash, source_range, catalog_version = _authorize_selected_source_range(
+            owner_user_id=owner_user_id, package_id=package_id, source=source,
+            structure=structure, chapter=chapter, selection=selection,
+            require_catalog_pipeline=False,
+        )
+        if source_range["kind"] != "pdf_pages":
+            raise SourceRangeReadError("This PDF chapter has no verified physical page range. Rebuild the catalog.")
+        if any(key in source_range.get("metadata", {}) for key in (
+                "native_boundary_points", "basic_unit_start", "basic_unit_end", "basic_start_char", "basic_end_char")):
+            raise SourceRangeReadError("This reader cannot deliver the chapter's precise native boundary. "
+                "Use the positioned original reader or explicitly select physical pages.")
     else:
         if not owner_user_id or not package_id:
-            raise SourceRangeReadError('This source reference is missing its course or user identity.')
-        if selection.kind != 'source' or selection.source_ingestion_id != source.id or selection.source_chapter_id or (selection.source_scope_kind not in {'source', 'page_range'}):
-            raise SourceRangeReadError('This source reference is missing explicit file or page-range authorization.')
+            raise SourceRangeReadError("This source reference is missing its course or user identity.")
+        if (
+            selection.kind != "source" or selection.source_ingestion_id != source.id
+            or selection.source_chapter_id
+            or selection.source_scope_kind not in {"source", "page_range"}
+        ):
+            raise SourceRangeReadError("This source reference is missing explicit file or page-range authorization.")
         catalog_version = _catalog_version(structure)
         if catalog_version < 1 or selection.catalog_version != catalog_version:
-            raise SourceRangeReadError('This catalog reference is outdated. Select the source range again.')
-        path, source_hash = _authenticated_structure_source_path(owner_user_id=owner_user_id, package_id=package_id, source=source, structure=structure)
-        if (selection.source_content_hash or '').strip().lower() != source_hash:
-            raise SourceRangeReadError('The source file fingerprint does not match the reference. Select it again.')
+            raise SourceRangeReadError("This catalog reference is outdated. Select the source range again.")
+        path, source_hash = _authenticated_structure_source_path(
+            owner_user_id=owner_user_id, package_id=package_id, source=source, structure=structure,
+        )
+        if (selection.source_content_hash or "").strip().lower() != source_hash:
+            raise SourceRangeReadError("The source file fingerprint does not match the reference. Select it again.")
         source_range = _range_payload(selection.source_range)
-        if selection.source_scope_kind == 'page_range' and (not source_range):
-            raise SourceRangeReadError('Select an explicit physical PDF page range.')
+        if selection.source_scope_kind == "page_range" and not source_range:
+            raise SourceRangeReadError("Select an explicit physical PDF page range.")
         if not source_range and (selection.source_page_start is not None or selection.source_page_end is not None):
-            raise SourceRangeReadError('This PDF page reference has no explicitly authorized range. Select it again.')
+            raise SourceRangeReadError("This PDF page reference has no explicitly authorized range. Select it again.")
         if source_range:
             _validate_range(source_range)
-            if source_range['kind'] != 'pdf_pages':
-                raise SourceRangeReadError('PDF references must use physical page ranges.')
+            if source_range["kind"] != "pdf_pages":
+                raise SourceRangeReadError("PDF references must use physical page ranges.")
     if source_range:
-        for field_name, range_key in (('source_page_start', 'start'), ('source_page_end', 'end')):
+        for field_name, range_key in (("source_page_start", "start"), ("source_page_end", "end")):
             submitted = getattr(selection, field_name)
             if submitted is not None and submitted != source_range[range_key]:
-                raise SourceRangeReadError('The PDF reference pages do not match the authorized range. Select them again.')
+                raise SourceRangeReadError("The PDF reference pages do not match the authorized range. Select them again.")
     images: list[str] = []
     manifest: list[dict[str, Any]] = []
     evidence: list[RetrievalEvidence] = []
@@ -185,48 +212,84 @@ def read_source_range_for_ai(*, owner_user_id: str, package_id: str, source: Sou
     try:
         with PdfPageVisualReader(path, expected_sha256=source_hash, is_cancelled=is_cancelled) as reader:
             if not source_range:
-                source_range = SourceRange(kind='pdf_pages', start=1, end=reader.page_count).model_dump(mode='json')
-            start, end = (int(source_range['start']), int(source_range['end']))
+                source_range = SourceRange(kind="pdf_pages", start=1, end=reader.page_count).model_dump(mode="json")
+            start, end = int(source_range["start"]), int(source_range["end"])
             if start < 1 or end > reader.page_count:
-                raise SourceRangeReadError('The selected range exceeds the physical PDF pages. Select it again.')
-            read_start, read_end = (start, end)
+                raise SourceRangeReadError("The selected range exceeds the physical PDF pages. Select it again.")
+            read_start, read_end = start, end
             if page_offset is not None:
-                if type(page_offset) is not int or not 0 <= page_offset <= end - start or (not 1 <= pages_per_batch <= 6):
-                    raise SourceRangeReadError('The original page continuation is outside its authorized range.')
+                if type(page_offset) is not int or not 0 <= page_offset <= end - start or not 1 <= pages_per_batch <= 6:
+                    raise SourceRangeReadError("The original page continuation is outside its authorized range.")
                 read_start = start + page_offset
                 read_end = min(end, read_start + pages_per_batch - 1)
-            source_range = {key: value for key, value in source_range.items() if key in {'kind', 'start', 'end', 'container', 'start_anchor', 'end_anchor', 'path', 'display_label', 'end_inclusive'}} | {'metadata': {key: value for key, value in source_range.get('metadata', {}).items() if key in {'index_base', 'page_clips', 'boundary_precision', 'boundary_verification_passes', 'boundary_verified_image_hashes', 'end_anchor_exclusive'}}}
+            # Range metadata is an index, not a carrier for arbitrary parser
+            # payloads, local paths, or copied source body content.
+            source_range = {
+                key: value for key, value in source_range.items()
+                if key in {"kind", "start", "end", "container", "start_anchor", "end_anchor", "path", "display_label", "end_inclusive"}
+            } | {
+                "metadata": {
+                    key: value for key, value in source_range.get("metadata", {}).items()
+                    if key in {"index_base", "page_clips", "boundary_precision", "boundary_verification_passes", "boundary_verified_image_hashes", "end_anchor_exclusive"}
+                },
+            }
             for batch_start in range(read_start, read_end + 1, 6):
                 for page_number in range(batch_start, min(read_end + 1, batch_start + 6)):
                     page = reader.render_pages([page_number])[0]
                     page, crop_bbox = _authorized_original_page(page, source_range)
-                    encoded = page.data_url.partition(',')[2]
-                    size_bytes = len(encoded) * 3 // 4 - (len(encoded) - len(encoded.rstrip('=')))
+                    encoded = page.data_url.partition(",")[2]
+                    size_bytes = len(encoded) * 3 // 4 - (len(encoded) - len(encoded.rstrip("=")))
                     if size_bytes > MAX_PDF_AI_PAGE_BYTES:
-                        raise SourceRangeReadError('Original PDF page images exceed the 20 MiB per-page or 40 MiB per-request limit. Select a smaller page range.')
+                        raise SourceRangeReadError("Original PDF page images exceed the 20 MiB per-page or 40 MiB per-request limit. Select a smaller page range.")
                     if total_bytes + size_bytes > MAX_PDF_AI_INPUT_BYTES:
                         if page_offset is not None and evidence:
                             break
-                        raise SourceRangeReadError('Original PDF page images exceed the per-request input limit.')
+                        raise SourceRangeReadError("Original PDF page images exceed the per-request input limit.")
                     total_bytes += size_bytes
-                    page_identity = {'source_transport': 'original_pdf_page_images', 'source_content_hash': source_hash, 'catalog_version': catalog_version, 'source_range': source_range, 'page_start': page.page_number, 'page_end': page.page_number, 'page_image_sha256': page.sha256, **({'crop_bbox': crop_bbox} if crop_bbox else {})}
-                    item = RetrievalEvidence(source_ingestion_id=source.id, source_title=source.title, source_uri=source.source_uri, chapter_id=chapter.id if chapter is not None else '', section_path=chapter.path if chapter is not None else [], page_range=_page_label(page.page_number, page.page_number), excerpt='', expanded_text='', token_count=0, reason='Original PDF page images will be sent directly to the AI handling this turn.', metadata=page_identity)
-                    manifest.append({'image_index': len(images), 'evidence_id': item.id, 'source_ingestion_id': source.id, 'physical_page': page.page_number, 'sha256': page.sha256, 'width': page.width, 'height': page.height, 'mime_type': page.mime_type, 'size_bytes': size_bytes})
+                    page_identity = {
+                        "source_transport": "original_pdf_page_images",
+                        "source_content_hash": source_hash, "catalog_version": catalog_version,
+                        "source_range": source_range,
+                        "page_start": page.page_number, "page_end": page.page_number,
+                        "page_image_sha256": page.sha256,
+                        **({"crop_bbox": crop_bbox} if crop_bbox else {}),
+                    }
+                    item = RetrievalEvidence(
+                        source_ingestion_id=source.id, source_title=source.title, source_uri=source.source_uri,
+                        chapter_id=chapter.id if chapter is not None else "",
+                        section_path=chapter.path if chapter is not None else [],
+                        page_range=_page_label(page.page_number, page.page_number),
+                        excerpt="", expanded_text="", token_count=0,
+                        reason="Original PDF page images will be sent directly to the AI handling this turn.", metadata=page_identity,
+                    )
+                    manifest.append({
+                        "image_index": len(images), "evidence_id": item.id,
+                        "source_ingestion_id": source.id, "physical_page": page.page_number,
+                        "sha256": page.sha256, "width": page.width, "height": page.height,
+                        "mime_type": page.mime_type, "size_bytes": size_bytes,
+                    })
                     images.append(page.data_url)
                     evidence.append(item)
-            if page_offset is not None and manifest and (manifest[-1]['physical_page'] < end):
-                next_page_offset = manifest[-1]['physical_page'] - start + 1
+            if page_offset is not None and manifest and manifest[-1]["physical_page"] < end:
+                next_page_offset = manifest[-1]["physical_page"] - start + 1
     except PdfPageVisualInputError as exc:
-        if 'limit' in str(exc).lower():
-            raise SourceRangeReadError('Original PDF page images exceed the transfer limit. Select a smaller page range; image quality and original content will be preserved.') from exc
+        if "limit" in str(exc).lower():
+            raise SourceRangeReadError("Original PDF page images exceed the transfer limit. Select a smaller page range; image quality and original content will be preserved.") from exc
         raise SourceRangeReadError(str(exc)) from exc
     if is_cancelled is not None and is_cancelled():
-        raise SourceRangeReadError('Source page reading was cancelled.')
-    _seal_original_range_evidence(evidence, owner_user_id=owner_user_id, package_id=package_id, source=source, source_hash=source_hash, catalog_version=catalog_version, source_range=source_range)
+        raise SourceRangeReadError("Source page reading was cancelled.")
+    _seal_original_range_evidence(evidence, owner_user_id=owner_user_id, package_id=package_id,
+        source=source, source_hash=source_hash, catalog_version=catalog_version,
+        source_range=source_range, allow_pdf_context=allow_pdf_context and chapter is None)
     for item in manifest:
-        item['source_version'] = evidence[item['image_index']].metadata['source_version']
-        item['source_content_hash'] = source_hash
-    return SourceRangeReadResult(evidence_items=evidence, catalog_version=catalog_version, source_content_hash=source_hash, source_range=source_range, source_path=path, image_inputs=images, image_manifest=manifest, preserve_image_bytes=True, next_page_offset=next_page_offset, complete=next_page_offset is None)
+        item["source_version"] = evidence[item["image_index"]].metadata["source_version"]
+        item["source_content_hash"] = source_hash
+    return SourceRangeReadResult(
+        evidence_items=evidence, catalog_version=catalog_version,
+        source_content_hash=source_hash, source_range=source_range, source_path=path,
+        image_inputs=images, image_manifest=manifest, preserve_image_bytes=True,
+        next_page_offset=next_page_offset, complete=next_page_offset is None,
+    )
 
 def _authorized_original_page(page, source_range):
     """Apply the exact same verified pixel boundary as the cloud original reader."""
@@ -252,7 +315,8 @@ def _authorized_original_page(page, source_range):
         raw = output.getvalue()
         return (replace(page, data_url='data:image/png;base64,' + base64.b64encode(raw).decode(), sha256=hashlib.sha256(raw).hexdigest(), width=image.width, height=image.height), crop)
 
-def _seal_original_range_evidence(evidence, *, owner_user_id, package_id, source, source_hash, catalog_version, source_range):
+def _seal_original_range_evidence(evidence, *, owner_user_id, package_id, source,
+                                  source_hash, catalog_version, source_range, allow_pdf_context=False):
     """Only call after this reader's owner/range and before/after byte checks.
 
     Legacy originals use the same authenticated receipt contract as cloud
@@ -260,11 +324,18 @@ def _seal_original_range_evidence(evidence, *, owner_user_id, package_id, source
     """
     from openclass_core.models import new_id
     from openclass_core.services.source_content_contract import issue_read_receipt
-    version = str(source.metadata.get('source_version') or f'original:{source_hash}:catalog:{catalog_version}')
+    version = str(source.metadata.get("source_version") or f"original:{source_hash}:catalog:{catalog_version}")
     for item in evidence:
-        image_digest = item.metadata.get('page_image_sha256')
-        item.metadata.update(source_version=version, source_content_hash=source_hash, provenance={**item.metadata.get('provenance', {}), 'reader': 'authenticated_original_range'}, source_read_request=source_range, read_contract='source_read_v1', input_kind='image' if image_digest else 'text', content_unit_sha256=image_digest or hashlib.sha256(item.expanded_text.encode()).hexdigest())
-    issue_read_receipt(items=evidence, owner_user_id=owner_user_id, package_id=package_id, source_id=source.id, source_version=version, content_hash=source_hash, source_range=source_range, authorized_range=source_range, authorization='explicit', grant_id=new_id('originalread'), role='original_range_reader')
+        image_digest = item.metadata.get("page_image_sha256")
+        item.metadata.update(source_version=version, source_content_hash=source_hash,
+            provenance={**item.metadata.get("provenance", {}), "reader": "authenticated_original_range"},
+            source_read_request=source_range, read_contract="source_read_v1",
+            input_kind="image" if image_digest else "text",
+            content_unit_sha256=image_digest or hashlib.sha256(item.expanded_text.encode()).hexdigest())
+    issue_read_receipt(items=evidence, owner_user_id=owner_user_id, package_id=package_id,
+        source_id=source.id, source_version=version, content_hash=source_hash,
+        source_range=source_range, authorized_range=source_range, authorization="explicit",
+        grant_id=new_id("originalread"), role="original_range_reader", allow_pdf_context=allow_pdf_context)
 
 def iter_source_range_for_ai(**kwargs):
     """Fresh authorized PDF reads with bounded images and no total page limit."""

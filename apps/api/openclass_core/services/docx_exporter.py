@@ -19,11 +19,15 @@ def export_docx(document: BoardDocument, path: Path, *, owner_user_id: str='', a
     target = DocxDocument()
     apply_textbook_docx_styles(target)
     rd._apply_page_settings(target, document.page_settings)
-    target.add_heading(document.title, level=0)
-    current_page_units = 4.0
+    from .formatting.word import flow_stream,new_section,set_columns
+    from .formatting.layout import gap
+    count = document.page_settings.columns
+    set_columns(target.sections[0],count,document.page_settings)
+    target.core_properties.title = document.title[:255]
+
     parser = rd._DocxBlockParser()
-    content_html = (document.content_html or '').strip()
-    content_text = (document.content_text or '').strip()
+    content_html = (document.content_html or "").strip()
+    content_text = (document.content_text or "").strip()
     if _json_contains_resource_visual(document.content_json):
         content_html = rd.tiptap_doc_to_html(document.content_json)
     elif content_html and content_text and rd._html_has_visible_raw_math_text(content_html):
@@ -34,9 +38,64 @@ def export_docx(document: BoardDocument, path: Path, *, owner_user_id: str='', a
         content_html = rd.text_to_html(content_text)
     parser.feed(content_html)
     parser._flush()
-    blocks = parser.blocks or [('p', [('text', line)], {}) for line in document.content_text.splitlines() if line.strip()]
+    blocks = parser.blocks or [("p", [("text", line)], {}) for line in document.content_text.splitlines() if line.strip()]
     blocks = rd._normalize_fenced_docx_blocks(blocks)
-    for tag, fragments, attrs in blocks:
+    # A course can take its title from the first heading. Keep the authored heading
+    # with its outline level and formatting when it already serves as the printed title.
+    first_is_title = bool(
+        blocks and blocks[0][0] == "h1"
+        and rd._fragment_text(blocks[0][1]).split() == document.title.split()
+    )
+    current_page_units = 0.0
+    if document.title and not first_is_title:
+        target.add_heading(document.title, level=0)
+        current_page_units = 4.0
+
+    from .rich_document.word_layout import render_block, paragraph_format, number
+
+    def picture(node, paragraph):
+        attrs = node.get("attrs") or {}
+        src = str(attrs.get("src") or "")
+        asset_id = str(attrs.get("assetId") or "") or board_asset_id_from_url(src)
+        data = _board_asset_bytes(asset_id, owner_user_id, asset_resolver) or rd._decode_data_uri(src)
+        alt = str(attrs.get("alt") or "")
+        if not data:
+            paragraph.add_run(f"[图片不可用] {alt}")
+            return
+        try:
+            shape = paragraph.add_run().add_picture(io.BytesIO(data))
+        except UnrecognizedImageError:
+            converted = _convert_picture_to_png(data)
+            if not converted:
+                paragraph.add_run(f"[图片不可用] {alt}")
+                return
+            shape = paragraph.add_run().add_picture(io.BytesIO(converted))
+        section = target.sections[-1]
+        width = number(attrs.get("width"), 1, 16000)
+        available = int(section.page_width - section.left_margin - section.right_margin)
+        if count==2:
+            from docx.shared import Mm
+            available = (available - Mm(gap(document.page_settings))) // 2
+        available_height = int(section.page_height - section.top_margin - section.bottom_margin) * 0.91
+        factor = min(available / shape.width, available_height / shape.height,
+                     width * 9525 / shape.width if width else 1)
+        shape.width = max(1, round(shape.width * factor))
+        shape.height = max(1, round(shape.height * factor))
+        shape._inline.docPr.set("descr", alt)
+        paragraph_format(paragraph, attrs)
+
+    for tag, fragments, attrs in flow_stream(document, blocks, content_html):
+        if tag == "flowSection":
+            count = attrs["count"]
+            new_section(target,count,document.page_settings,attrs["page"])
+            continue
+        if tag == "flowBreak":
+            from docx.enum.text import WD_BREAK
+            target.add_paragraph().add_run().add_break(WD_BREAK.PAGE if attrs["break"]=="page" else WD_BREAK.COLUMN)
+            continue
+        if tag == "native":
+            render_block(target, attrs, picture)
+            continue
         text = rd._fragment_text(fragments)
         if tag == 'h1':
             paragraph = target.add_heading('', level=1)

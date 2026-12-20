@@ -15,6 +15,7 @@ import type {
 type BoardEditorPanelProps = {
   historyPending?: boolean;
   readOnly?: boolean;
+  packageId: string;
   activeLesson: Lesson;
   document: BoardDocument;
   pendingHistoricalFork?: PendingHistoricalFork | null;
@@ -112,6 +113,7 @@ function currentTeachingFocus(lesson: Lesson, previewCommit: CommitRecord | null
 export function BoardEditorPanel({
   historyPending = false,
   readOnly = false,
+  packageId,
   activeLesson,
   document,
   pendingHistoricalFork = null,
@@ -144,7 +146,10 @@ export function BoardEditorPanel({
   const sourceCommitId = pendingHistoricalFork?.continuationNodeId ?? currentHeadCommit(activeLesson)?.id ?? null;
 
   return (
-    <section className="relative z-10 flex min-w-0 flex-col overflow-hidden bg-white shadow-[0_0_20px_rgba(0,0,0,0.02)]">
+    <section
+      data-board-reader="inline"
+      className="relative z-10 flex min-w-0 flex-col overflow-hidden bg-white shadow-[0_0_20px_rgba(0,0,0,0.02)]"
+    >
       {historyPending ? <p data-testid="history-pending-banner" className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">History has pending changes. New conversations and board edits are paused. Keep or discard these changes when leaving Studio.</p> : null}
       {pendingHistoricalFork ? (
         <div
@@ -202,6 +207,7 @@ export function BoardEditorPanel({
       <WordBoardEditor
         key={pendingHistoricalFork?.startedAt ?? activeLesson.id}
         lessonId={activeLesson.id}
+        packageId={packageId}
         document={document}
         readOnly={readOnly || isPreviewMode || isDraftPreviewMode}
         allowReadOnlyFigureReference={Boolean(historyFigureCommitId)}

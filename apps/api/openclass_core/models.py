@@ -1,8 +1,11 @@
 from __future__ import annotations
+from openclass_core.learning_memory_models import LearningSignal
+from openclass_core.format_models import StyleTemplate
+from pydantic import PrivateAttr
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from uuid import uuid4
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, SecretStr, StringConstraints, field_validator, model_validator
 from openclass_core.source_refinement_models import SourceCatalogRefinementView
 
 def now_iso() -> str:
@@ -96,6 +99,8 @@ class BoardBlock(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 class DocumentPageSettings(BaseModel):
+    column_gap_mm: float | None = Field(default=None, ge=0, le=40, exclude_if=lambda v: v is None)
+    style_templates: list[StyleTemplate] = Field(default_factory=list, max_length=16, exclude_if=lambda v: not v)
     margin_preset: DocumentMarginPreset = 'normal'
     orientation: DocumentOrientation = 'portrait'
     page_size: DocumentPageSize = 'a4'
@@ -176,6 +181,8 @@ class PatchOperation(BaseModel):
         return value
 
 class BoardSegment(BaseModel):
+    # Top-level position in the in-memory document, outside the archive format.
+    node_path: list[int] = Field(default_factory=list, exclude=True)
     segment_id: str
     document_id: str
     kind: BoardSegmentKind
@@ -234,6 +241,8 @@ class AgentActivityEvent(BaseModel):
     created_at: str = Field(default_factory=now_iso)
 
 class BoardFocusRef(BaseModel):
+    node_paths: list[list[int]] = Field(default_factory=list, exclude_if=lambda v:not v)
+    exact_selection: bool = Field(default=False, exclude_if=lambda v:not v)
     source: BoardFocusSource = 'board'
     lesson_id: str | None = None
     document_id: str | None = None
@@ -304,7 +313,14 @@ class LearningRequirementAuxiliaryFactor(BaseModel):
     value: str
     evidence: str = ''
 
+class ConceptObservation(BaseModel):
+    subject: str = Field(min_length=1, max_length=180)
+    question: str = Field(min_length=1, max_length=320)
+
+
 class LearningRequirementSheet(BaseModel):
+    format_request: str = Field(default="", max_length=4000, exclude_if=lambda v: not v)
+    concept_observation: ConceptObservation | None = Field(default=None, exclude_if=lambda v: v is None)
     teaching_type: LearningTeachingType | None = None
     learning_content: str = ''
     current_level: str = ''
@@ -327,7 +343,39 @@ class LearningRequirementSheet(BaseModel):
     granularity: InitialLearningGranularity | None = None
     source_grounding: LearningSourceGrounding = Field(default_factory=LearningSourceGrounding)
 
+BoardPresentationMedium = Literal["all", "rich", "chart", "image", "interactive", "table"]
+
+
+class BoardFragmentPreference(BaseModel):
+    subject: str = Field(min_length=1, max_length=96)
+    medium: BoardPresentationMedium
+    allow: bool
+
+
+class BoardPresentationClause(BaseModel):
+    subject: str = Field(min_length=1, max_length=96)
+    instruction: str = Field(min_length=1, max_length=240)
+
+
+class BoardFormExclusion(BaseModel):
+    medium: Literal["chart", "image", "interactive", "table"]
+    section: int | None = Field(default=None, ge=1)
+
+
+class BoardPresentationDirectives(BaseModel):
+    excluded_forms: list[BoardFormExclusion] = Field(default_factory=list, exclude_if=lambda v: not v)
+    named_request: bool = Field(default=False, exclude_if=lambda v: not v)
+    plain_prose_all: bool = Field(default=False, exclude_if=lambda v: not v)
+    fragments: list[BoardFragmentPreference] = Field(default_factory=list, exclude_if=lambda v: not v)
+    request_all: bool = False
+    text_only_all: bool = False
+    requested_sections: list[int] = Field(default_factory=list)
+    text_only_sections: list[int] = Field(default_factory=list)
+
+
 class BoardTaskRequirementSheet(BaseModel):
+    format_only: bool = Field(default=False, exclude_if=lambda v:not v)
+    format_request: str = Field(default="", max_length=4000, exclude_if=lambda v: not v)
     refresh_bound_data: bool = Field(default=False, exclude_if=lambda flag: not flag)
     teach_after_mutation: bool = False
     task_id: str = Field(default_factory=lambda: new_id('boardtask'))
@@ -1427,6 +1475,8 @@ class PublishedCoursePackageVersion(BaseModel):
     published_at: str = Field(default_factory=now_iso)
 
 class WorkspaceState(BaseModel):
+    # Server-only baseline for the compatibility navigation writer. Never on the wire.
+    _navigation_baseline: Any = PrivateAttr(default=None)
     packages: list[CoursePackage] = Field(default_factory=list)
     active_package_id: str | None = None
 
@@ -1438,6 +1488,8 @@ class WorkspaceState(BaseModel):
         return self
 
 class SelectionRef(BaseModel):
+    course_part: Literal["question", "answer"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    course_relation: Literal["quotes", "uses", "replaces"] = Field(default="quotes", exclude_if=lambda v: v == "quotes")
     kind: SelectionKind
     excerpt: str
     location_kind: BoardTaskLocationKind | None = None
@@ -1465,10 +1517,12 @@ class SelectionRef(BaseModel):
     catalog_version: int | None = Field(default=None, ge=0)
     source_content_hash: str | None = None
     source_scope_kind: SourceScopeKind = 'chapter'
+    pdf_context: Literal["nearby", "strict"] | None = Field(default=None, exclude_if=lambda value: value is None)
     source_repository_node_id: str | None = None
     source_repository_tree_kind: RepositoryTreeKind | None = None
 
 class SourceQueryRef(BaseModel):
+    pdf_context: Literal["nearby", "strict"] | None = Field(default=None, exclude_if=lambda value: value is None)
     source_range: SourceRange | None = None
     source_ingestion_id: str = Field(min_length=1, max_length=128)
     source_content_hash: str = Field(min_length=1, max_length=128)
@@ -1697,6 +1751,7 @@ class SectionTeachingProgressView(BaseModel):
     current_heading_path: list[str] = Field(default_factory=list)
 
 class HistoryBranchAction(BaseModel):
+    expected_branch: str | None = Field(default=None, min_length=1, max_length=256, exclude_if=lambda v: v is None)
     kind: Literal['regenerate', 'fork']
     source_node_id: str = Field(min_length=1, max_length=200)
 
@@ -1731,6 +1786,10 @@ class ExternalSourceReference(BaseModel):
         return self
 
 class ChatRequest(BaseModel):
+    allow_multi_node_edit: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
+    _course_inputs: Any = PrivateAttr(default=None)
+    board_visual_mode: Literal["proactive", "on_request"] | None = None
+    learner_timezone: str | None = Field(default=None, max_length=100, exclude_if=lambda v: not v)
     message: str
     session_id: str | None = Field(default=None, min_length=1, max_length=160)
     turn_id: str | None = Field(default=None, min_length=1, max_length=200)
@@ -1793,7 +1852,40 @@ class TurnEnvelope(BaseModel):
     has_attachments: bool = False
     has_source_query_scope: bool = False
 
+class PassageInstruction(BaseModel):
+    """Board-free suggestion. The board service must independently bind and authorize it."""
+
+    target_hint: str = Field(min_length=1, max_length=800)
+    writing_requirements: str = Field(min_length=1, max_length=4000)
+
+
 class TurnDecision(BaseModel):
+    document_format_quote: str = Field(default="", max_length=512, exclude=True, description=(
+        "Verbatim current user words requesting application of typography, page layout or a style template "
+        "to the current document. Leave empty for questions, examples, quoted text and no-write requests."))
+    arrangement: Literal["none", "add", "revise", "mixed", "order"] = Field(default="none", exclude=True)
+    arrangement_quote: str = Field(default="", max_length=600, exclude=True)
+    arrangement_board_quote: str = Field(default="", max_length=300, exclude=True)
+    study_memory: LearningSignal | None = Field(default=None,exclude=True)
+    initial_scope: Literal["unspecified", "background", "broad", "concrete", "choice", "study_plan"] = Field(
+        default="unspecified", exclude=True, description="Current user contribution to a new learning or authoring task.")
+
+    course_operation: Literal["none","course","course-edit"] = Field(default="none",exclude=True)
+    course_evidence: str = Field(default="",max_length=180,exclude=True)
+    course_goal: str = Field(default="",max_length=1600,exclude=True)
+    consult_lesson: str = Field(default="", max_length=200, exclude=True,
+        description="Only when explicitly asked to look elsewhere in this lesson, quote the CURRENT words requesting that lookup exactly.")
+    restrict_reading: bool = Field(default=False, exclude=True,
+        description="True for an explicit restriction to the selection or current excerpt. Distinguish a write restriction from a reading restriction.")
+    paragraph_edit: PassageInstruction | None = Field(default=None, exclude=True)
+    teaching_request_phrase: str = Field(default="", max_length=160, exclude_if=lambda v: not v,
+        description="Shortest verbatim instruction asking for a teaching session on a self-contained topic. Leave empty for a question.")
+    board_input_basis: Literal["unspecified", "self_contained_concept", "attachment", "saved_board"] = Field(default="unspecified", exclude_if=lambda v: v == "unspecified")
+    concept_observation: ConceptObservation | None = Field(default=None, exclude_if=lambda v: v is None)
+    practice_follow_up: bool = Field(default=False, exclude_if=lambda v: not v)
+    personal_review: bool = Field(default=False, exclude_if=lambda v: not v)
+    asks_practice_hint: bool = Field(default=False, exclude_if=lambda v: not v)
+    answers_practice: bool = Field(default=False, exclude_if=lambda v: not v)
     intent: TurnIntent
     learning_flow: LearningFlow = 'none'
     board_write_opt_out: bool = False
@@ -2444,6 +2536,8 @@ class AdminOverview(BaseModel):
     users: list[UserView] = Field(default_factory=list)
 
 class ChatResponse(BaseModel):
+    lesson_arranged: bool = Field(default=False, exclude_if=lambda v: not v)
+    board_review_draft: dict[str, Any] | None = None
     chatbot_message: str
     turn_decision: TurnDecision | None = None
     decision_trace: DecisionTrace | None = None

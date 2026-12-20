@@ -67,3 +67,12 @@ export function pagePreviewMetrics(settings: DocumentPageSettings) {
     contentMinHeight: Math.max(360, height - margin.paddingY * 2 - 190),
   };
 }
+
+// Fixed paper coordinates keep text, figures and history anchors aligned during scaling.
+export function pagePreviewPadding(metrics: ReturnType<typeof pagePreviewMetrics>) {
+  return {
+    "--board-paper-pixels": String(metrics.width),
+    "--page-padding-x": `${metrics.paddingX}px`,
+    "--page-padding-y": `${metrics.paddingY}px`,
+  };
+}

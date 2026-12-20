@@ -24,7 +24,16 @@ def resolve_catalog_refs(*, sources, structure_store, source_hint='', chapter_nu
         hint = identity(source_hint)
         candidates = [source for source in sources if source.id.casefold() == source_hint.strip().casefold() or (hint and any((hint in identity(value) for value in (source.title, source.file_name))))]
     if len(candidates) != 1:
-        return ([], 'Please specify the source first. A chapter number cannot be applied to every file in the course.')
+        from openclass_core.services.interface_locale import current_interface_locale
+        if chapter_number is None and section_number is None:
+            return [], {
+                "zh-CN": "请在资料栏选择要阅读的文件，或在消息里写明文件名。",
+                "fr": "Sélectionnez le fichier à lire ou indiquez son nom dans votre message.",
+            }.get(current_interface_locale(), "Select the file to read or include its name in your message.")
+        return [], {
+            "zh-CN": "请先选择这章或这节所在的资料，或在消息里写明文件名。",
+            "fr": "Précisez le fichier qui contient ce chapitre ou cette section.",
+        }.get(current_interface_locale(), "Specify which file contains the requested chapter or section.")
     source = candidates[0]
     if chapter_number is None and section_number is None:
         return ([SourceQueryRef(source_ingestion_id=source.id, source_content_hash=source.metadata['content_hash'])], '')

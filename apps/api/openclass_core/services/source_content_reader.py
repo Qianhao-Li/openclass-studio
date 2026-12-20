@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 from openclass_core.models import RetrievalEvidence
 from openclass_core.services.source_content_contract import SourceLocator, SourceReadBudget, SourceReadResult, content_digest, issue_read_receipt, verified_locator
-from openclass_core.services.google_sources.config import GoogleSourceError
+from openclass_core.services.google_sources.config import GoogleSourceError, UnavailablePDFRegion
 from openclass_core.services.source_retrieval_preferences import auto_source_retrieval_enabled
 
 def _range(value):
@@ -127,7 +127,7 @@ def _prepare_format_input(service, source, path, artifact, directory):
     converted.write_bytes(service.storage.read(ref))
     return converted
 
-def read_source_content(service, *, owner_user_id, package_id, source_id, content_hash, source_range=None, locator=None, cursor=None, authorization='explicit', grant_id='', role='chatbot', budget=None, is_cancelled=None, max_image_bytes=40 * 1024 * 1024, image_limits=None):
+def read_source_content(service, *, owner_user_id, package_id, source_id, content_hash, source_range=None, locator=None, cursor=None, authorization='explicit', grant_id='', role='chatbot', budget=None, is_cancelled=None, max_image_bytes=40 * 1024 * 1024, image_limits=None, allow_pdf_context=False):
     if authorization not in {'automatic', 'explicit'}:
         raise GoogleSourceError('The source reading authorization is invalid.')
     budget = budget or SourceReadBudget()
@@ -202,14 +202,14 @@ def read_source_content(service, *, owner_user_id, package_id, source_id, conten
                 bounds = (requested or {}).get('metadata', {})
                 page_units = [unit for unit in data['units'] if unit['locator']['start'] == value['start']]
                 if not (bounds.get('boundary_precision') == 'verified_native_region' and bounds.get('native_boundary_points')) and (bounds.get('basic_unit_start', 1) > page_units[0]['id'] or bounds.get('basic_unit_end', len(data['units'])) < page_units[-1]['id'] or (bounds.get('basic_unit_start') == page_units[0]['id'] and bounds.get('basic_start_char', 0)) or (bounds.get('basic_unit_end') == page_units[-1]['id'] and bounds.get('basic_end_char') not in (None, len(page_units[-1]['text'])))):
-                    raise GoogleSourceError('This PDF text layer is incomplete and its original image cannot be safely confined to the authorized chapter boundary.')
+                    raise UnavailablePDFRegion('This PDF text layer is incomplete and its original image cannot be safely confined to the authorized chapter boundary.')
                 rendered = _pdf_parts(original_path, source, artifact, value, 0, 1, max_image_bytes)
                 if not rendered['parts']:
                     raise GoogleSourceError('The original scanned PDF page could not be read.')
                 output['parts'][index] = rendered['parts'][0]
     elif pdf:
         from openclass_core.services.source_pdf_native import native_pdf_parts
-        output = native_pdf_parts(original_path, source, requested, offset, 6, budget.read_character_limit) if source.metadata.get('native_pdf_reading') else None
+        output = native_pdf_parts(original_path, source, requested, offset, 6, budget.read_character_limit) if source.metadata.get('native_pdf_reading') and not visual_scope else None
         if output is None:
             if visual_limit < 1:
                 raise GoogleSourceError('The original-page reading budget is exhausted.')
@@ -283,7 +283,8 @@ def read_source_content(service, *, owner_user_id, package_id, source_id, conten
             images.append(data_url)
     budget.consume(characters=characters, visual_units=len(images))
     read_range = output.get('range') or requested or {'kind': 'structured_path', 'container': source_id}
-    receipt = issue_read_receipt(items=items, owner_user_id=owner_user_id, package_id=package_id, source_id=source_id, source_version=source.metadata['source_version'], content_hash=content_hash, source_range=read_range, authorization=authorization, grant_id=grant_id, role=role, authorized_range=location.authorized_range if location is not None else requested)
+    receipt = issue_read_receipt(items=items, owner_user_id=owner_user_id, package_id=package_id, source_id=source_id, source_version=source.metadata['source_version'], content_hash=content_hash, source_range=read_range, authorization=authorization, grant_id=grant_id, role=role, authorized_range=location.authorized_range if location is not None else requested,
+        allow_pdf_context=pdf and location is None and allow_pdf_context)
     check()
     from openclass_core.services.source_prompt_projection import context_for_model
     model_context = context_for_model(items, image_manifest=manifests, coverage=[{'source_id': source_id, 'read_range': read_range, 'complete': bool(output['complete']), 'missing': output.get('missing', [])}])

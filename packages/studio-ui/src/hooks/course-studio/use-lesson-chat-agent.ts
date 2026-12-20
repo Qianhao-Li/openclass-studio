@@ -11,6 +11,7 @@ import {
   publicAgentActivityLabel,
 } from "../../lib/agent-activity";
 import { createTextChatSessionId, freezeTextChatTurnIdentity } from "../../lib/chat-turn-identity";
+import { passagePreview } from "../../lib/passage-preview";
 import { streamingMarkdownToHtml } from "../../lib/streaming-rich-document";
 import {
   activeLessonIdForAsyncPackage,
@@ -70,6 +71,7 @@ type UseLessonChatAgentOptions = {
   ) => { activeLesson: Lesson | null } | void;
   updateLessonMessages: (lessonId: string, updater: (messages: ChatMessage[]) => ChatMessage[]) => void;
   updateLessonComposerState: (lessonId: string, updater: (current: LessonComposerState) => LessonComposerState) => void;
+  endPassagePreview: (lesson: Lesson) => void;
   setStreamingDocumentPreview: (lessonId: string, document: BoardDocument) => boolean;
   preserveReviewDraft: (lesson: Lesson, failure: BoardValidationFailure, revision?: string | null, branchPreview?: boolean) => void;
   onTransientBoardFocusChange: (lessonId: string, focus: BoardFocusRef | null) => void;
@@ -162,6 +164,7 @@ export function useLessonChatAgent({
   updateCoursePackage,
   updateLessonMessages,
   updateLessonComposerState,
+  endPassagePreview,
   setStreamingDocumentPreview,
   preserveReviewDraft,
   onTransientBoardFocusChange,
@@ -177,6 +180,7 @@ export function useLessonChatAgent({
   const currentNeedPending = false;
   const [latestBoardDecision, setLatestBoardDecision] = useState<BoardDecision | null>(null);
   const activeLessonIdRef = useRef<string | null>(activeLesson?.id ?? null);
+  const stopCheck = useRef<{lessonId: string; eventId: string} | null>(null);
   const activeChatTurnsRef = useRef<Map<string, ActiveChatTurn>>(new Map());
   const [chatBusyByLesson, setChatBusyByLesson] = useState<Record<string, ChatTurnBusyAction>>({});
   const textChatSessionIdsRef = useRef<Map<string, string>>(new Map());
@@ -503,9 +507,12 @@ export function useLessonChatAgent({
       textChatSessionId = createTextChatSessionId();
       textChatSessionIdsRef.current.set(lessonId, textChatSessionId);
     }
-    const identifiedPayload = freezeTextChatTurnIdentity(payload, textChatSessionId);
+    const identifiedPayload = freezeTextChatTurnIdentity({
+      ...payload, learner_timezone: payload.learner_timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }, textChatSessionId);
     const payloadWithConversation: ChatRequestPayload = {
       ...identifiedPayload,
+      allow_multi_node_edit: storageKind === "ridoc" && localStorage.getItem("openclass.studio.multiNodeEditing") === "on",
       expected_ridoc_revision:
         storageKind === "ridoc" ? ridocRevision : identifiedPayload.expected_ridoc_revision,
       post_generation_action: identifiedPayload.post_generation_action ?? "stop_after_generation",
@@ -579,6 +586,8 @@ export function useLessonChatAgent({
       prompt: payloadWithConversation.message.trim(),
     };
     let canStreamDocumentPreview = false;
+    const projectPassage = passagePreview(lessonId, identifiedPayload.turn_id);
+    let showingPassage = false;
     const isRequestLessonActive = () => activeLessonIdRef.current === lessonId;
 
     function flushStreamingDocumentPreview() {
@@ -652,6 +661,9 @@ export function useLessonChatAgent({
       }
     }
 
+    if (stopCheck.current?.lessonId === lessonId) {
+      stopCheck.current = null;
+    }
     activeChatTurnsRef.current.set(lessonId, activeTurn);
     setChatBusyByLesson((current) => ({ ...current, [lessonId]: busyActionName }));
     setBusyAction(busyActionName);
@@ -774,7 +786,18 @@ export function useLessonChatAgent({
             }
             scheduleStreamingDocumentPreview();
           },
+          onBoardEditPreview(patch) {
+            if (!isRequestLessonActive() || activeTurn.abortRequested ||
+                activeChatTurnsRef.current.get(lessonId) !== activeTurn) return;
+            const next = projectPassage(baseStreamingDocument, patch);
+            if (!next) return;
+            clearStreamingDocumentPreviewFrame();
+            canStreamDocumentPreview = false;
+            showingPassage = setStreamingDocumentPreview(lessonId, next) || showingPassage;
+            updatePendingAssistant(lessonId, pendingAssistantMessage.id, { statusLabel: "Generating board content" });
+          },
           onDocumentSnapshot(snapshot) {
+            if (showingPassage) return;
             if (!snapshot.content_text) {
               return;
             }
@@ -792,7 +815,7 @@ export function useLessonChatAgent({
               sawReadyForBoardRequirementUpdate = true;
               updatePendingAssistant(lessonId, pendingAssistantMessage.id, {
                 statusLabel:
-                  payload.requirement_phase === "frozen" ? "Generating board content" : "Learning needs confirmed",
+                  payload.requirement_phase === "frozen" ? "Generating board content" : "Content selected",
               });
             }
             if (isRequestLessonActive()) {
@@ -846,6 +869,7 @@ export function useLessonChatAgent({
           }
         : userMessage;
       updateCoursePackage(response.course_package, {
+        ...(response.lesson_arranged ? { rebuildMessageLessonIds: [requestLesson.id] } : {}),
         mergeLessonId: requestLesson.id,
         activeLessonId: activeLessonIdForAsyncPackage(
           response.course_package,
@@ -854,6 +878,13 @@ export function useLessonChatAgent({
           response.course_package.active_lesson_id ?? requestLesson.id
         ),
       });
+      if (showingPassage && isRequestLessonActive()) {
+        const authoritative = response.course_package.lessons.find(item => item.id === lessonId);
+        if (authoritative) {
+          endPassagePreview(authoritative);
+          showingPassage = false;
+        }
+      }
       if (failedStreamingDocumentPreview) {
         setStreamingDocumentPreview(requestLesson.id, failedStreamingDocumentPreview);
       }
@@ -907,6 +938,7 @@ export function useLessonChatAgent({
                   guidedRequirementDiscovery: response.guided_requirement_discovery ?? null,
                   followUpSuggestions: response.follow_up_suggestions ?? [],
                   sourceCitations: response.source_citations ?? [],
+                  boardReviewDraft: response.board_review_draft,
                   commitId: responseCommit.id,
                   parentCommitIds: responseCommit.parent_ids,
                 }
@@ -915,6 +947,7 @@ export function useLessonChatAgent({
                   guidedRequirementDiscovery: response.guided_requirement_discovery ?? null,
                   followUpSuggestions: response.follow_up_suggestions ?? [],
                   sourceCitations: response.source_citations ?? [],
+                  boardReviewDraft: response.board_review_draft,
                 }
           )
         );
@@ -945,7 +978,7 @@ export function useLessonChatAgent({
           )
         );
       }
-      updateLessonMessages(lessonId, (current) => [
+      if (!response.lesson_arranged) updateLessonMessages(lessonId, (current) => [
         ...current
           .map((message) => (message.id === userMessage.id ? committedUserMessage : message))
           .filter((message) => message.id !== pendingAssistantMessage.id),
@@ -1132,6 +1165,9 @@ export function useLessonChatAgent({
       }
     } finally {
       clearStreamingDocumentPreviewFrame();
+      if (showingPassage && isRequestLessonActive() && activeChatTurnsRef.current.get(lessonId) === activeTurn) {
+        endPassagePreview(requestLesson);
+      }
       if (activeChatTurnsRef.current.get(lessonId) === activeTurn) {
         activeChatTurnsRef.current.delete(lessonId);
         setChatBusyByLesson((current) => {
@@ -1154,13 +1190,29 @@ export function useLessonChatAgent({
     }
     activeTurn.abortRequested = true;
     const activeCancellation = activeTurn.cancellation;
-    if (activeCancellation) {
-      void api
-        .cancelChatOnLesson(activeCancellation.lessonId, {
-          session_id: activeCancellation.sessionId,
-          input_event_id: activeCancellation.inputEventId,
-        }, repositoryId)
-        .catch(() => undefined);
+    if (activeCancellation && lessonId) {
+      const identity = {
+        session_id: activeCancellation.sessionId,
+        input_event_id: activeCancellation.inputEventId,
+      };
+      const current = () => activeLessonIdRef.current === lessonId && stopCheck.current?.eventId === identity.input_event_id;
+      stopCheck.current = {lessonId, eventId: identity.input_event_id};
+      void (async () => {
+        const signal = AbortSignal.timeout(10_000);
+        await api.cancelChatOnLesson(lessonId, identity, repositoryId, signal);
+        for (const delay of [150, 400, 900, 1800, 3000]) {
+          await new Promise(resolve => window.setTimeout(resolve, delay));
+          if (!current()) return;
+          const result = await api.getChatTurnStatus(lessonId, identity, repositoryId, signal);
+          if (result.status === "finished" || result.status === "failed") {
+            return;
+          }
+        }
+        throw new Error("Cancellation pending");
+      })().catch(() => {
+        if (!current()) return;
+        setError("Could not confirm that the task stopped. Check the latest course history.");
+      });
     }
     activeTurn.abortController.abort();
   }
@@ -1195,7 +1247,7 @@ export function useLessonChatAgent({
           chatInput.trim() ||
           (composerAttachments.length
             ? "Please see the attachment I added."
-            : includedSelections.length
+            : includedSelections.length || (sourceQueryScope && composerMode !== "direct_edit")
               ? "Please answer based on what I quoted."
               : ""),
         selection: includedSelections[includedSelections.length - 1] ?? null,
@@ -1235,7 +1287,7 @@ export function useLessonChatAgent({
       ...payload,
       message: payloadMessage,
       history_branch_action: historicalForkStillPending && activeForkSource?.commitId
-        ? { kind: "fork", source_node_id: activeForkSource.commitId }
+        ? { kind: "fork", source_node_id: activeForkSource.commitId, expected_branch: activeLesson.history_graph.current_branch }
         : payload.history_branch_action,
     };
     const isBoardGenerationControl = payloadForTurn.board_generation_action === "start";
@@ -1388,6 +1440,7 @@ export function useLessonChatAgent({
         history_branch_action: {
           kind: "regenerate",
           source_node_id: sourceAssistant.commitId,
+          expected_branch: activeLesson.history_graph.current_branch,
         },
       },
       conversationMessages: prefixMessages,

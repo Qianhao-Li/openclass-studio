@@ -366,6 +366,10 @@ export function useHistoryEditSession(options: Options) {
     setPreviewNodeId(commit.id); setPreviewBoard(commit.snapshot);
   }
   async function pause(): Promise<boolean> {
+    if (phase === "idle" && !sessionRef.current && !activeRef.current && !beginning.current &&
+        !closing.current && !impactRequest.current && !draining.current && !queue.current.length) {
+      return currentScope.current === scope && latest.current.lesson?.id === lessonId;
+    }
     if (closing.current) return exitRequest.current ?? false;
     cancelImpact();
     if (!(await drain())) return false;

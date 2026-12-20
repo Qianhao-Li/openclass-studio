@@ -129,8 +129,8 @@ export function profileSettingsTexts(_lang: InterfaceLanguage) {
       batchDelete: z ? "批量删除" : "Delete selected",
       batchDeleteConfirm: (count: number) =>
         z
-          ? `确定删除选中的 ${count} 节课程吗？删除后可在个人账户的“最近删除”中恢复。`
-          : `Delete the ${count} selected lesson${count === 1 ? "" : "s"}? You can restore them from Recently deleted in your account.`,
+          ? `确定删除选中的 ${count} 节课程吗？删除后可在“本机课程”中的“最近删除”恢复。`
+          : `Delete the ${count} selected lesson${count === 1 ? "" : "s"}? You can restore them from Recently deleted in Courses on this device.`,
       batchMoveFail: z ? "批量移动课程失败" : "Could not move selected lessons",
       batchDeleteFail: z ? "批量删除课程失败" : "Could not delete selected lessons",
       packageManageRenameHint: z ? "选择一节课程后可重命名" : "Select one lesson to rename",
@@ -271,6 +271,10 @@ export function profileSettingsTexts(_lang: InterfaceLanguage) {
       returnHome: z ? "返回主页" : "Back to home",
       expandRightSidebar: z ? "展开右侧栏" : "Expand right sidebar",
       collapseRightSidebar: z ? "收起右侧栏" : "Collapse right sidebar",
+      adjustChatbotHeight: z ? "调整聊天栏高度" : "Adjust Chatbot height",
+      adjustChatbotWidth: z ? "调整聊天栏宽度" : "Adjust Chatbot width",
+      expandChat: z ? "展开聊天" : "Expand chat",
+      collapseChat: z ? "收起聊天" : "Collapse chat",
       expandTopToolbar: z ? "展开顶部与编辑工具栏" : "Expand top and editor toolbar",
       collapseTopToolbar: z ? "收起顶部与编辑工具栏" : "Collapse top and editor toolbar",
       closeErrorAria: z ? "关闭错误提示" : "Dismiss error message",
@@ -278,6 +282,7 @@ export function profileSettingsTexts(_lang: InterfaceLanguage) {
       confirm: z ? "确认" : "Confirm",
       cancel: z ? "取消" : "Cancel",
       createPageTitle: z ? "新建页面" : "Create page",
+      unsavedChanges: z ? "更改尚未保存" : "Unsaved changes",
       newPageNameLabel: z ? "新页面名称" : "New page name",
       firstPageNameLabel: z ? "第一页名称" : "First page name",
       lessonNamePlaceholder: z ? "课程导读 / 第一讲 / 练习讲义" : "Course intro / Lecture 1 / Practice notes",

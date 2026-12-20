@@ -104,7 +104,9 @@ def _reading_jobs(service, *, owner_user_id, package_id, query, refs, budget, re
             requested = resolve_ref_range(service, ref, source)
             if ref.source_chapter_id and (not verified_catalog_range(source, requested)):
                 raise GoogleSourceError('This chapter uses an older unverified directory boundary. Rebuild the source catalog before citing this chapter; explicit PDF page reading remains available.')
-            jobs.append({'source_id': source.id, 'source_version': source.metadata['source_version'], 'content_hash': source.metadata['content_hash'], 'source_range': requested, 'cursor': None})
+            jobs.append({'source_id': source.id, 'source_version': source.metadata['source_version'], 'content_hash': source.metadata['content_hash'], 'source_range': requested, 'cursor': None,
+                **({"allow_pdf_context": True} if requested is not None and requested.kind == "pdf_pages" and not ref.source_chapter_id and (
+                    ref.pdf_context == "nearby" or authorization == "explicit" and ref.pdf_context is None) else {})})
     else:
         budget.search()
         if ordinary:
