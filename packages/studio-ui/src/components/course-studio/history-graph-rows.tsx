@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { HistoryFeedbackActions } from "./history-feedback";
 import { Eye, GitBranch, GitCommitHorizontal, Quote, Redo2, Share2, Trash2, Undo2, LockKeyhole } from "lucide-react";
 import type { CSSProperties } from "react";
 import { documentParentCommitId, historyNodeCommunityShareHref, historyNodeRelativeTime, historyNodeSelection, isChatCommitHidden, isHideableChatCommit } from "./history-graph-utils";
@@ -174,9 +175,8 @@ export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, in
                       role="cell"
                       className={clsx(
                         "relative z-[3] min-w-0 w-full bg-inherit pl-1 shadow-[-8px_0_8px_-8px_rgba(16,24,40,0.12)]",
-                        showMetadataColumns
-                          ? "flex flex-wrap items-center justify-end gap-1"
-                          : "grid grid-cols-4 place-items-center gap-0.5"
+                        "flex flex-wrap items-center justify-end",
+                        showMetadataColumns ? "gap-x-1 gap-y-0.5" : "gap-0.5"
                       )}
                     >
                       {sorting ? (node.nodeKind === "chat" ? dragHandle : <LockKeyhole className="h-3.5 w-3.5 text-gray-400" aria-label="Board nodes keep their default order" />) : null}
@@ -226,6 +226,7 @@ export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, in
                           <Share2 className="h-3.5 w-3.5" />
                         </a>
                       ) : null}
+                      <HistoryFeedbackActions node={node.id} title={node.title} className={clsx(ACTION_BUTTON_CLASS, actionButtonSize)} />
                       {!readOnly && sorting && node.pendingDeletion && node.typeCode === "M" ? <button type="button" aria-label="Restore this node" title="Restore this node" disabled={interactionLocked || Boolean(historyOrder?.disabledReason)} onClick={(event) => { event.stopPropagation(); void historyOrder?.restoreMessage(node.id); }} className={clsx(ACTION_BUTTON_CLASS, actionButtonSize, "border-blue-200 text-blue-600")}><Undo2 className="h-3.5 w-3.5" /></button> : null}
                       {!readOnly && onDeleteHistoryNode && node.typeCode === "M" && !node.pendingDeletion ? (
                         <button type="button" aria-label="Delete this conversation turn"

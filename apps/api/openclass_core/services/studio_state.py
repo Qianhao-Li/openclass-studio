@@ -31,7 +31,9 @@ class StudioStateStore:
             pass
         if self.key_file.stat().st_mode & 63:
             raise ValueError('The Studio connection key must be private.')
+        from openclass_core.services.history_feedback import install
         with self.transaction() as db:
+            install(db)
             db.execute('CREATE TABLE IF NOT EXISTS studio_preferences (principal_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, settings_json TEXT NOT NULL)')
         self.path.chmod(384)
 

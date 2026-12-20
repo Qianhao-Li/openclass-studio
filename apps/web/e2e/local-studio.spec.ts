@@ -2029,3 +2029,45 @@ test("local tool switches keep the editor and the current lesson mounted", async
   await expand.click();
   await expect(panel.getByRole("button", { name: "History", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
+
+test("private node comments and votes survive reopening in Studio", async ({ page }) => {
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const save = page.waitForResponse((r) => r.url().includes("/document/save") && r.request().method() === "POST");
+  await page.locator(".ProseMirror").first().fill("A local lesson with feedback");
+  expect((await save).ok()).toBeTruthy();
+  async function history() {
+    const expand = page.getByRole("button", {name: /Expand right sidebar|Expand right column/});
+    if (await expand.isVisible()) await expand.click();
+    await page.getByRole("button", {name:"History", exact:true}).click();
+  }
+  await history();
+  const rows = page.locator("[data-history-node-id]");
+  const row = rows.filter({hasText: "Document edit"});
+  const vote = (name: string) => row.getByRole("button", {name, exact:true});
+  await expect(vote("Thumbs up")).toBeEnabled();
+  expect(await rows.getByRole("button", {name:"Comments"}).count()).toEqual(await rows.count());
+  await vote("Thumbs up").press("Enter");
+  await expect(vote("Thumbs up")).toHaveAttribute("aria-pressed", "true");
+  await vote("Thumbs down").click();
+  await expect(vote("Thumbs up")).toHaveAttribute("aria-pressed", "false");
+  await expect(vote("Thumbs down")).toHaveAttribute("aria-pressed", "true");
+  await vote("Comments").click();
+  const dialog = page.getByRole("dialog", {name: "Comments"});
+  await dialog.getByRole("textbox").fill("This step needs an example.");
+  await dialog.getByRole("button", {name: "Comment", exact:true}).click();
+  await expect(dialog.getByText("This step needs an example.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await history();
+  await expect(vote("Thumbs down")).toHaveAttribute("aria-pressed", "true");
+  await vote("Thumbs down").click();
+  await expect(vote("Thumbs down")).toHaveAttribute("aria-pressed", "false");
+  await vote("Comments").click();
+  await expect(dialog.getByText("This step needs an example.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await rows.last().getByRole("button", { name: "Comments" }).click();
+  await expect(dialog.getByRole("textbox")).toBeVisible();
+  await expect(dialog).not.toContainText("This step needs an example.");
+});
