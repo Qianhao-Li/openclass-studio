@@ -98,6 +98,8 @@ def _run_new_lesson_destination(*, user_id: str, source_lesson_id: str, user_mes
         if original_result is not None:
             generated_document = original_result.preparation.apply_visuals(generated_document, lesson_id=new_lesson.id)
         generated_document = reflect_local_write(generated_document, owner=user_id, lesson_id=new_lesson.id, adapter=adapter, on_activity=on_activity, is_cancelled=is_cancelled)
+        from ..formatting.planner import format_generated
+        generated_document=format_generated(generated_document,board_task,adapter,on_activity,is_cancelled)
     except Exception:
         return _rejected(source_lesson_id, destination='new_lesson', extent=extent, reason='document_rebuild_failed', activity=list(getattr(structured, 'activity', [])))
     if not document_to_markdown(generated_document).strip():
@@ -164,6 +166,8 @@ def _run_whole_board_destination(*, user_id: str, source_lesson_id: str, user_me
         if original_result is not None:
             next_document = original_result.preparation.apply_visuals(next_document, lesson_id=source_lesson.id)
         next_document = reflect_local_write(next_document, owner=user_id, lesson_id=source_lesson.id, adapter=adapter, on_activity=on_activity, is_cancelled=is_cancelled)
+        from ..formatting.planner import format_generated
+        next_document=format_generated(next_document,board_task,adapter,on_activity,is_cancelled)
     except Exception:
         return _rejected(source_lesson_id, destination='current_lesson', extent=extent, reason='document_rebuild_failed', activity=list(getattr(structured, 'activity', [])))
     if not document_to_markdown(next_document).strip():

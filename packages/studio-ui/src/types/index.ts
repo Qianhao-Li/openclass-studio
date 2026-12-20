@@ -133,7 +133,16 @@ export type DocumentOrientation = "portrait" | "landscape";
 export type DocumentPageSize = "a4" | "letter" | "a3";
 export type DocumentBackgroundStyle = "plain" | "warm" | "grid";
 
+export type StyleTemplate = { name: string; steps: {target: string; property: string; value: string}[] };
+export type FormatReport = {
+  content: Record<string, unknown>;
+  settings: DocumentPageSettings;
+  issues: { index: number; code: "heading"|"widows"|"image"|"table"|"pageBreak"|"break"|"formula"|"overlap"|"unavailable"; fix: Record<string, unknown> }[];
+};
 export interface DocumentPageSettings {
+  column_gap_mm?: number;
+  style_templates?: StyleTemplate[];
+
   margin_preset: DocumentMarginPreset;
   orientation: DocumentOrientation;
   page_size: DocumentPageSize;

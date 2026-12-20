@@ -104,6 +104,9 @@ import {
 } from "./citation-extension";
 import { ResourceVisualBlock } from "./resource-visual-block-extension";
 import { InteractiveVisualBlock } from "./interactive-visual-block";
+import { FlowLayout } from "./flow-layout";
+import { DocumentLayout } from "./document-layout-panel";
+import { Authoring, Scripts } from "./authoring";
 import { useStudioApi } from "../../contexts/studio-api-context";
 import { authenticatedImage } from "./authenticated-image";
 import { editorUpdateBelongsToDocument } from "../../hooks/course-studio/chat-turn-ui-state";
@@ -344,6 +347,7 @@ function normalizeTableDimension(value: number) {
 }
 
 const WORD_EDITOR_EXTENSIONS = [
+  FlowLayout, Authoring, ...Scripts,
   BoardBlockIdentity,
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
@@ -827,6 +831,7 @@ export function WordBoardEditor({
   const pageZoom = useBoardZoom(pageScrollRef, pageMetrics.width, layout);
   const pageStyle = {
     ...pagePreviewPadding(pageMetrics),
+    "--oc-gutter":pageSettings.column_gap_mm==null?undefined:pageSettings.column_gap_mm+"mm",
     "--page-content-min-height": `${pageMetrics.contentMinHeight}px`,
     "--word-page-preview-height": `${pageMetrics.height}px`,
     "--word-page-zoom": layout ? undefined : String(pageZoom.zoom / 100),
@@ -870,6 +875,7 @@ export function WordBoardEditor({
     setIsTableActive(currentEditor.isActive("table"));
     latestOnDocumentChangeRef.current({
       ...targetDocument,
+      page_settings:transaction.getMeta("formatPageSettings")??targetDocument.page_settings,
       ...(documentChangeGateRef.current.originalContent(targetDocument.id, currentEditor.state.doc) ?? {
       content_json: currentEditor.getJSON() as Record<string, unknown>,
       content_html: currentEditor.getHTML(),
@@ -1880,6 +1886,7 @@ export function WordBoardEditor({
 
               Page(PAGE)
             </RibbonTabButton>
+            {editor && !readOnly && <DocumentLayout editor={editor} board={document} updatePage={updatePageSettings} />}
             <button
               type="button"
               aria-label="Plot formula"

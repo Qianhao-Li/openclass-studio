@@ -172,6 +172,7 @@ class BlankBoardAuxiliaryFactor(BaseModel):
     evidence: str = ''
 
 class BlankBoardTurnDecision(BaseModel):
+    format_request: str = Field(default="",max_length=4000,description="Exact user quote specifying appearance or layout for the authored document, else empty.",exclude_if=lambda v:not v)
     product: Literal["lesson", "document", "study_plan"] = "lesson"
     scope_quote: str = Field(default="", description="Verbatim evidence from this user message.")
     choice_index: int = Field(default=0, ge=0, le=6, description="One-based content choice or zero.")
@@ -358,6 +359,10 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
         parsed = adapter.parse_structured(system_prompt=BLANK_BOARD_INTAKE_INSTRUCTIONS, user_prompt=prompt + scope_context(active_state, turn), schema=BlankBoardTurnDecision, on_activity=record_activity)
         merge_unreported_activity(getattr(parsed, 'activity', []))
         decision = BlankBoardTurnDecision.model_validate(parsed.output_parsed)
+        from .formatting.intent import grounded_style_request
+        decision=decision.model_copy(update={
+            "format_request":grounded_style_request(request.message,decision.format_request)
+        })
         raw_decision = decision
         decision = bind_scope(raw_decision, request, active_state, turn)
         decision = ensure_guidance(raw_decision, decision, request, active_state, turn,
@@ -391,6 +396,8 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
             if not chatbot_message:
                 raise CodexAppServerError('The network-enabled Chatbot completed without a learner-facing response')
             outcome = outcome.model_copy(update={'chatbot_message': chatbot_message, 'follow_up_suggestions': ordinary_follow_up_suggestions})
+    from .formatting.intent import freeze_appearance
+    outcome=freeze_appearance(outcome,turn,request.message,frozen_retry)
     if source_grounding is not None and source_plan is None and (outcome.requirement is not None) and (not frozen_retry):
         updates = {'source_grounding': source_grounding.model_copy(deep=True)}
         outcome = outcome.model_copy(update={'requirement': outcome.requirement.model_copy(update=updates)})
@@ -501,6 +508,8 @@ def process_blank_board_turn(*, lesson: Lesson, request: ChatRequest, user_id: s
         from openclass_core.services.interactive_visuals.local_presentation import add_initial_presentations
         next_document = add_initial_presentations(next_document, outcome.requirement, request, owner=user_id,
             lesson_id=lesson.id, adapter=adapter, on_activity=record_activity, is_cancelled=is_cancelled)
+        from .formatting.planner import format_generated
+        next_document=format_generated(next_document,outcome.requirement,adapter,record_activity,is_cancelled)
         current_lesson.learning_requirements = None
         commit_operations(current_lesson, operations=[], label='Agent board generation', message='The agent generated the board from a frozen learning requirement.', new_document=next_document, metadata={'kind': 'board_document_generation', 'user_message': request.message, 'assistant_message': '', 'assistant_message_source': _activity_backend(current_activity()), 'agent_backend': _activity_backend(current_activity()), 'follow_up_suggestions': generation_follow_up_suggestions, 'document_changed': True, 'board_state_before': 'empty', 'board_state_after': 'non_empty', 'requirement_run_id': run_id, 'requirement_version_id': frozen_version_id, 'requirement_ready_version_id': ready_version_id, 'requirement_phase': 'consumed', 'frozen_requirement_payload': requirement_payload, 'teaching_plan': outcome.teaching_plan, 'active_requirement_sheet_after': None, 'learning_clarification_after': clarification_payload, 'requirement_cleared': True, 'board_generation_codex_thread_id': generation_result.thread_id, 'board_generation_codex_turn_id': generation_result.turn_id, 'codex_model': model, 'ai_provider': provider, 'ai_model': model, 'codex_branch': branch_name, 'codex_base_commit_id': generation_base_commit_id, 'requirement_retry': frozen_retry, 'board_generation_action': request.board_generation_action, 'post_generation_action_requested': request.post_generation_action, 'original_source_input_parts': getattr(generation_result, 'source_input_parts', []), 'auto_teaching_started': False, 'board_content_extent': 'article', **visual_insertion_metadata, 'agent_activity': [event.model_dump(mode='json') for event in current_activity()]})
         saved = workspace_state.save_lesson_for_user_if_head(user_id, current_lesson, expected_branch_name=branch_name, expected_head_commit_id=generation_base_commit_id)
@@ -685,7 +694,7 @@ def _requirement_from_decision(decision: BlankBoardTurnDecision, *, previous_req
     target_scenario = _resolved_target_scenario(decision, current_level=current_level)
     auxiliary_factors = [LearningRequirementAuxiliaryFactor(label=factor.label.strip(), value=factor.value.strip(), evidence=factor.evidence.strip()) for factor in decision.auxiliary_factors if factor.label.strip() and factor.value.strip()]
     is_knowledge = teaching_type == 'knowledge_point'
-    requirement = LearningRequirementSheet(teaching_type=teaching_type, learning_content=learning_content, current_level=current_level, target_scenario=target_scenario, auxiliary_factors=auxiliary_factors, theme=learning_content, learning_goal=learning_content, level=current_level, known_background=current_level, current_questions=[], learning_need_checklist=[], target_depth='', output_preference="single_sentence" if decision.single_sentence else (decision.product if decision.product != "lesson" else ""), boundary='', board_scope=[], success_criteria='', board_workflow='generate_from_scratch', work_mode='knowledge_board' if is_knowledge else 'practice_artifact', granularity='single_knowledge_point' if is_knowledge and decision.content_is_specific else 'broad_topic' if is_knowledge else 'practice_artifact')
+    requirement = LearningRequirementSheet(format_request=decision.format_request or (previous_requirement.format_request if previous_requirement else ""),teaching_type=teaching_type, learning_content=learning_content, current_level=current_level, target_scenario=target_scenario, auxiliary_factors=auxiliary_factors, theme=learning_content, learning_goal=learning_content, level=current_level, known_background=current_level, current_questions=[], learning_need_checklist=[], target_depth='', output_preference="single_sentence" if decision.single_sentence else (decision.product if decision.product != "lesson" else ""), boundary='', board_scope=[], success_criteria='', board_workflow='generate_from_scratch', work_mode='knowledge_board' if is_knowledge else 'practice_artifact', granularity='single_knowledge_point' if is_knowledge and decision.content_is_specific else 'broad_topic' if is_knowledge else 'practice_artifact')
     return _preserve_confirmed_source_context(requirement, previous_requirement=previous_requirement)
 
 def _preserve_confirmed_source_context(requirement: LearningRequirementSheet, *, previous_requirement: LearningRequirementSheet | None) -> LearningRequirementSheet:

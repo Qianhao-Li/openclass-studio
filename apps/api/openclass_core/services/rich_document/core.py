@@ -858,13 +858,29 @@ def _render_tiptap_mark(rendered: str, mark: dict[str, Any]) -> str:
 
 def _tiptap_block_attrs(attrs: dict[str, Any]) -> str:
     values: list[str] = []
-    text_align = attrs.get('textAlign')
-    if isinstance(text_align, str) and text_align in {'left', 'center', 'right', 'justify'}:
-        values.append(f'style="text-align:{text_align}"')
-    block_id = attrs.get('blockId') or attrs.get('id')
+    css = []
+    align = attrs.get("textAlign")
+    if align in ("left","center","right","justify"):
+        css.append(f"text-align:{align}")
+    for key,prop in (("spaceBefore","margin-top"),("spaceAfter","margin-bottom"),
+                     ("firstIndent","text-indent"),("leftIndent","padding-left")):
+        val = attrs.get(key)
+        if type(val) in (float,int) and -120<=val<=300:
+            css.append(f"{prop}:{val}pt")
+    line = str(attrs.get("leading") or "")
+    if re.fullmatch(r"\d{1,3}(?:\.\d+)?(?:pt)?",line):
+        css.append(f"line-height:{line}")
+    if attrs.get("keepNext"):
+        css.append("break-after:avoid")
+    if attrs.get("keepLines"):
+        css.append("break-inside:avoid")
+    if css:
+        values.append('style="' + ";".join(css) + '"')
+    block_id = attrs.get("blockId") or attrs.get("id")
     if isinstance(block_id, str) and block_id.strip():
         values.append(f'data-block-id="{html.escape(block_id.strip(), quote=True)}"')
-    return f" {' '.join(values)}" if values else ''
+    return f" {' '.join(values)}" if values else ""
+
 
 def _resource_visual_html(attrs: dict[str, Any]) -> str:
     attr_map = {'data-type': 'resource-visual-block', 'data-openclass-resource-visual': attrs.get('marker'), 'data-board-asset-id': attrs.get('assetId'), 'data-visual-id': attrs.get('visualId'), 'data-source-ingestion-id': attrs.get('sourceIngestionId'), 'data-source-chapter-id': attrs.get('sourceChapterId'), 'data-source-title': attrs.get('sourceTitle') or attrs.get('source'), 'data-visual-kind': attrs.get('kind') or 'image', 'data-caption': attrs.get('caption'), 'data-source': attrs.get('source'), 'data-source-locator': attrs.get('sourceLocator'), 'data-page-no': attrs.get('pageNo'), 'data-page-range': attrs.get('pageRange'), 'data-slide-no': attrs.get('slideNo'), 'data-sheet-name': attrs.get('sheetName'), 'data-recreation-kind': attrs.get('recreationKind') or 'original', 'data-recreation-status': attrs.get('recreationStatus') or 'original_only', 'data-recreation-confidence': attrs.get('recreationConfidence') or '0.00', 'data-recreation-note': attrs.get('recreationNote'), 'data-recreation-html': attrs.get('recreationHtml'), 'data-original-src': attrs.get('originalSrc'), 'data-original-alt': attrs.get('originalAlt') or attrs.get('caption'), 'data-original-initially-collapsed': 'false'}
@@ -1261,6 +1277,9 @@ def upgrade_markdown_like_document(document: BoardDocument) -> BoardDocument:
         fence_repaired = _repair_document_code_fences(existing_document)
         if fence_repaired.model_dump(mode='json') != existing_document.model_dump(mode='json'):
             return fence_repaired
+    from ..formatting.layout import contains_styles
+    if contains_styles(existing_document.content_json):
+        return existing_document
     if not _looks_like_markdown_document(document.content_text):
         return existing_document
     upgraded = build_document(title=document.title, content_text=document.content_text, document_id=document.id, page_settings=document.page_settings)
@@ -1574,35 +1593,8 @@ def replace_selection_in_document(document: BoardDocument, *, selection_text: st
     return document
 
 def import_docx(path: Path, *, title: str | None=None) -> BoardDocument:
-    source = DocxDocument(path)
-    html_parts: list[str] = []
-    text_parts: list[str] = []
-    inferred_title = title or path.stem
-    for paragraph in source.paragraphs:
-        text = paragraph.text.strip()
-        if not text:
-            continue
-        style_name = (paragraph.style.name if paragraph.style else '').lower()
-        escaped = html.escape(text)
-        if 'heading 1' in style_name or 'title' in style_name:
-            inferred_title = inferred_title if title else text
-            html_parts.append(f'<h1>{escaped}</h1>')
-        elif 'heading 2' in style_name:
-            html_parts.append(f'<h2>{escaped}</h2>')
-        elif 'heading 3' in style_name:
-            html_parts.append(f'<h3>{escaped}</h3>')
-        else:
-            html_parts.append(f'<p>{escaped}</p>')
-        text_parts.append(text)
-    for table in source.tables:
-        rows: list[str] = []
-        for row in table.rows:
-            cells = [html.escape(cell.text.strip()) for cell in row.cells]
-            rows.append('<tr>' + ''.join((f'<td>{cell}</td>' for cell in cells)) + '</tr>')
-            text_parts.append(' | '.join((cell.text.strip() for cell in row.cells)))
-        if rows:
-            html_parts.append('<table><tbody>' + ''.join(rows) + '</tbody></table>')
-    return build_document(title=inferred_title, content_html='\n'.join(html_parts), content_text='\n'.join(text_parts))
+    from .word_import import import_word
+    return import_word(path,title)
 
 def _has_math_signal(value: str) -> bool:
     return bool(_MATH_SIGNAL_RE.search(value))

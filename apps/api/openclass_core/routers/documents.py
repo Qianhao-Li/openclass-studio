@@ -25,6 +25,7 @@ from openclass_core.services.route_context import bind_ai_request_context
 from openclass_core.services.ridoc_history import history_document, history_page
 from openclass_core.services.ridoc_v3 import RIDOC_V3_MEDIA_TYPE, RidocV3ConflictError, RidocV3Error
 from openclass_core.services.workspace_state import EXPORT_DIR, UPLOAD_DIR, commit_document_snapshot, find_lesson_package, load_workspace_for_user, load_workspace_for_user_with_revision, package_view_for_lesson, get_course_store, get_ridoc_workspace_store, is_ridoc_lesson_for_user, save_workspace_for_user_if_revision, search_document_segments_for_user
+from openclass_core.services.formatting.preview import FormatPreview, preview as preview_style
 router = APIRouter()
 _DOCX_NO_STORE_HEADERS = {'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', 'Pragma': 'no-cache', 'Expires': '0'}
 _BOARD_ASSET_CACHE_CONTROL = 'private, max-age=86400, immutable'
@@ -311,6 +312,14 @@ def _parse_uploaded_docx(file: UploadFile, *, title: str | None=None) -> BoardDo
             raise HTTPException(status_code=400, detail='Could not read this Word document. Check that the file is intact and uses .docx format.') from exc
     finally:
         destination.unlink(missing_ok=True)
+
+@router.post("/api/documents/format-preview")
+def format_document_preview(payload: FormatPreview, user: UserView = Depends(current_user)):
+    try:
+        return preview_style(payload)
+    except (TypeError, ValueError, KeyError, OverflowError, RecursionError) as exc:
+        raise HTTPException(status_code=422, detail="Check the selected range, template and style values.") from exc
+
 
 @router.post('/api/documents/import-docx', response_model=BoardDocument)
 def parse_document_docx(file: UploadFile=File(...), title: str | None=Form(None), user: UserView=Depends(current_user)) -> BoardDocument:

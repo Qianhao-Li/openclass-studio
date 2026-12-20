@@ -1469,6 +1469,11 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       body: JSON.stringify(payload),
     });
   },
+  formatPreview(payload: Record<string,unknown>, signal?: AbortSignal) {
+    return rootRequest<import("../types").FormatReport>("/api/documents/format-preview", {
+      method: "POST", body: JSON.stringify(payload), signal,
+    });
+  },
   parseDocx(file: File, title: string) {
     const formData = new FormData();
     formData.append("file", file);
