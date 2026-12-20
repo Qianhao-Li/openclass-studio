@@ -1,4 +1,5 @@
 import { useInterfaceLanguage } from "../../contexts/interface-language-context";
+import { useSidebarOpen, type StudioSidebar } from "../../hooks/course-studio/use-studio-sidebar";
 import clsx from "clsx";
 import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 
@@ -18,14 +19,14 @@ function subscribeViewport(listener: () => void) {
 }
 
 // Keep the lesson tree as stable children. During a drag only the grid and its handles need new dimensions.
-export function StudioPanelGrid({ mobile, chatOnRight = false, chatCollapsed, sidebarOpen, historyVisible, children }: {
+export function StudioPanelGrid({ mobile, chatOnRight = false, chatCollapsed, sidebar, children }: {
   mobile: boolean;
   chatOnRight?: boolean;
   chatCollapsed: boolean;
-  sidebarOpen: boolean;
-  historyVisible: boolean;
+  sidebar: StudioSidebar;
   children: ReactNode;
 }) {
+  const sidebarOpen = useSidebarOpen(sidebar);
   const { texts } = useInterfaceLanguage();
   const width = useSyncExternalStore(subscribeViewport, () => window.innerWidth, () => 0);
   const portrait = useSyncExternalStore(subscribeViewport, () => window.innerHeight >= window.innerWidth, () => true);
@@ -73,11 +74,16 @@ export function StudioPanelGrid({ mobile, chatOnRight = false, chatCollapsed, si
               : "xl:grid-cols-[var(--chat-panel-size)_minmax(0,1fr)_var(--sidebar-width)]"),
           )}
         >
-          <HistoryVisibleContext.Provider value={historyVisible}>{children}</HistoryVisibleContext.Provider>
+          <HistoryVisibility sidebar={sidebar}>{children}</HistoryVisibility>
         </div>
       </BoardLayoutContext.Provider>
     </PanelContext.Provider>
   );
+}
+
+function HistoryVisibility({ sidebar, children }: { sidebar: StudioSidebar; children: ReactNode }) {
+  const visible = useSyncExternalStore(sidebar.subscribe, sidebar.historyVisible, sidebar.historyVisible);
+  return <HistoryVisibleContext.Provider value={visible}>{children}</HistoryVisibleContext.Provider>;
 }
 
 export function PanelSeparator({ panel }: { panel: "chat" | "sidebar" }) {

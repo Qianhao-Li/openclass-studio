@@ -14,7 +14,9 @@ export function useDocumentActionNavigation({ lesson, history, previewId, draftV
   const [error, setError] = useState("");
   const [geometry, setGeometry] = useState<GeometryResult | null>(null);
   const actions = history?.document_history?.actions;
-  const reference = actions?.[0]?.range_projection?.reference_document_ref ?? "";
+  const reference = actions?.some(action => action.range_projection?.fragments.some(
+    fragment => fragment.precision === "exact" && fragment.reference_precision === "exact" && fragment.reference.length
+  )) ? actions[0]?.range_projection?.reference_document_ref ?? "" : "";
   const key = `${lesson.id}:${history?.ridoc_revision}:${history?.current_branch}:${draftVersion}:${reference}`;
   const current = useRef({ lesson, history, onPreview });
   useEffect(() => { current.current = { lesson, history, onPreview }; }, [lesson, history, onPreview]);
@@ -37,13 +39,21 @@ export function useDocumentActionNavigation({ lesson, history, previewId, draftV
       const result = (event as CustomEvent<GeometryResult>).detail;
       if (result?.key === key) setGeometry(result);
     };
-    const measure = () => window.dispatchEvent(new CustomEvent("openclass:measure-history-ranges", {
-      detail: { key, documentId: lesson.board_document.id, document: lesson.board_document, actions },
-    }));
+    // The editor and History can become ready together. Coalesce their requests
+    // and let the visible panel paint before mounting the reference editor.
+    let frame = 0;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => window.dispatchEvent(new CustomEvent("openclass:measure-history-ranges", {
+          detail: { key, documentId: lesson.board_document.id, document: lesson.board_document, actions },
+        })));
+      });
+    };
     window.addEventListener("openclass:history-range-geometry", receive);
     window.addEventListener("openclass:history-editor-ready", measure);
     measure();
-    return () => { window.removeEventListener("openclass:history-range-geometry", receive); window.removeEventListener("openclass:history-editor-ready", measure); };
+    return () => { cancelAnimationFrame(frame); window.removeEventListener("openclass:history-range-geometry", receive); window.removeEventListener("openclass:history-editor-ready", measure); };
   }, [key, reference, actions, history, lesson.board_document, lesson.history_graph.current_branch]);
 
   const activate = useCallback(async (commit: CommitRecord, fragmentId?: string, documentOnly = false) => {

@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+import type { SidebarTab, StudioSidebar } from "../../hooks/course-studio/use-studio-sidebar";
 import clsx from "clsx";
 import { PanelSeparator } from "./studio-panel-grid";
 import { X } from "lucide-react";
@@ -27,17 +29,14 @@ import type {
   SelectionRef,
 } from "../../types";
 
-export type CourseStudioSidebarTab = "geometry" | "history" | "models" | "sources" | "voice";
-
 type CourseStudioSidePanelProps = {
   coursePrBinding?: CoursePrStudioBinding;
   prepareCoursePr?: () => Promise<boolean>;
   readOnly?: boolean;
   historyInteractionLocked?: boolean;
   sourcesDisabled?: boolean;
-  open: boolean;
-  sidebarTab: CourseStudioSidebarTab;
-  onSidebarTabChange: (tab: CourseStudioSidebarTab) => void;
+  sidebar: StudioSidebar;
+  onSidebarTabChange: (tab: SidebarTab) => void;
   onClose: () => void;
   activeLesson: Lesson;
   packageId: string;
@@ -121,8 +120,7 @@ export function CourseStudioSidePanel({
   readOnly = false,
   historyInteractionLocked = false,
   sourcesDisabled = false,
-  open,
-  sidebarTab,
+  sidebar,
   onSidebarTabChange,
   onClose,
   activeLesson,
@@ -196,6 +194,7 @@ export function CourseStudioSidePanel({
   onSpeechVoiceChange,
   onSpeechRateChange,
 }: CourseStudioSidePanelProps) {
+  const { open, tab: sidebarTab } = useSyncExternalStore(sidebar.subscribe, sidebar.get, sidebar.get);
   const geometryWorkspace = useGeometryWorkspace({
     lessonId: activeLesson.id,
     incomingSelection: geometryReference,
@@ -241,7 +240,8 @@ export function CourseStudioSidePanel({
           <button
             key={tab.value}
             type="button"
-            onClick={() => onSidebarTabChange(tab.value as CourseStudioSidebarTab)}
+            aria-pressed={sidebarTab === tab.value}
+            onClick={() => onSidebarTabChange(tab.value as SidebarTab)}
             className={clsx(
               "min-w-20 flex-1 py-3 text-[10px] font-bold uppercase tracking-wider transition-colors",
               sidebarTab === tab.value
@@ -254,8 +254,8 @@ export function CourseStudioSidePanel({
         ))}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-5 custom-scrollbar">
-        {sidebarTab === "models" ? (
+      <div data-studio-scroll className="min-h-0 flex-1 overflow-y-auto p-5 custom-scrollbar">
+        {!open && sidebarTab === "history" ? null : sidebarTab === "models" ? (
           <ModelSelectionPanel
             options={textModelOptions}
             selectedModel={selectedTextModel}

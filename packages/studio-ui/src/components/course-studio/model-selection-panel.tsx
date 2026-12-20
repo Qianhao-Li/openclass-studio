@@ -1,3 +1,4 @@
+import { ProgressiveRows } from "./progressive-rows";
 import clsx from "clsx";
 import { Check, Cpu, KeyRound, Landmark, UserRound } from "lucide-react";
 import { useState } from "react";
@@ -174,7 +175,7 @@ export function ModelSelectionPanel({
           </p>
         ) : null}
         <div className="mt-3 space-y-2">
-          {visibleOptions.map((option) => {
+          <ProgressiveRows key={visibleAccessMethod + personalProvider} items={visibleOptions}>{option => {
             const active =
               modelOptionKey(option) === modelSelectionKey(selectedModel);
             return (
@@ -221,7 +222,7 @@ export function ModelSelectionPanel({
                 ) : null}
               </button>
             );
-          })}
+          }}</ProgressiveRows>
         </div>
       </section>
     </div>
