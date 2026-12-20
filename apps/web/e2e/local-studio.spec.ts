@@ -976,11 +976,12 @@ test("a saved history quote keeps its own line beside the reference controls", a
     await page.setViewportSize({ width, height: 860 });
     const graph = page.getByTestId("history-graph-viewport");
     await expect(graph).toBeVisible();
+    // Scroll before opening the popover. Scrolling the panel dismisses it.
+    await row.scrollIntoViewIfNeeded();
     await row.getByRole("button", {name: "More actions"}).click();
     if (width === 320) {
       await expect(graph.getByRole("columnheader")).toHaveCount(3);
       await expect(row.getByRole("cell")).toHaveCount(3);
-      await row.scrollIntoViewIfNeeded();
       await page.screenshot({ path: test.info().outputPath("local-history-narrow.png") });
       await expect(row.getByRole("button", { name: "Preview", exact: true })).toBeInViewport({ ratio: 0.95 });
     }
@@ -2043,13 +2044,16 @@ test("private node comments and votes survive reopening in Studio", async ({ pag
   expect((await save).ok()).toBeTruthy();
   async function history() {
     const expand = page.getByRole("button", {name: /Expand right sidebar|Expand right column/});
-    if (await expand.isVisible()) await expand.click();
-    await page.getByRole("button", {name:"History", exact:true}).click();
+    const tab = page.getByRole("button", {name:"History", exact:true});
+    await expect(tab.or(expand).first()).toBeVisible();
+    if (!await tab.isVisible()) await expand.click();
+    await tab.click();
   }
   await history();
   const rows = page.locator("[data-history-node-id]");
   const row = rows.filter({hasText: "Document edit"});
   const vote = (name: string) => row.getByRole("button", {name, exact:true});
+  await expect(row).toBeVisible();
   await expect(rows.getByRole("button", {name: "More actions"})).toHaveCount(await rows.count());
   await expect(vote("Thumbs up")).toBeHidden();
   await vote("More actions").press("Enter");
