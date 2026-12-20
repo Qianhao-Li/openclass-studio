@@ -32,7 +32,8 @@ import {
   applySourceReferenceToComposerState,
   sourceQueryScopeFromComposer,
 } from "./course-studio/source-query-scope";
-import { CourseStudioSidePanel, type CourseStudioSidebarTab } from "./course-studio/studio-side-panel";
+import { createStudioSidebar } from "../hooks/course-studio/use-studio-sidebar";
+import { CourseStudioSidePanel } from "./course-studio/studio-side-panel";
 import { studioDocumentTransfers } from "../lib/studio-document-transfers";
 import { useInterfaceLanguage } from "../contexts/interface-language-context";
 import { useBoardDraft } from "../hooks/course-studio/use-board-draft";
@@ -121,11 +122,10 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   } | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [creatingIn, setCreatingIn] = useState<Pick<CoursePackage, "id" | "ridoc_revision"> | null>(null);
-  const [rightSidebarOpen, setRightSidebarOpen] = useState(studioContext.kind === "review");
+  const [sidebar] = useState(() => createStudioSidebar(studioContext.kind === "review"));
   const {
     mobile, topCollapsed, setTopCollapsed, chatCollapsed, setChatCollapsed,
   } = useStudioPanels(activeLesson?.id);
-  const [sidebarTab, setSidebarTab] = useState<CourseStudioSidebarTab>("history");
   function clearPendingHistoricalForkState(lessonId: string) {
     updateLessonComposerState(lessonId, (current) => ({
       ...current,
@@ -554,9 +554,9 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     setSelectionPopover(null);
     // Focus the mounted composer while handling the reference. A later animation
     // frame can otherwise take focus back from the learner's next toolbar action.
-    if (chatCollapsed || (mobile && rightSidebarOpen)) flushSync(() => {
+    if (chatCollapsed || (mobile && sidebar.isOpen())) flushSync(() => {
       setChatCollapsed(false);
-      if (mobile) setRightSidebarOpen(false);
+      if (mobile) sidebar.show(false);
     });
     chatInputRef.current?.focus();
   }
@@ -574,8 +574,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     setSelection(normalizedSelection);
     setSelectionPopover(null);
     setGeometryReference({ ...normalizedSelection });
-    setSidebarTab("geometry");
-    setRightSidebarOpen(true);
+    sidebar.show(true, "geometry");
   }
 
   async function applySourceReference(sourceReference: SelectionRef) {
@@ -586,9 +585,9 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
     ) {
       return;
     }
-    if (mobile && rightSidebarOpen && !(await historyOrder.guardNavigation())) return;
+    if (mobile && sidebar.isOpen() && !(await historyOrder.guardNavigation())) return;
     if (chatCollapsed) setChatCollapsed(false);
-    if (mobile) setRightSidebarOpen(false);
+    if (mobile) sidebar.show(false);
     setSelection(sourceReference);
     setSelectionPopover(null);
     updateActiveLessonComposerState((current) =>
@@ -600,9 +599,9 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   }
 
   async function applyAllReadySourcesReference() {
-    if (mobile && rightSidebarOpen && !(await historyOrder.guardNavigation())) return;
+    if (mobile && sidebar.isOpen() && !(await historyOrder.guardNavigation())) return;
     if (chatCollapsed) setChatCollapsed(false);
-    if (mobile) setRightSidebarOpen(false);
+    if (mobile) sidebar.show(false);
     setSelection(null);
     setSelectionPopover(null);
     updateActiveLessonComposerState((current) => ({
@@ -648,7 +647,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   const { adjustComposerHeight } = useStudioLifecycle({
     chatInputRef, chatInput, selectionExcerpt: composerSelection?.excerpt,
     mergeActive: lessonMerge.isActive,
-    openMergeHistory: () => { setSidebarTab("history"); setRightSidebarOpen(true); },
+    openMergeHistory: () => sidebar.show(true, "history"),
   });
 
   function resetTransientUi() {
@@ -759,14 +758,14 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
       workspaceTitle={workspaceTitle}
       mobile={mobile}
       topCollapsed={topCollapsed}
-      rightSidebarOpen={rightSidebarOpen}
+      sidebar={sidebar}
       error={error}
       tabs={lessonTabs}
       accountMenu={host.renderAccountMenu?.(navigation, activeLesson?.id, textModelReady ? selectedTextModel : null, prepareRestore) ?? host.accountMenu}
       selectionPopover={selectionPopoverNode}
       onReturnHome={() => void navigation.returnHome()}
       onTopCollapsedChange={setTopCollapsed}
-      onRightSidebarOpenChange={async (open) => { if (open || await historyOrder.guardNavigation()) setRightSidebarOpen(open); }}
+      onRightSidebarOpenChange={open => void sidebar.change(open, sidebar.get().tab, historyOrder.guardNavigation)}
       onClearError={() => setError(null)}
     >
       {awaitingFolderRevision && boardDraft.isDocumentDirty &&
@@ -788,8 +787,7 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
         onCancel={historyDeletion.cancel}
         onConfirm={historyDeletion.confirm}
       />
-      <StudioPanelGrid mobile={mobile} chatCollapsed={chatCollapsed} sidebarOpen={rightSidebarOpen}
-        historyVisible={rightSidebarOpen && sidebarTab === "history"}>
+      <StudioPanelGrid mobile={mobile} chatCollapsed={chatCollapsed} sidebar={sidebar}>
         <CourseStudioChatSidebar
           readOnly={readOnly}
           attachmentsDisabled={readOnly || reviewOperationBusy}
@@ -906,10 +904,9 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
           readOnly={readOnly}
           historyInteractionLocked={reviewOperationBusy || Boolean(historicalFork.pendingFork) || historicalForkTransitioning || Boolean(busyAction) || isChatBusy || voiceActive}
           sourcesDisabled={readOnly || reviewOperationBusy}
-          open={rightSidebarOpen}
-          sidebarTab={sidebarTab}
-          onSidebarTabChange={async (tab) => { if (tab === "history" || await historyOrder.guardNavigation()) setSidebarTab(tab); }}
-          onClose={async () => { if (await historyOrder.guardNavigation()) setRightSidebarOpen(false); }}
+          sidebar={sidebar}
+          onSidebarTabChange={tab => void sidebar.change(true, tab, historyOrder.guardNavigation)}
+          onClose={() => void sidebar.change(false, sidebar.get().tab, historyOrder.guardNavigation)}
           activeLesson={activeLesson}
           packageId={coursePackage.id}
           storageKind={coursePackage.storage_kind}

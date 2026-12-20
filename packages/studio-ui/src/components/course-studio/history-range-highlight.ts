@@ -84,7 +84,10 @@ export function useHistoryRangeLocation(editor: Editor | null, document: BoardDo
     let frame = 0;
     const clear = () => {
       cancelAnimationFrame(frame);
-      if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(key, []).setMeta("addToHistory", false));
+      // Opening History signals a reset. An empty decoration set needs no editor transaction.
+      if (!editor.isDestroyed && key.getState(editor.state)?.length) {
+        editor.view.dispatch(editor.state.tr.setMeta(key, []).setMeta("addToHistory", false));
+      }
     };
     const receive = (event: Event) => {
       const request = (event as CustomEvent<LocateRequest>).detail;

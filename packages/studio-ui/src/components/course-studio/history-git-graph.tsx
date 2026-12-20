@@ -202,6 +202,25 @@ export function HistoryGitGraph({
   const typeColumnWidth = graphWidth + labelWidth;
   const graphGeometry = fitHistoryGraphGeometry(columnCount, graphWidth);
   const bodyHeight = Math.max(nodes.length * HISTORY_GRAPH_ROW_HEIGHT, 1);
+  const [rowLimit, setRowLimit] = useState(16);
+  // The graph, selection, search and drag geometry always use the complete chain.
+  // In reading mode only instantiate controls for rows near the viewport.
+  const progressive = !sorting && !reviewContext && !compareMode && !query && branchFocus === "all" && nodes.length > rowLimit;
+  const rowGroup = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const group = rowGroup.current;
+    const panel = group?.closest("[data-studio-scroll]");
+    if (!progressive || !panel || !group) return;
+    const extend = () => {
+      const bottom = panel.getBoundingClientRect().bottom - group.getBoundingClientRect().top;
+      const target = Math.ceil(bottom / HISTORY_GRAPH_ROW_HEIGHT) + 4;
+      if (target >= rowLimit) setRowLimit(Math.ceil((target + 1) / 12) * 12);
+    };
+    const observer = new ResizeObserver(extend);
+    observer.observe(panel);
+    panel.addEventListener("scroll", extend, { passive: true });
+    return () => { observer.disconnect(); panel.removeEventListener("scroll", extend); };
+  }, [progressive, rowLimit]);
   const rowSpacing = compact ? "gap-1 px-1" : "gap-2 px-3";
   const gridTemplate = [
     `${typeColumnWidth}px`, "minmax(0,1fr)",
@@ -450,7 +469,7 @@ export function HistoryGitGraph({
               <span role="columnheader" className="text-right">Actions</span>
             </div>
 
-            <div className="relative" role="rowgroup">
+            <div ref={rowGroup} className="relative" role="rowgroup" style={{ minHeight: bodyHeight }}>
               <svg
                 aria-hidden="true"
                 data-history-graph-canvas="true"
@@ -536,7 +555,7 @@ export function HistoryGitGraph({
                 })}
               </svg>
 
-              <HistoryGraphRows {...{ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }} />
+              <HistoryGraphRows {...{ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, rowLimit: progressive ? rowLimit : undefined, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }} />
             </div>
           </div>
           </div>

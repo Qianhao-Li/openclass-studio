@@ -2005,3 +2005,27 @@ test("portable styles and sections stay editable after reopening a local course"
   await dialog.getByRole("button",{name:"Styles & templates"}).click();
   await expect(dialog.getByText("Device",{exact:true})).toBeVisible();
 });
+
+test("local tool switches keep the editor and the current lesson mounted", async ({ page }) => {
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const editor = await page.locator(".ProseMirror").first().elementHandle();
+  // Studio resolves a newly created lesson id to its readable address.
+  await expect(page).toHaveURL(url => url.pathname.startsWith("/studio/") && !url.searchParams.has("lesson"));
+  const address = page.url();
+  const panel = page.getByTestId("course-workbench-sidebar");
+  const expand = page.getByRole("button", { name: /Expand right sidebar|Expand right column/ });
+  if (!await panel.isVisible()) await expand.click();
+  for (const name of ["Sources", "Models", "Voice", "Geometry", "History"]) {
+    const tab = panel.getByRole("button", { name, exact: true });
+    await tab.press("Enter");
+    await expect(tab).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(address);
+    expect(await editor!.evaluate(node => node.isConnected)).toBeTruthy();
+  }
+  await page.getByRole("button", { name: /Collapse right sidebar|Collapse right column/ }).click();
+  await expect(panel).toBeHidden();
+  await expand.click();
+  await expect(panel.getByRole("button", { name: "History", exact: true })).toHaveAttribute("aria-pressed", "true");
+});

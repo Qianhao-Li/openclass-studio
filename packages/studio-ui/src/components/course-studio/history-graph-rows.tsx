@@ -12,17 +12,18 @@ import type { HistoryEditController as HistoryOrderController } from "../../hook
 const ACTION_BUTTON_CLASS = "inline-flex shrink-0 items-center justify-center rounded border border-gray-200 bg-white text-gray-500 transition hover:border-gray-300 hover:text-black disabled:cursor-not-allowed disabled:opacity-35";
 
 type Props = Pick<HistoryGitGraphProps, "activeLesson" | "currentBranchName" | "readOnly" | "interactionLocked" | "historyActionsDisabled" | "canUseCommunity" | "onPreviewCommit" | "onStepDocumentHistory" | "onSetChatCommitVisibility" | "onDeleteHistoryNode" | "deletionDisabledReason" | "onCreateBranchFromCommit" | "onReferenceHistoryNode" | "onSwitchBranch"> & {
+  rowLimit?: number;
   nodes: HistoryGraphNode[]; branchFocus: string; showMetadataColumns: boolean; graphGeometry: HistoryGraphGeometry;
   gridTemplate: string; rowSpacing: string; compact: boolean; showRefs: boolean; selected: string[]; highlighted: Set<string>; actionButtonSize: string;
   onRowActivate: (node: HistoryGraphNode) => void; historyOrder?: HistoryOrderController;
 };
 
-export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }: Props) {
+export function HistoryGraphRows({ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, rowLimit, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }: Props) {
   const sorting = Boolean(historyOrder?.active);
   const sortingLocked = Boolean(sorting && (["saving", "loading"].includes(historyOrder?.phase ?? "idle") || historyOrder?.stale || historyOrder?.disabledReason || interactionLocked));
   const selectedIds = sorting ? historyOrder!.selectedIds : selected;
   const selectable = nodes.filter((node) => node.nodeKind === "chat").map((node) => node.id);
-  return <>{nodes.map((node) => {
+  return <>{(rowLimit ? nodes.slice(0, rowLimit) : nodes).map((node) => {
                 const chatHidden = Boolean(node.commit && isChatCommitHidden(node.commit));
                 const nodeColor = chatHidden ? HISTORY_GRAPH_FALLBACK_COLOR : historyGraphNodeColor(node);
                 const comparisonLabel = node.comparisonStatus === "added" ? "Added in PR" : node.comparisonStatus === "reviewer_added" ? "Added by reviewer" : node.comparisonStatus === "removed" ? "Removed in PR" : node.comparisonStatus === "target_only" ? "Merged in main" : "";

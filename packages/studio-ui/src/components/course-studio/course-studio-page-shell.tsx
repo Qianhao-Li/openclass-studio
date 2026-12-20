@@ -1,5 +1,6 @@
 "use client";
 
+import { useSidebarOpen, type StudioSidebar } from "../../hooks/course-studio/use-studio-sidebar";
 import clsx from "clsx";
 import { ArrowLeft, ChevronDown, ChevronUp, PanelRight, X } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
@@ -11,7 +12,7 @@ type CourseStudioPageShellProps = {
   workspaceTitle: string | null;
   mobile: boolean;
   topCollapsed: boolean;
-  rightSidebarOpen: boolean;
+  sidebar: StudioSidebar;
   error: string | null;
   tabs: ReactNode;
   accountMenu: ReactNode;
@@ -66,7 +67,7 @@ export function CourseStudioPageShell({
   workspaceTitle,
   mobile,
   topCollapsed,
-  rightSidebarOpen,
+  sidebar,
   error,
   tabs,
   accountMenu,
@@ -77,6 +78,7 @@ export function CourseStudioPageShell({
   onRightSidebarOpenChange,
   onClearError,
 }: CourseStudioPageShellProps) {
+  const rightSidebarOpen = useSidebarOpen(sidebar);
   useEffect(() => {
     translationGuardUsers += 1;
     if (!restoreTranslationGuard) {

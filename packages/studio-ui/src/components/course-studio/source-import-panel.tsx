@@ -9,9 +9,10 @@ import { publicAgentActivityText } from "../../lib/agent-activity";
 import { mergePublishedCatalog, refinementIsActive, refinementOwnsCurrentJob } from "../../lib/source-refinement";
 import { SourceRefinementActions, SourceRefinementRun } from "./source-refinement-controls";
 
+import { ProgressiveRows } from "./progressive-rows";
 import clsx from "clsx";
 import { BookOpen, Check, Download, FileText, GitFork, Pencil, RefreshCw, RotateCcw, Square, Trash2, UploadCloud, X } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import { SourceBatchControls, type SourceSortOption } from "./source-batch-controls";
 import { SourceCloudControls } from "./source-cloud-controls";
@@ -107,7 +108,6 @@ export function SourceImportPanel({
   const isImporting = sourceImports.requests.some(item => item.status !== "failed");
   const [removingSourceId, setRemovingSourceId] = useState<string | null>(null);
   const [isDragActive, setIsDragActive] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(50);
   const [sortOption, setSortOption] = useState<SourceSortOption>("uploaded_desc");
   const [catalogModel, setCatalogModel] = useState<AIModelSelection>(defaultCatalogModel);
   const [sourceSearchEnabled, setSourceSearchEnabled] = useState<boolean | null>(null);
@@ -140,7 +140,7 @@ export function SourceImportPanel({
     : null;
   const modelUnavailable = !activeCatalogModel &&
     Boolean(catalogModel.connection_id || catalogModel.access_method === "personal_api");
-  const sortedSources = sortSources(sources, sortOption);
+  const sortedSources = useMemo(() => sortSources(sources, sortOption), [sources, sortOption]);
   const readyForQueryCount = sources.filter((source) => {
     if (sourceSearchEnabled !== true) return false;
     if (isManagedSource(source) && source.metadata.search_ready !== true) return false;
@@ -404,7 +404,7 @@ export function SourceImportPanel({
               isRemoving={batchManagement.isRemoving}
               disabled={disabled || isImporting || Boolean(removingSourceId)}
               sortOption={sortOption}
-              onSortChange={(value) => { setSortOption(value); setVisibleCount(50); }}
+              onSortChange={setSortOption}
               onStart={batchManagement.start}
               onCancel={batchManagement.cancel}
               onToggleAll={batchManagement.toggleAll}
@@ -421,7 +421,7 @@ export function SourceImportPanel({
                 <span>{readyForQueryCount}  share</span>
               </button>
             ) : null}
-            {sortedSources.slice(0, visibleCount).map((source) => (
+            <ProgressiveRows items={sortedSources} batch={8} key={sortOption}>{source => (
               <SourceRow
                 key={source.id}
                 packageId={packageId}
@@ -462,13 +462,7 @@ export function SourceImportPanel({
                   await refreshLibraryAfterChange();
                 }}
               />
-            ))}
-            {sortedSources.length > visibleCount && (
-              <button type="button" onClick={() => setVisibleCount(count => count + 50)}
-                className="w-full rounded-md border border-gray-200 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50">
-                {`Show ${Math.min(50, sortedSources.length - visibleCount)} more sources`}
-              </button>
-            )}
+            )}</ProgressiveRows>
           </div>
         ) : (
           <div
