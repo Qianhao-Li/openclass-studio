@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { HistoryFeedbackProvider } from "./history-feedback";
 import { useCoursePrReview } from "../../contexts/course-pr-review-context";
 import { applyCoursePrHistoryView } from "../../lib/course-pr-history-view";
 import {
@@ -191,7 +192,7 @@ export function HistoryGitGraph({
   const compact = tableWidth < 480;
   const refsColumnWidth = showMetadataColumns ? 96 : compact || reviewContext ? 0 : 64;
   const showRefs = refsColumnWidth > 0;
-  const actionsColumnWidth = showMetadataColumns ? 176 : sorting ? 106 : 92;
+  const actionsColumnWidth = showMetadataColumns ? 176 : sorting ? 134 : tableWidth >= 350 ? 112 : 90;
   const gaps = 2 + (showRefs ? 1 : 0) + (showMetadataColumns ? 2 : 0);
   const spacing = compact ? 8 + gaps * 4 : 24 + gaps * 8;
   const fixedWidth = actionsColumnWidth + refsColumnWidth + spacing + (showMetadataColumns ? 112 : 0);
@@ -455,6 +456,7 @@ export function HistoryGitGraph({
             data-history-order-scroll={sorting ? "true" : undefined}
             className={clsx("w-full min-w-0 overflow-x-hidden rounded-lg border border-gray-200", sorting && "max-h-[60vh] overflow-y-auto overscroll-contain")}
           >
+          <HistoryFeedbackProvider key={activeLesson.id} lesson={activeLesson.id}>
           <div role="table" aria-label="Lesson history graph" className="w-full min-w-0">
             <div
               role="row"
@@ -558,6 +560,7 @@ export function HistoryGitGraph({
               <HistoryGraphRows {...{ activeLesson, currentBranchName, readOnly, interactionLocked, historyActionsDisabled, canUseCommunity, onPreviewCommit, onStepDocumentHistory, onSetChatCommitVisibility, onDeleteHistoryNode, deletionDisabledReason, onCreateBranchFromCommit, onReferenceHistoryNode, onSwitchBranch, nodes, rowLimit: progressive ? rowLimit : undefined, branchFocus, showMetadataColumns, graphGeometry, gridTemplate, rowSpacing, compact, showRefs, selected, highlighted, actionButtonSize, onRowActivate, historyOrder }} />
             </div>
           </div>
+          </HistoryFeedbackProvider>
           </div>
         </div>
       ) : (
