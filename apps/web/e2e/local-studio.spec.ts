@@ -2056,10 +2056,20 @@ test("private node comments and votes survive reopening in Studio", async ({ pag
   await expect(row).toBeVisible();
   await expect(rows.getByRole("button", {name: "More actions"})).toHaveCount(await rows.count());
   await expect(vote("Thumbs up")).toBeHidden();
+  await row.scrollIntoViewIfNeeded();
   await vote("More actions").press("Enter");
+  await expect(vote("Preview")).toBeFocused();
   await expect(vote("Thumbs up")).toBeEnabled();
   await expect(row.locator("[data-history-count]")).toHaveCount(0);
-  await vote("Thumbs up").press("Enter");
+  await page.keyboard.press("End");
+  await expect(vote("Thumbs down")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(vote("Thumbs up")).toBeFocused();
+  const nodeId = await row.getAttribute("data-history-node-id");
+  const savedVote = page.waitForResponse(response =>
+    response.request().method() === "PUT" && response.url().endsWith("/history/feedback/" + nodeId));
+  await page.keyboard.press("Enter");
+  expect((await savedVote).ok()).toBeTruthy();
   await expect(vote("Thumbs up")).toHaveAttribute("aria-pressed", "true");
   await expect(vote("Thumbs up").locator("[data-history-count]")).toHaveText("1");
   await vote("Thumbs down").click();
