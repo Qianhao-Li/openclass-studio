@@ -359,6 +359,14 @@ test("a portable RIDOC renders its embedded image and equation without the autho
     await expect(chat.getByText("Complete fixture question", { exact: true })).toBeInViewport();
     expect(await chat.evaluate(area => area.scrollTop)).toBe(0);
     await expect.poll(() => page.locator('.ProseMirror img[alt="Portable image"]').first().evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(1);
+    const reply = chat.getByRole("group", { name: "Reply actions", exact: true }).first();
+    const fork = reply.getByRole("button", { name: "Fork from here" });
+    await expect(fork).toBeVisible();
+    await reply.getByRole("button", { name: "More actions" }).click();
+    await expect(reply.getByRole("menuitem", { name: "Fork from here" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await fork.press("Enter");
+    await expect(page.getByTestId("historical-fork-banner")).toBeVisible();
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
