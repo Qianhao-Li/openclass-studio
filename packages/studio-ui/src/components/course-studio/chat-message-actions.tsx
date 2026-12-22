@@ -140,7 +140,6 @@ export function ChatMessageActions({ message, onStartEdit, onRegenerate, onFork,
   const CopyIcon = copyStatus === "copied" ? Check : copyStatus === "copyFailed" ? CopyX : Copy;
   const menu: MenuAction[] = [];
   if (assistant && onRegenerate) menu.push({ label: "Regenerate answer", icon: RefreshCcw, run: onRegenerate });
-  if (assistant && onFork) menu.push({ label: "Fork from here", icon: GitFork, run: onFork });
   if (!assistant && onDelete) menu.push({
     label: deleteLabel ?? "Hide conversation", icon: Trash2, run: onDelete, disabledReason: deleteDisabledReason, danger: true,
   });
@@ -152,6 +151,11 @@ export function ChatMessageActions({ message, onStartEdit, onRegenerate, onFork,
         <MessageActionButton label={{ copy: "Copy", copied: "Copied", copyFailed: "Copy failed" }[copyStatus]} onClick={() => void copy()}>
           <CopyIcon aria-hidden />
         </MessageActionButton>
+        {readyReply && onFork && (
+          <MessageActionButton label="Fork from here" onClick={onFork}>
+            <GitFork aria-hidden />
+          </MessageActionButton>
+        )}
         {readyReply && speech && (
           <MessageActionButton label={reading ? "Stop reading" : "Read aloud"} aria-busy={playback === "loading"}
             data-active={reading || undefined} onClick={() => reading ? speech.stopSpeech() : void speech.speakMessage(message.content, message.id)}>
