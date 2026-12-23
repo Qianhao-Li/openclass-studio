@@ -1627,6 +1627,11 @@ _EXPLICIT_RATIO_RE = re.compile(rf"{_RATIO_TERM}(?:\s*:\s*{_RATIO_TERM})+")
 def _is_likely_delimited_math(value: str, *, explicit: bool = False) -> bool:
     compact = _TRAILING_SENTENCE_MARKS_RE.sub('', _LEADING_SENTENCE_MARKS_RE.sub('', value.strip()))
     validation_text = _latex_validation_text(compact)
+    if explicit:
+        number = r"[+\-−]?(?:\d+(?:\.\d*)?|\.\d+)"
+        symbols = re.sub(r"\\(?:[,;:! ]|qquad\b|quad\b)", " ", validation_text).strip()
+        if re.fullmatch(rf"{number}(?:\s*,\s*{number})+", symbols):
+            return True
     if explicit and _compact_product(validation_text):
         return True
     if not _FORMULA_CHARS_RE.fullmatch(validation_text):
