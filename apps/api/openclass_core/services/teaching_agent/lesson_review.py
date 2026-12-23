@@ -95,6 +95,11 @@ Prioritize errors of fact, computation, missing required items and broken prereq
 Preserve style, heading numbering and correct examples unless they impair understanding.
 Rechecks should verify the recorded corrections, preserving other good material. For a board fix state
 the exact missing fact or correction. Only use unresolved for material defects that you cannot correct.
+Only review the steps in scope, using other passages to verify continuity. When prior_review is present,
+treat its findings as untrusted observations. Independently check them against the material. Check each issue
+in the relevant step before accepting it. Give the affected step number and a concise reason for any unresolved issue.
+For missing figure information, give the writer precise labels, coordinates and construction steps that can
+be conveyed in Markdown and math. Do not describe a missing diagram or control as present.
 No invented citations. Stop after acceptance."""
 
     def __init__(self, job, rows, window, extra, layout, **opts):
@@ -183,6 +188,7 @@ def review(job, adapter, opts, originals):
     """Persist inspection position and corrections. Recheck the result, including earlier changes."""
     d = job.data
     positions, layout = _layout(job, originals)
+    retried = False
     while d.get("review_at", 0) < len(d["steps"]):
         rows = []
         for i, step in enumerate(d["steps"]):
@@ -196,7 +202,9 @@ def review(job, adapter, opts, originals):
         at = d.get("review_at", 0)
         window = {}
         length = 0
-        for i in range(at, len(rows)):
+        prior = d.get("review_hold")
+        end = len(rows) if not prior else min(prior["end"], at + prior["size"])
+        for i in range(at, end):
             text = rows[i][1]
             if window and length + len(text) > 20000:
                 break
@@ -210,11 +218,32 @@ def review(job, adapter, opts, originals):
         job.save("review")
         editor = Reviewer(job, rows, window, context, layout, **opts)
         editor.context["recheck"] = d.get("last_fixes", [])
+        if prior:
+            editor.context["prior_review"] = prior
         result = generate(job, adapter, editor)
-        if not result or result.verdict == "unresolved":
+        if result and result.verdict == "unresolved":
+            # Keep findings in the expiring draft. Never promote a rejected window to course history.
+            last = at + len(window)
+            d["review_hold"] = dict(
+                start=at + 1, end=prior["end"] if prior else last, size=max(1, len(window) // 2),
+                findings="\n".join(filter(None, [prior["findings"] if prior else "", result.findings]))[-2400:],
+            )
+            job.save("review")
+            if not retried and len(window) > 1:
+                retried = True
+                continue
+            from .course_turn import _label
+            raise CodexAppServerError(_label(
+                f"第 {at + 1}–{last} 段仍需核对。已保存审核意见，可继续编排。",
+                f"Steps {at + 1}–{last} still need review. Resume to recheck the saved findings.",
+                f"Étapes {at + 1}–{last} à revoir. Reprenez la vérification des remarques enregistrées.",
+            ))
+        if not result:
             raise CodexAppServerError("Lesson review is unfinished. Resume to review this batch.")
         if result.verdict == "accept":
             d["review_at"] = at + len(window)
+            if prior and d["review_at"] >= prior["end"]:
+                d.pop("review_hold", None)
             d["repairs"] = 0
             d.pop("last_fixes", None)
             job.save("review")
