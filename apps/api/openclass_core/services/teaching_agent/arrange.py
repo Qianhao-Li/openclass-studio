@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from openclass_core.models import BoardTaskRequirementSheet
+from openclass_core.services.chat.prompts.board_roles import BOARD_ROLE, TEACHER_ROLE
 from openclass_core.services.chat.prompts.citations import BOARD_CITATION_CONTRACT
 from openclass_core.services.codex_app_server import CodexAppServerError
 from openclass_core.services.lesson_factory import build_requirements
@@ -116,7 +117,8 @@ For additions use replace=0, after=null for the end. Multiple additions with the
 For revisions use replace=<original M number>, after=null, prompt="" to keep the question.
 Only explicitly authored questions can be rewritten. If board_requested, give a self-contained board_goal
 with exact facts and notation at each significant step that needs NEW board material, in lesson language.
-Otherwise leave all board_goal fields empty. Use Markdown with delimited math. Each step is a separate node."""
+Otherwise leave all board_goal fields empty. Use Markdown with delimited math. Each step is a separate node.""" + TEACHER_ROLE + """
+For board goals that introduce an exercise, hand off the entire problem, including options, data and subquestions, before any solution. Keep conversational teaching in the answer."""
 
     def validate_script(self, plan):
         count = len(self.rows)
@@ -188,6 +190,7 @@ numbering unless requested, since increments may be placed between existing para
 Keep each increment self-contained. Use $...$ for inline math and $$...$$ on separate lines for display math.
 Keep percentages and currency in normal prose outside equations. Never use bare TeX controls or broken delimiters.
 If a validation error is present, rewrite only this increment using simple equivalent notation and plain prose."""
+        + BOARD_ROLE
         + BOARD_CITATION_CONTRACT
     )
 

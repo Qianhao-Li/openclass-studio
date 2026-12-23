@@ -806,7 +806,7 @@ export function CourseStudioChatSidebar({
         />
         <div
           ref={modelControlsRef}
-          className="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_40px] items-center gap-2"
+          className="mb-2 grid grid-cols-[minmax(0,1fr)_auto_40px] items-center gap-2"
         >
           <CodexModelSettingsPicker
             open={openModelMenu === "text"}
@@ -817,7 +817,12 @@ export function CourseStudioChatSidebar({
             options={modelCatalog.text}
             onChange={onSelectTextModel}
           />
-          <ModelPicker
+          {!voiceActive && openModelMenu !== "realtime" ? (
+            <button type="button" aria-label="speech model" title="speech model"
+              className="rounded-md p-2 text-gray-500 hover:bg-gray-100" onClick={() => setOpenModelMenu("realtime")}>
+              <Volume2 aria-hidden className="h-4 w-4" />
+            </button>
+          ) : <ModelPicker
             kind="realtime"
             label="speech model"
             icon={<Volume2 className="h-4 w-4 shrink-0 text-gray-600" />}
@@ -827,7 +832,7 @@ export function CourseStudioChatSidebar({
             selectedOption={selectedRealtimeOption}
             options={modelCatalog.realtime}
             onSelect={onSelectRealtimeModel}
-          />
+          />}
 
           <button
             type="button"
