@@ -574,3 +574,77 @@ def test_repeated_stage_labels_preserve_each_distinct_source_and_old_document():
             assert f"[^{k+1}]: Journal, p. {k}" in saved.content_text
     assert base.content_json == original
     assert saved.content_json['content'][:len(original['content'])] == original['content']
+
+
+def _slow_batch():
+    import subprocess
+    error = RuntimeError("Pi model request timed out after 600 seconds")
+    error.__cause__ = subprocess.TimeoutExpired("pi", 600)
+    return error
+
+
+def _partial_lesson():
+    from types import SimpleNamespace
+    data = dict(size=5, skill=False, plan={"topics":[]}, action="add", message="Continue the lesson",
+                steps=[dict(prompt=f"Part {i}",answer=f"Answer {i}",board_goal=f"Line {i}") for i in range(6)],
+                boards={"0":"Verified line"}, total=11, board=True, batches=1)
+    checkpoints = []
+    return SimpleNamespace(turn=object(),check=lambda:None,data=data,checkpoints=checkpoints,
+        save=lambda stage:checkpoints.append((stage,len(data["boards"]))))
+
+
+def test_model_timeout_splits_only_missing_board_work(monkeypatch):
+    from openclass_core.services.teaching_agent import long_lesson
+    job = _partial_lesson()
+    requests=[]
+    def stages(turn,script,adapter,document,opts,**kw):
+        group=[s.board_goal for s in script.steps]
+        requests.append(group)
+        if len(group)>2:
+            raise _slow_batch()
+        return dict(enumerate(group))
+    monkeypatch.setattr(long_lesson,"stages",stages)
+    long_lesson._boards(job,None,None,{"activity":None})
+    assert requests[0]==[f"Line {i}" for i in range(1,6)]
+    assert requests[1:]==[["Line 1","Line 2"],["Line 3","Line 4"],["Line 5"]]
+    assert job.data["boards"]=={"0":"Verified line",**{str(i):f"Line {i}" for i in range(1,6)}}
+    assert job.data["size"]==5 and job.data["batches"]==1
+    assert job.checkpoints[-1]==("board",6)
+
+
+def test_model_timeout_retains_accepted_dialogue_and_reduces_room(monkeypatch):
+    from types import SimpleNamespace
+    from copy import deepcopy
+    from openclass_core.services.teaching_agent import long_lesson
+    job = _partial_lesson()
+    original=deepcopy(job.data["steps"])
+    def fail(job,adapter,work):
+        raise _slow_batch()
+    monkeypatch.setattr(long_lesson,"generate",fail)
+    long_lesson._dialogue(job,None,SimpleNamespace(action="add",context={},instruction=""),{})
+    assert job.data["size"]==2 and job.data["steps"]==original
+    assert job.data["total"]==11 and job.checkpoints[-1]==("dialogue",1)
+
+
+@pytest.mark.parametrize("kind",["cancel","conflict","general","single","pause"])
+def test_timeout_does_not_repeat_a_single_step_or_bypass_guards(monkeypatch,kind):
+    from openclass_core.services.teaching_agent import long_lesson
+    from openclass_core.services.codex_app_server import CodexTurnCancelledError
+    from openclass_core.services.ridoc_v3 import RidocV3ConflictError
+    job=_partial_lesson()
+    if kind=="single":
+        job.data["size"]=1
+    calls=[]
+    problem={"cancel":CodexTurnCancelledError("cancel"),"conflict":RidocV3ConflictError("conflict"),
+             "general":RuntimeError("No original available")}.get(kind,_slow_batch())
+    def fail(*args,**kw):
+        calls.append(1)
+        if kind=="pause":
+            def stop():
+                raise CodexTurnCancelledError("paused")
+            job.check=stop
+        raise problem
+    monkeypatch.setattr(long_lesson,"stages",fail)
+    with pytest.raises(CodexTurnCancelledError if kind=="pause" else type(problem)):
+        long_lesson._boards(job,None,None,{"activity":None})
+    assert calls==[1] and job.data["boards"]=={"0":"Verified line"}
