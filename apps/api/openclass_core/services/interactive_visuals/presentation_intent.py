@@ -138,9 +138,11 @@ def markdown_sections(text):
 _NATIVE_LIST = re.compile(
     r"(?:^|(?<=[。！？.!?；;\n]))\s*(?:这一轮|这轮|本轮|本次|这次|全文|整篇|整节课|整份板书)?\s*"
     r"(?:请\s*)?(?:只|仅)(?:需要?|要|使用|用|保留|允许)(?:普通|纯|原生)?(?:文字|文本|正文)"
-    r"(?:(?:\s*[、,，和与及]\s*|\s+)(?:数学公式|公式|算式|原生表格|表格|表))+(?=\s*(?:$|[。！；;\n]|[，,]\s*(?:暂不|不|无需|别|请勿)))"
+    r"(?:(?:\s*[、,，和与及]\s*|\s+)(?:(?:(?!图|和|与|及)[\u3400-\u9fff]){0,4}公式|算式|原生表格|表格|表))+(?=\s*(?:$|[。！；;\n]|[，,]\s*(?:暂不|不|无需|别|请勿)))"
     r"|(?:^|(?<=[.!?;\n]))\s*(?:please\s+)?(?:use\s+only|only\s+use)\s+(?:plain\s+)?text"
-    r"(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:equations?|formulas?|tables?))+(?=\s*(?:$|[.;!?\n]))",
+    r"(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:equations?|formulas?|tables?))+(?=\s*(?:$|[.;!?\n]))"
+    r"|(?:^|(?<=[.!?;\n]))\s*(?:utilise[rz]?|emploie|employez)\s+(?:seulement|uniquement)\s+(?:du\s+)?texte"
+    r"(?:(?:\s*,\s*|\s+et\s+)(?:des\s+)?(?:équations?|formules?|tableaux?))+(?=\s*(?:$|[.;!?\n]))",
     re.I,
 )
 
@@ -159,7 +161,7 @@ def _outside_quotes(message):
 def directives(message, previous: BoardPresentationDirectives | None = None, hints=()):
     learner = _outside_quotes(message)
     native_lists = list(_NATIVE_LIST.finditer(learner))
-    preserve_tables = any(re.search(r"表|\btables?\b", m[0], re.I) for m in native_lists)
+    preserve_tables = any(re.search(r"表|\b(?:tables?|tableaux?)\b", m[0], re.I) for m in native_lists)
     if native_lists:
         learner = _NATIVE_LIST.sub("只用文字", learner)
     valid_hints = [h for h in hints if h.instruction.strip() in learner and h.subject.strip() in learner]

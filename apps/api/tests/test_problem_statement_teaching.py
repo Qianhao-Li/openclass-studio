@@ -18,6 +18,10 @@ def test_question_on_board_reasons_in_chat():
 @pytest.mark.parametrize("message, allowed", [
     ("这一轮只用文字、数学公式和表格，暂不画图。", False),
     ("Use only text, formulas and tables.", False),
+    ("本次只用文字、结构公式和表格。", False),
+    ("Utilise uniquement du texte, des formules et des tableaux.", False),
+    ("Utilise uniquement du texte pour la légende. Ajoute un graphique.", True),
+    ("第二节只用文字、化学公式和表格，第一节要画图。", True),
     ("第一节只用文字和公式，第二节画图。", True),
     ("引用「这一轮只用文字、公式和表格」这个句子，再展示地图。", True),
     ("Use plain text for the glossary. Plot the speed.", True),
