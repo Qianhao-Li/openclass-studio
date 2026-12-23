@@ -191,7 +191,6 @@ Keep each increment self-contained. Use $...$ for inline math and $$...$$ on sep
 Keep percentages and currency in normal prose outside equations. Never use bare TeX controls or broken delimiters.
 If a validation error is present, rewrite only this increment using simple equivalent notation and plain prose."""
         + BOARD_ROLE
-        + BOARD_CITATION_CONTRACT
     )
 
     def __init__(self, turn, frozen, document, **opts):
@@ -201,17 +200,36 @@ If a validation error is present, rewrite only this increment using simple equiv
         self.context.update(frozen=frozen)
         self.tools = {"write_stages": (Stages, "Submit all board increments as an ordered Markdown array.")}
         self.count = len(frozen["goals"])
+        job = getattr(turn, "job", None)
+        self.cite_sources = bool(getattr(job, "original", None) and job.data.get("display") == "show")
+        if self.cite_sources:
+            self.assignment_rules += BOARD_CITATION_CONTRACT + """
+Apply the citation contract separately to each item of the array, even when the source is
+shared. Put paired definitions at the end of that item. The host collects and renumbers them.
+Do not include a separate bibliography heading in each item."""
+        else:
+            self.assignment_rules += "\nNo footnote markers or definitions in these increments."
 
     def execute(self, name, data):
         if len(data.markdown) != self.count or any(
             not text.strip()
             or looks_like_html_content(text)
             or "![" in text
-            or "[^" in text
             or "board-ui-" in text
             for text in data.markdown
         ):
             return {"error": "one_plain_markdown_increment_per_goal", "count": self.count}
+        for index, text in enumerate(data.markdown):
+            if "[^" not in text:
+                continue
+            if not self.cite_sources:
+                return {"error": "omit_footnotes_for_this_assignment", "item": index + 1}
+            from openclass_core.services.board_citations import normalize_board_citations, validate_board_citation_pairs
+
+            reason = validate_board_citation_pairs(text)
+            cites = normalize_board_citations(text)
+            if reason or not cites.entries or cites.dropped_marker_labels or any(not entry.cited for entry in cites.entries):
+                return {"error": reason or "pair_markers_with_definitions_in_the_same_item", "item": index + 1}
         self.submission = data
         return {"accepted": True}
 

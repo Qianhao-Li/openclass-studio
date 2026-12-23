@@ -467,3 +467,110 @@ def test_board_reviewer_keeps_the_original_stage_and_facts_during_targeted_repai
     assert teacher.payloads[-2]["frozen"]["original_increments"] == ["The ticket costs 30 USD."]
     c, a, _ = _scope(pair)
     assert "30 EUR" in branch_replay(a, c.lesson_id)["document"].content_text
+
+@pytest.mark.parametrize("message,has_content,allow_write,needs_board", [
+    ("请逐段写入板书。老师围绕板书把每一步讲透。", False, True, False),
+    ("请逐段写入板书。老师围绕板书把每一步讲透。", True, True, True),
+    ("请逐段写入板书。老师围绕已有板书把每一步讲透。", False, True, True),
+    ("请围绕板书把每一步讲透。", False, False, True),
+    ("读取当前板书，再写入板书，围绕板书讲解。", False, True, True),
+    ("请用资料生成板书，授课时围绕板书中的图来解释。", False, True, False),
+    ("请用资料生成板书，授课时围绕板书中的图来解释。", True, True, True),
+    ("参考这份板书，围绕板书中的图来解释。", False, True, True),
+])
+def test_selected_source_can_teach_its_own_new_board(monkeypatch, message, has_content, allow_write, needs_board):
+    from types import SimpleNamespace
+    from openclass_core.models import SourceQueryScope, SourceQueryRef
+    from openclass_core.services import ridoc_workspace_store
+    from openclass_core.services.lesson_factory import create_empty_lesson
+    from openclass_core.services.rich_document import build_document
+    from openclass_core.services.teaching_agent import lesson_materials, tasks
+    from openclass_core.services.codex_app_server import CodexAppServerError
+
+    lesson = create_empty_lesson("Demo")
+    board = build_document(title=lesson.title, content_text="Saved diagram") if has_content else lesson.board_document
+    monkeypatch.setattr(ridoc_workspace_store, "current_branch_document", lambda *a: board)
+    scope = SourceQueryScope(mode="source", refs=[SourceQueryRef(source_ingestion_id="selected", source_content_hash="a"*64)])
+    context = SimpleNamespace(lesson_id=lesson.id, package_id="test",owner_user_id="owner")
+    data = dict(skill=True, action="add", board=allow_write, message=message,
+                source_scope=scope.model_dump(mode="json"), display="show")
+    job = SimpleNamespace(data=data,save=lambda stage: None,check=lambda: None,
+                          turn=SimpleNamespace(context=context,archive=None))
+    visits=[]
+    def read(*args, **kwargs):
+        visits.append("board")
+        return {"passages":["Saved diagram"]} if has_content else None
+    def original(**kwargs):
+        assert kwargs["source_scope"] == scope and kwargs["require_complete"] and kwargs["frozen_scope"]
+        visits.append("original")
+        return lambda _:None
+    monkeypatch.setattr(tasks, "investigate",read)
+    monkeypatch.setattr(lesson_materials,"source_context_provider",original)
+    with pytest.raises(CodexAppServerError):
+        lesson_materials.resolve(job,None,None,None,None)
+    assert visits == (["board", "original"] if has_content else ["board"] if needs_board else ["original"])
+
+
+@pytest.mark.parametrize("instruction,expected",[
+    ("编排五个主讲节点和最后一轮总结",6),
+    ("编排十个主讲节点和最后一轮方法总结",11),
+    ("编排5个主讲和一个小结",6),
+    ("编排5个主讲节点，最后一轮总结",5),
+    ("一共5轮对话，含一轮小结",5),
+    ("新增5轮问答和一段讲义",5),
+    ("编排5个主讲节点和一轮总结练习",5),
+    ("编排第20、21题各小问的主讲节点",None),
+    ("编排3个主讲节点和一轮总结性讲解",3),
+])
+def test_additional_summary_counts_as_a_separate_turn(instruction, expected):
+    from openclass_core.services.teaching_agent.long_plan import targets
+    assert targets(instruction, "add",0) == (expected,0)
+
+def _stage_writer(show, verified=True, goals=1):
+    from types import SimpleNamespace
+    from openclass_core.services.teaching_agent.arrange import BoardStages
+    from openclass_core.services.rich_document import build_document
+
+    job=SimpleNamespace(original=object() if verified else None, data={"display": "show" if show else "hide"})
+    return BoardStages(SimpleNamespace(check=lambda:None,job=job), {"goals":["Observation"]*goals}, build_document(title="Read",content_text=""))
+
+
+@pytest.mark.parametrize("show,verified,increment,ok",[
+    (True, True, "Observation.[^1]\n\n[^1]: Lab, p. 1", True),
+    (True, True, "Observation.[^1]", False),
+    (True, True, "Observation.\n\n[^1]: Lab, p. 1", False),
+    (True, True, "Observation.[^1]\n\n[^1]: Lab, p. 1\n[^1]: Lab, p. 2", False),
+    (False, True, "Observation.[^1]\n\n[^1]: Lab, p. 1", False),
+    (True, False, "Observation.[^1]\n\n[^1]: Lab, p. 1", False),
+    (False, True, "An independent check.", True),
+    (True, True, "![unsafe](example)", False),
+])
+def test_paired_stage_references_require_a_disclosed_original(show, verified, increment, ok):
+    from openclass_core.services.teaching_agent.arrange import Stages
+    writer = _stage_writer(show, verified)
+    answer = writer.execute("write_stages",Stages(markdown=[increment]))
+    assert bool(answer.get("accepted")) == ok
+    assert (writer.submission is not None) == ok
+
+
+def test_repeated_stage_labels_preserve_each_distinct_source_and_old_document():
+    from copy import deepcopy
+    from openclass_core.services.rich_document import build_document
+    from openclass_core.services.teaching_agent.arrange_store import _extend, _append_stage
+    from openclass_core.services.board_citations import validate_board_citation_pairs
+
+    base = build_document(title="Reference",content_text="Old.[^1]\n\n[^1]: Old, p. 3")
+    original = deepcopy(base.content_json)
+    added = []
+    for i in [1,2]:
+        part = build_document(title="Read",content_text=f"Part {i}.[^1]\n\n[^1]: Journal, p. {i}")
+        _append_stage(added, part)
+        saved = _extend(base,added)
+        added[:] = deepcopy(saved.content_json["content"][len(original["content"]):])
+        assert validate_board_citation_pairs(saved.content_text) is None
+        assert all(saved.content_html.count('id="openclass-ref-'+str(k)+'"')==1 for k in range(1,i+2))
+        for k in range(1,i+1):
+            assert f"Part {k}.[^{k+1}]" in saved.content_text
+            assert f"[^{k+1}]: Journal, p. {k}" in saved.content_text
+    assert base.content_json == original
+    assert saved.content_json['content'][:len(original['content'])] == original['content']

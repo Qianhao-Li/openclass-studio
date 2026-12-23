@@ -46,6 +46,14 @@ def number(text):
     return total + unit + digit
 
 
+# Only count an explicitly separate summary after a lecture count. A total
+# number of dialogues may already include a closing step.
+_EXTRA_SUMMARY = re.compile(
+    r"^(?:节点|单元)?\s*(?:和|及|另加|外加|再加|加上|[+＋])\s*(?:最后)?\s*[一1](?:轮|个|条|段|次)"
+    r"\s*(?:方法|全课|整课)?(?:总结|小结)(?:节点)?(?=$|[，。；,.!！\s])"
+)
+
+
 def counts(message):
     result = [None, None]
     for pattern in (_COUNT, _EN):
@@ -57,7 +65,10 @@ def counts(message):
                     or re.fullmatch(r"revise|rewrite|edit|update|modify|change|modifi\w*|réécri\w*", op)
                 )
             )
-            result[index] = result[index] or number(m["n"])
+            amount = number(m["n"])
+            if (not index and amount and m[0].endswith("主讲") and _EXTRA_SUMMARY.match(message[m.end():])):
+                amount += 1
+            result[index] = result[index] or amount
     if not result[1]:
         m = re.search(r"(?:把|将|对)?前(" + _NUM + r")\s*" + _TARGET + r"(?:全部|都|一并)?" + _EDITS, message)
         if m:

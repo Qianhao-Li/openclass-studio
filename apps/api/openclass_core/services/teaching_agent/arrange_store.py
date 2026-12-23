@@ -38,13 +38,51 @@ class Prepared:
     answer: str
 
 
+def _footnotes(nodes):
+    for node in nodes:
+        if node.get("type") in {"citationRef", "citationReference"}:
+            yield node["attrs"]
+        yield from _footnotes(node.get("content", ()))
+
+
+def _with_fresh_labels(nodes, preceding):
+    """Labels are local to each generated fragment. Keep pre-existing anchors intact."""
+    from openclass_core.services.board_citations import citation_anchor_id
+
+    result = deepcopy(nodes)
+    notes = list(_footnotes(result))
+    if not notes:
+        return result
+    used = {str(attrs["label"]) for attrs in _footnotes(preceding)}
+    mapping = {}
+    label = 1
+    for attrs in notes:
+        old = attrs["label"]
+        if old not in mapping:
+            while str(label) in used:
+                label += 1
+            mapping[old] = str(label)
+            label += 1
+        current = mapping[old]
+        attrs.update(label=current, anchorId=citation_anchor_id(current))
+    return result
+
+
+def _append_stage(blocks, fragment):
+    new = _with_fresh_labels(fragment.content_json["content"], blocks)
+    # The existing board is immutable. Gather only new definitions after the new body.
+    blocks.extend(new)
+    blocks.sort(key=lambda block: block.get("type") == "citationReference")
+
+
 def _extend(base, blocks):
     if not blocks:
         return base
     tree = deepcopy(base.content_json)
     if is_document_empty(base):
         tree["content"] = []
-    tree.setdefault("content", []).extend(deepcopy(blocks))
+    content = tree.setdefault("content", [])
+    content.extend(_with_fresh_labels(blocks, content))
     return rebuild_document_from_content_json(base, tree)
 
 
@@ -252,7 +290,7 @@ def prepare(turn, script, increments):
             fragment = build_document(title=base.title, content_text=increments[index])
             if is_document_empty(fragment):
                 raise RidocV3Error("Empty lesson board increment.")
-            blocks.extend(fragment.content_json["content"])
+            _append_stage(blocks, fragment)
             try:
                 board(_extend(base, blocks), transaction, prompt[:100])
             except BoardValidationError as exc:
