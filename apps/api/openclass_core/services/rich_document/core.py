@@ -1636,9 +1636,13 @@ def _is_likely_delimited_math(value: str, *, explicit: bool = False) -> bool:
         return True
     if not _FORMULA_CHARS_RE.fullmatch(validation_text):
         return False
-    unstyled_text = re.sub(r"\\[A-Za-z]+", "", _LATEX_CHEM_ARGUMENT_RE.sub("", without_latex_roman_arguments(validation_text)))
+    # Ignore only the colour argument for word detection. Keep the actual math and its original TeX.
+    symbols = re.sub(r"\\(?:textcolor|color)\s*\{(?:[A-Za-z]{1,32}|#[a-fA-F0-9]{3,8})\}", "", validation_text) if explicit else validation_text
+    unstyled_text = re.sub(r"\\[A-Za-z]+", "", _LATEX_CHEM_ARGUMENT_RE.sub("", without_latex_roman_arguments(symbols)))
     if _NON_FORMULA_LETTER_RE.search(unstyled_text) or not _latin_words_are_formula_like(unstyled_text):
         return False
+    if symbols != validation_text and symbols.strip():
+        return True
     return (explicit and bool(_EXPLICIT_RATIO_RE.fullmatch(validation_text))) or _has_math_signal(compact) or bool(re.fullmatch('[A-Za-zα-ωΑ-Ω]', validation_text)) or bool(re.fullmatch('[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)', validation_text)) or bool(_SYMBOL_LIST_RE.fullmatch(validation_text))
 
 def _normalize_limit_subscript(value: str) -> str:
