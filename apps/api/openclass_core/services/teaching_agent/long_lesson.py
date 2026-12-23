@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+
 from openclass_core.models import AgentActivityEvent
 from openclass_core.services.codex_app_server import CodexAppServerError
 from openclass_core.services.ridoc_v3 import RidocV3ConflictError
@@ -85,6 +87,22 @@ def _read_originals(work, numbers):
             offset = result["next_offset"]
     work.context["authorized_originals"] = selected
     return sorted({s["number"] for s in selected})
+
+
+def _shrink_timed_out_batch(job, error, count, stage):
+    """Only Pi's per-request subprocess timeout can split an unaccepted batch."""
+    if (count <= 1 or type(error) is not RuntimeError
+            or not isinstance(error.__cause__, subprocess.TimeoutExpired)):
+        return False
+    job.check()
+    d = job.data
+    attempts = stage + "_timeouts"
+    if d.get(attempts, 0) >= 2:
+        return False
+    d[attempts] = d.get(attempts, 0) + 1
+    d["board_batch_size" if stage == "board" else "size"] = max(1, count // 2)
+    job.save(stage)
+    return True
 
 
 def _dialogue(job, adapter, work, opts):
@@ -183,7 +201,12 @@ Do not use the offline file format or shell. When requested, provide brief board
         return None
 
     work.batch_check = check
-    result = generate(job, adapter, work)
+    try:
+        result = generate(job, adapter, work)
+    except RuntimeError as exc:
+        if total and _shrink_timed_out_batch(job, exc, room, "dialogue"):
+            return
+        raise
     if not result:
         # A provider can run out of output before a long batch is complete.
         # Retry only the unaccepted part and keep the same original numbers.
@@ -208,15 +231,21 @@ def _boards(job, adapter, document, opts):
     missing = [i for i, s in enumerate(d["steps"]) if s["board_goal"].strip() and str(i) not in d["boards"]]
     while missing:
         repair = d.get("repair")
-        indices = [repair["index"]] if repair else missing[: d["size"]]
+        size = min(d["size"], d.get("board_batch_size", d["size"]))
+        indices = [repair["index"]] if repair else missing[:size]
         job.save("board")
         _notify(job, opts["activity"])
         selected = Script(steps=[Exchange.model_validate(d["steps"][i]) for i in indices])
         earlier = [d["boards"][k][-1000:] for k in sorted(d["boards"], key=int) if int(k) < indices[0]]
         previous = [d.get("board_originals", {}).get(str(i), "") for i in indices]
-        increments = stages(
-            job.turn, selected, adapter, document, opts, prior=earlier[-2:], repair=repair, previous=previous
-        )
+        try:
+            increments = stages(
+                job.turn, selected, adapter, document, opts, prior=earlier[-2:], repair=repair, previous=previous
+            )
+        except RuntimeError as exc:
+            if _shrink_timed_out_batch(job, exc, len(indices), "board"):
+                continue
+            raise
         for i in indices:
             d.get("board_originals", {}).pop(str(i), None)
         d.pop("repair", None)
