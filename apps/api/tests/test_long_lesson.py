@@ -648,3 +648,24 @@ def test_timeout_does_not_repeat_a_single_step_or_bypass_guards(monkeypatch,kind
     with pytest.raises(CodexTurnCancelledError if kind=="pause" else type(problem)):
         long_lesson._boards(job,None,None,{"activity":None})
     assert calls==[1] and job.data["boards"]=={"0":"Verified line"}
+
+
+def test_unresolved_window_resumes_in_parts_without_redrafting(pair, monkeypatch):
+    from openclass_core.services.codex_app_server import CodexAppServerError
+
+    c, initial, _ = _scope(pair)
+    blocked = ("review_lesson", dict(verdict="unresolved", findings="Check example 10 against the worksheet."))
+    actions = [_plan(12), _append(1, 10), _append(11, 2), blocked, _accept(), blocked]
+    with pytest.raises(CodexAppServerError, match="7–12"):
+        _run(pair, monkeypatch, actions, "Add 12 dialogue turns", "add", "review-hold")
+    assert _scope(pair)[1].revision == initial.revision
+    view = status("owner", c.lesson_id)
+    assert (view["done"], view["status"]) == (12, "paused")
+    actions = [_accept(), _accept()]
+    result, teacher, _ = _run(pair, monkeypatch, actions, "/resume-lesson " + view["id"], "none", "review-retry")
+    assert result.lesson_arranged
+    assert [sorted(map(int, p["scope"])) for p in teacher.payloads] == [[7, 8, 9], [10, 11, 12]]
+    assert all("Check example 10" in p["prior_review"]["findings"] for p in teacher.payloads)
+    messages = [n for n in _path(pair) if n.kind == "M"]
+    assert len(messages) == 12
+    assert all("worksheet" not in n.assistant_message for n in messages)
