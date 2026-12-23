@@ -35,3 +35,26 @@ def test_roman_math_keeps_word_equation_structure():
     assert list(array.iter(qn("m:borderBox")))
     assert list(array.iter(qn("m:limUpp")))
     assert "".join(node.text or "" for node in array.iter(qn("m:t"))) == "2NaHCO3&⟶加热Na2CO3+CO2↑+H2OAg++Cl-&→AgCl↓"
+
+
+@pytest.mark.parametrize("sequence", ["9,7,5,3,1,-1", "0.5, -3, +4", r"2,\,3,\,5"])
+def test_delimited_number_series_preserves_one_math_node(sequence):
+    from openclass_core.services.latex_validation import document_formulas, validate_document_math
+    from openclass_core.services.rich_document import build_document
+
+    doc = build_document(title="Sequence", content_text=f"序列 ${sequence}$ 的和")
+    assert len(document_formulas(doc)) == 1
+    assert "$" not in doc.content_html
+    validate_document_math(doc)
+    saved = build_document(**doc.model_dump(include={"title", "content_json", "content_html", "content_text"}))
+    assert saved.content_json == doc.content_json
+
+
+@pytest.mark.parametrize("text", ["序列 9,7,5,3,1,-1 的和", "Price $1,200 or $350 today.", "Amount 1,000,000"])
+def test_plain_numbers_and_currency_stay_plain(text):
+    from openclass_core.services.latex_validation import document_formulas
+    from openclass_core.services.rich_document import build_document
+
+    doc = build_document(title="Text", content_text=text)
+    assert not document_formulas(doc)
+    assert text in doc.content_html

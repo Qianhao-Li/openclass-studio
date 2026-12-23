@@ -57,6 +57,10 @@ export function isLikelyDelimitedMath(value: string, explicit = false) {
   const compact = value.trim().replace(TRAILING_SENTENCE_MARKS, "").replace(LEADING_SENTENCE_MARKS, "");
   const validationText = latexValidationText(compact);
   if (!validationText || !FORMULA_CHARS.test(validationText)) return false;
+  if (explicit) {
+    const symbols = validationText.replace(/\\(?:[,;:! ]|qquad\b|quad\b)/g, " ").trim();
+    if (/^[+\-−]?(?:\d+(?:\.\d*)?|\.\d+)(?:\s*,\s*[+\-−]?(?:\d+(?:\.\d*)?|\.\d+))+$/.test(symbols)) return true;
+  }
   const unstyledText = withoutLatexCommands(validationText);
   if (NON_FORMULA_LETTER.test(unstyledText) || !latinWordsAreFormulaLike(unstyledText)) {
     return false;
