@@ -11,7 +11,7 @@ from openclass_core.services.ridoc_v3 import RidocV3ConflictError
 from .arrange import Dialogue, Exchange, Script, stages
 from .course_skill import REVISION, guide
 from .lesson_materials import generate
-from .lesson_review import compile_skill, review
+from .lesson_review import compile_skill, restore_lecture_count, review
 from .long_plan import Planner, batch_size, board_frequency, targets
 
 
@@ -277,6 +277,8 @@ def compose(job, adapter, document, activity, cancelled):
         job.save("dialogue")
         _notify(job, activity)
         _dialogue(job, adapter, writer(), opts)
+    if restore_lecture_count(job, adapter, opts):
+        _boards(job, adapter, document, opts)
     if d["skill"] or d["batches"] > 1:
         while not review(job, adapter, opts, course.rows):
             _boards(job, adapter, document, opts)

@@ -200,3 +200,13 @@ Use the learner's language. The online service handles storage, review and deliv
             return {"error": "a_complete_lesson_needs_a_lecture_and_a_summary"}
         self.submission = data
         return {"accepted": True}
+
+
+def separate_lecture_count(message):
+    for m in _COUNT.finditer(message):
+        if (not re.fullmatch(_EDITS, m["op"]) and m[0].endswith("主讲")
+                and _EXTRA_SUMMARY.match(message[m.end():])):
+            n = number(m["n"])
+            if n and counts(message) == (n + 1, None):
+                return n
+    return None
