@@ -58,3 +58,14 @@ def test_plain_numbers_and_currency_stay_plain(text):
     doc = build_document(title="Text", content_text=text)
     assert not document_formulas(doc)
     assert text in doc.content_html
+
+
+@pytest.mark.parametrize("latex", [r"\textcolor{blue}{\Sigma}", r"\color{green}x", r"\textcolor{#8246ce}{a}"])
+def test_color_arguments_do_not_hide_the_equation(latex):
+    from openclass_core.services.latex_validation import document_formulas, validate_document_math
+    from openclass_core.services.rich_document import build_document
+
+    doc = build_document(title="Labels", content_text=f"Mark ${latex}$ here")
+    assert document_formulas(doc) == ((latex, False),)
+    validate_document_math(doc)
+    assert "$" not in doc.content_html

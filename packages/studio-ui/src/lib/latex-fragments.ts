@@ -61,11 +61,15 @@ export function isLikelyDelimitedMath(value: string, explicit = false) {
     const symbols = validationText.replace(/\\(?:[,;:! ]|qquad\b|quad\b)/g, " ").trim();
     if (/^[+\-−]?(?:\d+(?:\.\d*)?|\.\d+)(?:\s*,\s*[+\-−]?(?:\d+(?:\.\d*)?|\.\d+))+$/.test(symbols)) return true;
   }
-  const unstyledText = withoutLatexCommands(validationText);
+  const withoutColors = explicit
+    ? validationText.replace(/\\(?:textcolor|color)\s*\{(?:[A-Za-z]{1,32}|#[a-fA-F0-9]{3,8})\}/g, "")
+    : validationText;
+  const unstyledText = withoutLatexCommands(withoutColors);
   if (NON_FORMULA_LETTER.test(unstyledText) || !latinWordsAreFormulaLike(unstyledText)) {
     return false;
   }
   return (
+    (withoutColors !== validationText && withoutColors.trim().length > 0) ||
     (explicit && isCompactProduct(validationText)) ||
     (explicit && /^\d+(?:\.\d+)?(?:\s*:\s*\d+(?:\.\d+)?)+$/.test(validationText)) ||
     hasStrongMathSignal(compact) ||

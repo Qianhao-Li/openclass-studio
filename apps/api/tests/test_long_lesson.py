@@ -669,3 +669,58 @@ def test_unresolved_window_resumes_in_parts_without_redrafting(pair, monkeypatch
     messages = [n for n in _path(pair) if n.kind == "M"]
     assert len(messages) == 12
     assert all("worksheet" not in n.assistant_message for n in messages)
+
+
+@pytest.mark.parametrize("index", [1, 2])
+def test_resume_recovers_one_fused_lecture_without_losing_the_other_stages(monkeypatch, index):
+    from types import SimpleNamespace
+    from openclass_core.services.teaching_agent import lesson_review
+    from openclass_core.services.teaching_agent.arrange import Exchange
+
+    def step(label, kind="lecture"):
+        return Exchange(prompt=label, answer=f"Read {label} and check its assumptions.", board_goal=label, kind=kind)
+
+    draft = dict(
+        action="add", board=True, skill=True, total=3, language="en", batches=2,
+        message="请编排三个主讲节点和最后一轮方法总结。",
+        plan={"additions": 3, "revisions": []}, boards={"0": "Alpha", "1": "Beta", "2": "Gamma"},
+        steps=[s.model_dump(mode="json") for s in (step("A"), step("B and C"), step("Closing", "summary"))],
+        review_at=2, review_hold={"start": 1, "end": 3, "findings": "One combined step."},
+    )
+    saved = []
+    job = SimpleNamespace(data=draft, check=lambda: None, save=saved.append)
+
+    def split(job, adapter, editor):
+        assert editor.context["required_lectures"] == 3
+        editor.execute("read_passage", editor.tools["read_passage"][0](number=index + 1))
+        model = editor.tools["arrange_dialogue"][0]
+        right = step("C") if index == 1 else step("Summary", "summary")
+        def request(a, b):
+            return editor.execute("arrange_dialogue", model(number=index + 1, first=a, second=b))
+        assert "error" in request(step("B").model_copy(update={"replace": 1}), right)
+        assert "error" in request(step("B").model_copy(update={"board_goal": ""}), right)
+        assert request(step("B"), right) == {"accepted": True}
+        return editor.submission
+
+    monkeypatch.setattr(lesson_review, "generate", split)
+    lesson_review.restore_lecture_count(job, None, {})
+    assert draft["plan"]["additions"] == draft["total"] == 4
+    assert draft["boards"] == ({"0": "Alpha", "3": "Gamma"} if index == 1 else {"0": "Alpha", "1": "Beta"})
+    assert [s["kind"] for s in draft["steps"]] == ["lecture"] * 3 + ["summary"]
+    assert draft["steps"][0]["prompt"] == "A" and draft["review_at"] == index
+    assert "review_hold" not in draft
+    lesson_review.restore_lecture_count(job, None, {})
+    assert saved == ["board"]
+
+
+@pytest.mark.parametrize("change", [
+    {"message": "请新增三轮教学对话，最后一轮总结。"},
+    {"action": "revise"}, {"skill": False}, {"total": 4},
+])
+def test_ordinary_jobs_do_not_authorize_new_lectures(change, monkeypatch):
+    from types import SimpleNamespace
+    from openclass_core.services.teaching_agent import lesson_review
+    draft = dict(action="add", skill=True, total=3, message="编排三个主讲节点和最后一轮方法总结。")
+    draft.update(change)
+    monkeypatch.setattr(lesson_review, "generate", lambda *a: pytest.fail("No split authorized"))
+    lesson_review.restore_lecture_count(SimpleNamespace(data=draft), None, {})
