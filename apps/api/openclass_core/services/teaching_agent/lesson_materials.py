@@ -50,6 +50,34 @@ def display_rule(text):
     return ""
 
 
+_BOARD_REFERENCE = re.compile(
+    r"(?:根据|按照|按|参照|基于|用|照着|围绕|参考|读取|利用)(?:这份|本课|当前|现有|已保存的?|已有的?|这节课的?)?板书|"
+    r"(?:from|using|use|based on|following) (?:the )?(?:current |existing |saved )?(?:board|whiteboard)\\b|"
+    r"(?:du|sur le|selon le) tableau",
+    re.I,
+)
+
+
+def _read_existing_board(job, doc, adapter, activity, cancelled):
+    from types import SimpleNamespace
+
+    from .tasks import investigate
+
+    job.save("reading")
+    result = investigate(
+        adapter,
+        doc,
+        SimpleNamespace(excerpt=doc.title),
+        "Read the board excerpts needed to teach this lesson in order. " + job.data["message"],
+        validate=job.check,
+        activity=activity,
+        cancelled=cancelled,
+    )
+    if not result or not result.get("passages"):
+        raise CodexAppServerError("No verified passages could be read from the selected board.")
+    job.handoff = result
+
+
 def resolve(job, request, adapter, activity, cancelled):
     d = job.data
     if "source_scope" not in d:
@@ -58,33 +86,21 @@ def resolve(job, request, adapter, activity, cancelled):
             source_scope=scope.model_dump(mode="json") if scope else None, display=display_rule(d["message"])
         )
         job.save("planning")
-    if d["skill"] and re.search(
-        r"(?:根据|按照|按|参照|基于|用|照着|围绕|参考|读取|利用)(?:这份|本课|当前|现有|已保存的?|已有的?|这节课的?)?板书|"
-        r"(?:from|using|use|based on|following) (?:the )?(?:current |existing |saved )?(?:board|whiteboard)\\b|"
-        r"(?:du|sur le|selon le) tableau",
-        d["message"],
-        re.I,
-    ):
-        from types import SimpleNamespace
-
+    if d["skill"] and _BOARD_REFERENCE.search(d["message"]):
+        from openclass_core.services.rich_document import is_document_empty
         from openclass_core.services.ridoc_workspace_store import current_branch_document
 
-        from .tasks import investigate
-
         doc = current_branch_document(job.turn.archive, job.turn.context.lesson_id)
-        job.save("reading")
-        result = investigate(
-            adapter,
-            doc,
-            SimpleNamespace(excerpt=doc.title),
-            "Read the board excerpts needed to teach this lesson in order. " + d["message"],
-            validate=job.check,
-            activity=activity,
-            cancelled=cancelled,
+        # In a new source-based lesson, "teach around the board" can describe the
+        # planned explanation. A specific reference to existing work still needs
+        # a verified handoff, even if the referenced document is empty.
+        teaching_new_board = (
+            d.get("action") == "add" and d.get("board") and d["source_scope"]
+            and is_document_empty(doc)
+            and not _BOARD_REFERENCE.search(d["message"].replace("围绕板书", ""))
         )
-        if not result or not result.get("passages"):
-            raise CodexAppServerError("No verified passages could be read from the selected board.")
-        job.handoff = result
+        if not teaching_new_board:
+            _read_existing_board(job, doc, adapter, activity, cancelled)
     if not d["source_scope"]:
         return
     if not d["display"]:
