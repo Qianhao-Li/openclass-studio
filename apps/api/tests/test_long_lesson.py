@@ -724,3 +724,38 @@ def test_ordinary_jobs_do_not_authorize_new_lectures(change, monkeypatch):
     draft.update(change)
     monkeypatch.setattr(lesson_review, "generate", lambda *a: pytest.fail("No split authorized"))
     lesson_review.restore_lecture_count(SimpleNamespace(data=draft), None, {})
+
+
+def _large_repair(original=None, count=1):
+    from types import SimpleNamespace
+    from openclass_core.services.rich_document import build_document
+    from openclass_core.services.teaching_agent.arrange import BoardStages
+
+    source = "# Measurements\n\n" + "Stored observation.\n" * 160 + "Value 42.[^1]\n\n[^1]: Lab, p. 1"
+    frozen = dict(goals=["Fix the measurement"] * count, original_increments=[original or source]*count)
+    job = SimpleNamespace(original=object(), data=dict(display="show"))
+    writer = BoardStages(SimpleNamespace(check=lambda: None, job=job), frozen, build_document(title="Read", content_text=""))
+    return writer, source
+
+
+def test_local_board_edit_preserves_the_frozen_increment_and_its_references():
+    writer, source = _large_repair()
+    submit = writer.tools["write_stages"][0]
+    payload = submit(edits=[dict(old="Value 42.", new="Value 43."), dict(old="Measurements", new="Readings")])
+    assert writer.execute("write_stages", payload) == {"accepted": True}
+    assert writer.submission.markdown == [source.replace("42", "43").replace("Measurements", "Readings")]
+    assert writer.context["frozen"]["original_increments"] == [source]
+    for other in (_large_repair(count=2)[0], _large_repair("Short")[0]):
+        assert "edits" not in other.tools["write_stages"][0].model_fields
+
+
+@pytest.mark.parametrize("edits", [
+    [("Stored observation.", "Repeated")], [("missing", "")], [("Value 42.", "Value 42.")],
+    [("42.", "43."), ("Value 42", "Final")], [("42", "43"), ("43", "44")],
+    [("[^1]: Lab, p. 1", "")], [("Value 42.", "![link](image)")], [("Value", "board-ui-script")],
+])
+def test_rejected_local_edits_leave_no_partial_submission(edits):
+    writer, _ = _large_repair()
+    submit = writer.tools["write_stages"][0]
+    result = writer.execute("write_stages", submit(edits=[dict(old=a, new=b) for a, b in edits]))
+    assert result.get("error") and writer.submission is None

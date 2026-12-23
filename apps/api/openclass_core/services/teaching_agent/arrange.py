@@ -63,6 +63,34 @@ class Stages(Input):
     markdown: list[str] = Field(min_length=1)
 
 
+class BoardEdit(Input):
+    old: str = Field(min_length=1, max_length=6000)
+    new: str = Field(max_length=6000)
+
+
+class LocalStage(Input):
+    edits: list[BoardEdit] = Field(min_length=1, max_length=48)
+
+
+def _patch_frozen_stage(source, edits):
+    spans = []
+    for edit in edits:
+        start = source.find(edit.old)
+        if not edit.old.strip() or start < 0 or source.find(edit.old, start + 1) >= 0:
+            return None
+        spans.append((start, start + len(edit.old), edit.new))
+    result = []
+    offset = 0
+    for start, end, replacement in sorted(spans):
+        if start < offset:
+            return None
+        result.extend([source[offset:start], replacement])
+        offset = end
+    result.append(source[offset:])
+    updated = "".join(result)
+    return updated if updated != source else None
+
+
 def authored(node):
     return node.decision_metadata.get(
         "user_message_origin"
@@ -200,6 +228,18 @@ If a validation error is present, rewrite only this increment using simple equiv
         self.context.update(frozen=frozen)
         self.tools = {"write_stages": (Stages, "Submit all board increments as an ordered Markdown array.")}
         self.count = len(frozen["goals"])
+        previous = frozen.get("original_increments")
+        self.repair_source = previous[0] if previous and self.count == len(previous) == 1 else ""
+        if len(self.repair_source) >= 2000:
+            self.tools["write_stages"] = (LocalStage, "Only supply unique literal replacements within the frozen draft.")
+            self.assignment_rules += """
+For this single large revision ONLY, write_stages takes edits INSTEAD of a full Markdown array.
+Work against frozen.original_increments[0] only. Submit compact old/new string pairs for just the changes
+requested by the goal. Pick the shortest unique anchors. Use original positions, without overlapping edits.
+Keep unchanged content and references in place. The host reconstructs and validates the complete increment.
+For a figure, include accurate labeled math, key coordinates and a small table of values where useful.
+This stage supports static Markdown. Never print widget source or claim that a control is already live."""
+
         job = getattr(turn, "job", None)
         self.cite_sources = bool(getattr(job, "original", None) and job.data.get("display") == "show")
         if self.cite_sources:
@@ -211,6 +251,13 @@ Do not include a separate bibliography heading in each item."""
             self.assignment_rules += "\nNo footnote markers or definitions in these increments."
 
     def execute(self, name, data):
+        if isinstance(data, LocalStage):
+            if self.tools["write_stages"][0] is not LocalStage:
+                return {"error": "no_frozen_single_stage"}
+            updated = _patch_frozen_stage(self.repair_source, data.edits)
+            if updated is None:
+                return {"error": "use_unique_nonoverlapping_original_anchors_and_change_the_text"}
+            data = Stages(markdown=[updated])
         if len(data.markdown) != self.count or any(
             not text.strip()
             or looks_like_html_content(text)
