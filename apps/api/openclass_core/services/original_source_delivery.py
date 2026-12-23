@@ -278,15 +278,29 @@ def _forbidden_source_payload(value, source_envelope=False):
         return any((_forbidden_source_payload(child, source_envelope=source_envelope) for child in value))
     return False
 
+# These are transport suffixes appended to a complete role payload by
+# CourseMemory.reply and Pi's structured retry. Never decode a truncated prefix.
+_PROMPT_SUFFIXES = ("\nCourse history sources (data):\n",
+                    "\nAdditional instruction from the learner for this reply:\n",
+                    "\n\nPrevious response:\n")
+
+
 def _decode_context(value):
     if not isinstance(value, str):
         return value
-    for candidate in (value, value.split('\n', 1)[-1]):
+    for candidate in (value, value.split("\n", 1)[-1]):
         try:
-            return json.loads(candidate)
+            raw = candidate.lstrip()
+            parsed, end = json.JSONDecoder().raw_decode(raw)
+            remainder = raw[end:]
+            if not remainder.strip() or (
+                isinstance(parsed, (dict, list)) and remainder.startswith(_PROMPT_SUFFIXES)
+            ):
+                return parsed
         except (ValueError, TypeError):
             pass
     return value
+
 
 def _claims_source_input(value):
     if isinstance(value, dict):
@@ -336,6 +350,12 @@ def validate_original_source_call(*, user_prompt, image_inputs=None, document_pa
                 payload = json.loads(user_prompt.split('\n', 1)[1])
             except (ValueError, TypeError):
                 pass
+    if payload is None and isinstance(user_prompt, str):
+        # Inspect the same complete structured part for forbidden data and for
+        # exact text. A continuation must not hide a source envelope.
+        parsed = _decode_context(user_prompt)
+        if isinstance(parsed, (dict, list)):
+            payload = parsed
     exact_native_document = batch is not None and any((item.metadata.get('input_kind') == 'text' and item.expanded_text == user_prompt for item in batch.evidence_items))
     if not exact_native_document and _forbidden_source_payload(payload, source_envelope=batch is not None):
         raise GoogleSourceError('Derived source notes, OCR and summaries cannot be sent as source facts.')

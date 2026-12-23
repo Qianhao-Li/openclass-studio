@@ -72,6 +72,15 @@ def decide_source_access(*, owner_user_id, package_id, message, adapter, is_canc
         if route and route.board_input_basis == "attachment" and not mentions_separate_material(message, library):
             return SourceAccessPlan()
         reference_context = {**(reference_context or {}), "current_image_attached": True}
+    context = reference_context or {}
+    route = current_teaching_decision()
+    if (route and route.learning_flow == "teach" and not route.explicit_teaching_request
+            and route.board_input_basis == "self_contained_concept"
+            and not context.get("reference_kinds") and not context.get("initial_board_inputs")
+            and not context.get("current_image_attached") and not context.get("selected_scope")
+            and context.get("board_task_action") in {None, "explain"}
+            and not mentions_separate_material(message, library)):
+        return SourceAccessPlan()
     sources = [source for source in library if source_available_for_query(source)]
     if not sources:
         return SourceAccessPlan()

@@ -11,6 +11,7 @@ from openclass_core.services.codex_app_server import CodexAppServerError
 from .arrange import Exchange, Script
 from .arrange_store import schedule
 from .budget import repair_rounds
+from openclass_core.services.chat.prompts.board_roles import REVIEW_ROLES
 from .course_skill import guide
 from .course_skill.teaching import compile_draft, normalized
 from .course_skill.validation import check_text
@@ -112,6 +113,7 @@ No invented citations. Stop after acceptance."""
         if job.data["skill"]:
             self.context["quality_criteria"] = guide("teaching")
             self.context["review_guide"] = guide("review").split("## 调度与断点")[0]
+        self.instruction += REVIEW_ROLES
         self.job = job
 
     def execute(self, name, data):

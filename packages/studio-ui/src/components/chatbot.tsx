@@ -98,7 +98,7 @@ function activityDetail(event: AgentActivityEvent): string {
 
 function AgentActivityTimeline({ events, isPending }: { events: AgentActivityEvent[]; isPending: boolean }) {
   const [expandedOverride, setExpandedOverride] = useState<boolean | null>(null);
-  const isExpanded = expandedOverride ?? isPending;
+  const isExpanded = expandedOverride ?? false;
   const normalizedEvents = normalizeAgentActivityEvents(events);
   if (!normalizedEvents.length) {
     return null;

@@ -133,6 +133,20 @@ def markdown_sections(text):
     return sections
 
 
+# A whole-turn restriction may still allow native equations and tables.
+# Match a complete list, not a phrase nested inside a local subject or quote.
+_NATIVE_LIST = re.compile(
+    r"(?:^|(?<=[。！？.!?；;\n]))\s*(?:这一轮|这轮|本轮|本次|这次|全文|整篇|整节课|整份板书)?\s*"
+    r"(?:请\s*)?(?:只|仅)(?:需要?|要|使用|用|保留|允许)(?:普通|纯|原生)?(?:文字|文本|正文)"
+    r"(?:(?:\s*[、,，和与及]\s*|\s+)(?:(?:(?!图|和|与|及)[\u3400-\u9fff]){0,4}公式|算式|原生表格|表格|表))+(?=\s*(?:$|[。！；;\n]|[，,]\s*(?:暂不|不|无需|别|请勿)))"
+    r"|(?:^|(?<=[.!?;\n]))\s*(?:please\s+)?(?:use\s+only|only\s+use)\s+(?:plain\s+)?text"
+    r"(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?:equations?|formulas?|tables?))+(?=\s*(?:$|[.;!?\n]))"
+    r"|(?:^|(?<=[.!?;\n]))\s*(?:utilise[rz]?|emploie|employez)\s+(?:seulement|uniquement)\s+(?:du\s+)?texte"
+    r"(?:(?:\s*,\s*|\s+et\s+)(?:des\s+)?(?:équations?|formules?|tableaux?))+(?=\s*(?:$|[.;!?\n]))",
+    re.I,
+)
+
+
 def _outside_quotes(message):
     def replace_quote(match):
         text = match[0][1:-1]
@@ -146,6 +160,10 @@ def _outside_quotes(message):
 
 def directives(message, previous: BoardPresentationDirectives | None = None, hints=()):
     learner = _outside_quotes(message)
+    native_lists = list(_NATIVE_LIST.finditer(learner))
+    preserve_tables = any(re.search(r"表|\b(?:tables?|tableaux?)\b", m[0], re.I) for m in native_lists)
+    if native_lists:
+        learner = _NATIVE_LIST.sub("只用文字", learner)
     valid_hints = [h for h in hints if h.instruction.strip() in learner and h.subject.strip() in learner]
     clauses = re.split(r"([，,。！？!?;；.\n]|但是|不过|\bbut\b|\bmais\b)", learner, flags=re.I)
     forbidden, requested = set(), set()
@@ -202,6 +220,9 @@ def directives(message, previous: BoardPresentationDirectives | None = None, hin
         explicit_all, blanket_veto = previous.request_all, previous.text_only_all
         named_request = previous.named_request
         plain_all = previous.plain_prose_all
+    if native_lists:
+        blanket_veto = True
+        plain_all = not preserve_tables
     fragments = merge_rules(previous.fragments if previous else [], updates)
     if not (explicit_all or blanket_veto or requested or forbidden or fragments or form_rules):
         return None
@@ -217,8 +238,12 @@ def resolve_directives(mode, value):
     explicit = explicit_all or bool(requested) or value.named_request
     limited = bool(requested) and not explicit_all and (mode == "on_request" or blanket_veto)
     permitted = (mode == "proactive" or explicit) and (not blanket_veto or limited)
+    # Turn-only constraints must not persist as course-level exclusions.
+    exclusions = tuple(value.excluded_forms)
+    if blanket_veto and not permitted and not value.plain_prose_all:
+        exclusions += tuple(BoardFormExclusion(medium=m) for m in ("image", "chart", "interactive"))
     return PresentationPolicy(permitted, explicit, frozenset(forbidden), frozenset(requested), limited,
-        tuple(value.fragments), bool(mode == "on_request" and value.named_request and not explicit_all and not requested), value.plain_prose_all and not limited, tuple(value.excluded_forms))
+        tuple(value.fragments), bool(mode == "on_request" and value.named_request and not explicit_all and not requested), value.plain_prose_all and not limited, exclusions)
 
 
 def resolve(mode, message):
