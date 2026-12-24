@@ -842,3 +842,315 @@ def test_readable_preview_preserves_the_start_and_hides_internal_work():
     assert [d["number"] for d in result["drafts"]] == [1, 3, 6, 7]
     assert result["drafts"][0]["board"] == "Given $x=1$"
     assert "private" not in str(result).lower() and "─" not in str(result)
+
+
+def test_selected_source_explicit_batched_request_binds_the_actual_board_scope():
+    from openclass_core.models import SourceQueryScope, SourceQueryRef
+    from openclass_core.services.teaching_agent.arrange_intent import board_allowed
+    from openclass_core.services.teaching_agent.lesson_materials import selected
+
+    scope = SourceQueryScope(mode="source", refs=[SourceQueryRef(
+        source_ingestion_id="selected", source_content_hash="a" * 64)])
+    for good, bad, unrelated in [
+        ("右侧板书按题号写全，分批新增 4 组问答，整卷不拆页。", "只查看资料，不要新增 4 组问答。", "讲讲这四题的联系。"),
+        ("Add four dialogue turns and write the board in stages.", "Do not add four dialogue turns.", "Show four examples."),
+    ]:
+        for text, allowed in [(good, True), (bad, False), (unrelated, False)]:
+            req = ChatRequest(message=text, allow_multi_node_edit=True, source_query_scope=scope)
+            decision = TurnDecision(intent="learning_need", reason="batch", arrangement="add",
+                                    arrangement_quote=text, arrangement_board_quote=text)
+            assert selected(req)
+            assert bool(authorization(req, decision)) == allowed
+            assert not authorization(req.model_copy(update={"allow_multi_node_edit": False}), decision)
+            assert not authorization(req, decision.model_copy(update={"arrangement_quote": "other"}))
+            if allowed:
+                assert board_allowed(req, decision)
+                assert not board_allowed(req, decision.model_copy(update={"board_write_opt_out": True}))
+
+
+def test_render_failure_in_a_long_stage_patches_only_one_anchor_and_replays(pair, monkeypatch):
+    from openclass_core.services.board_change_review import BoardReviewIssue, BoardValidationError
+    from openclass_core.services.teaching_agent import arrange_store
+
+    original = arrange_store.review_board_change
+    source = "## Original facts\n\n" + ("Keep these options and the preceding proof.\n\n" * 52) + "Broken notation."
+    def inspect(before, after, **kw):
+        if "Broken notation." in after.content_text:
+            raise BoardValidationError(after, [BoardReviewIssue(
+                "visible_latex", "raw math", "Broken notation.", len(after.content_json["content"])-1)])
+        return original(before, after, **kw)
+
+    monkeypatch.setattr(arrange_store, "review_board_change", inspect)
+    plan = _append(1, 2, True)
+    plan[1]["steps"][1]["board_goal"] = "Derivation"
+    actions = [plan, ("write_stages", dict(markdown=["Earlier theorem", source])),
+               ("write_stages", dict(edits=[dict(old="Broken notation.", new="Correct notation.")]))]
+    result, teacher, _ = _run(pair, monkeypatch, actions, "新增两组问答并写板书", "add", "local-retry", "写板书")
+    assert result.lesson_arranged
+    frozen = teacher.payloads[-1]["frozen"]
+    assert frozen["original_increments"] == [source]
+    assert "draft" not in frozen["validation_error"]
+    assert frozen["validation_error"]["issues"][0]["excerpt"] == "Broken notation."
+    c, a, _ = _scope(pair)
+    text = branch_replay(a, c.lesson_id)["document"].content_text
+    assert text.count("Earlier theorem") == 1 and text.count("Keep these options") == 52
+    assert text.count("Correct notation.") == 1 and "Broken notation." not in text
+
+
+def test_single_large_handoff_contains_all_problem_conditions():
+    from openclass_core.services.teaching_agent.arrange import Exchange
+    facts = "Conditions, choices and all subquestions. " * 55
+    step = Exchange(prompt="Topic", answer="Detailed reasoning.", board_goal=facts)
+    assert step.board_goal == facts
+
+
+def test_scoped_batches_keep_full_originals_for_planning_review_and_resumption(monkeypatch):
+    from types import SimpleNamespace as NS
+    from openclass_core.services.teaching_agent import lesson_materials as materials
+    from openclass_core.services.teaching_agent.long_plan import Outline
+    from openclass_core.services import original_delivery_group
+
+    def batch(keys):
+        return NS(evidence_items=[NS(id=key) for key in keys])
+
+    whole = batch("abcde")
+    plan = Outline(topics=["First", "Second"], additions=3, units=[
+        {"step": 1, "evidence": [1, 3, 4], "independent": True},
+        {"step": 2, "evidence": [2, 4, 5], "independent": True},
+    ])
+    job = NS(original=whole, data=dict(action="add", skill=True, boards={}, plan=plan.model_dump()))
+    monkeypatch.setattr(original_delivery_group, "_subset",
+                        lambda full, selected: batch([e.id for e in full.evidence_items if e.id in selected]))
+    materials.bind_units(job)
+    assert materials.batch_for(job, None) is whole
+    assert [e.id for e in materials.batch_for(job, [0]).evidence_items] == list("acd")
+    assert [e.id for e in materials.batch_for(job, [1]).evidence_items] == list("bde")
+    assert materials.batch_for(job, [2]) is whole  # closing
+    assert materials.batch_for(job, [0, 1]) is whole
+    job.original = batch("bcdea")
+    assert materials.batch_for(job, [0]) is job.original
+    for bad in ([0], [6], [1, 1], []):
+        job.original = whole
+        job.data["plan"]["units"][0]["evidence"] = bad
+        materials.bind_units(job)
+        assert materials.batch_for(job, [0]) is whole and not job.data.get("unit_map")
+
+
+@pytest.mark.parametrize("fails", [None, "board", "dialogue"])
+def test_independent_overlap_is_isolated_and_checkpoints_ok_peer(monkeypatch, fails):
+    from types import SimpleNamespace as NS
+    from contextvars import ContextVar
+    from threading import Barrier, get_ident
+    from openclass_core.services.teaching_agent import lesson_pipeline, lesson_materials
+
+    owner = get_ident()
+    scope = ContextVar("scope")
+    scope.set("only-this-lesson")
+    saves = []
+    state = dict(action="add", board=True, skill=True, total=3, size=1, batches=1, boards={},
+                 plan=dict(additions=3, revisions=[], units=[
+                     dict(step=i, evidence=[i], independent=True) for i in (1, 2)]),
+                 steps=[dict(kind="lecture", prompt="first", answer="complete", board_goal="A")])
+    def save(stage):
+        assert owner == get_ident()
+        saves.append((stage, len(state["steps"]), len(state["boards"])))
+    job = NS(data=state, original=NS(evidence_items=[NS(id="p1"), NS(id="p2")]),
+             check=lambda: None, save=save, turn=NS(work_keys=set()))
+    lesson_materials.bind_units(job)
+    assert lesson_pipeline.can_overlap(job)
+    state["steps"][0]["kind"] = "followup"
+    assert not lesson_pipeline.can_overlap(job)
+    state["steps"][0]["kind"] = "lecture"
+    barrier = Barrier(2, timeout=3)
+    def create(part, task):
+        assert part.turn.job is part and part.data is not state
+        assert scope.get() == "only-this-lesson"
+        barrier.wait()
+        if fails == task:
+            raise RuntimeError("interrupted " + task)
+        if task == "board":
+            part.data["boards"]["0"] = "First complete proof"
+            part.data["stage_figures"] = {"0":{"title":"drawing"}}
+        else:
+            part.data["steps"].append(dict(kind="lecture", prompt="second", answer="proof", board_goal="B"))
+            part.data["batches"] += 1
+        part.save(task)
+    def launch():
+        assert lesson_pipeline.overlap(job, lambda part: create(part, "board"),
+                                       lambda part: create(part, "dialogue"))
+    if fails:
+        with pytest.raises(RuntimeError, match="interrupted"):
+            launch()
+    else:
+        launch()
+    assert saves[0] == ("board", 1, 0)
+    assert len(saves) == (2 if fails else 3)
+    assert len(state["steps"]) == state["batches"] == (1 if fails == "dialogue" else 2)
+    assert state["boards"] == ({} if fails == "board" else {"0":"First complete proof"})
+    if fails != "board":
+        assert state["stage_figures"]["0"]["title"] == "drawing"
+    assert not lesson_pipeline.can_overlap(job)
+
+
+def test_direct_board_contract_has_no_nested_json_tool_envelope():
+    from types import SimpleNamespace as NS
+    from openclass_core.services.teaching_agent import runner
+    from openclass_core.services.teaching_agent.arrange import Stages
+    work = _stage_writer(False, False)
+    class Provider:
+        native_teaching = True
+        def parse_structured(self, **kw):
+            assert kw["schema"] is Stages
+            assert "tools" not in json.loads(kw["user_prompt"])
+            return NS(output_parsed=Stages(markdown=["Proof with $x^2$ and all answer options."]))
+    result = runner.run(Provider(), work, original_input={"evidence":[]})
+    assert len(result.markdown) == 1 and work.provider_calls == 1 and work.calls == ["write_stages"]
+
+
+def test_recheck_uses_exact_content_and_read_dependencies_and_rechecks_closing(monkeypatch):
+    from types import SimpleNamespace as NS
+    from openclass_core.services.teaching_agent import lesson_review as module
+    steps = [dict(prompt=f"Topic {i}", answer="Proof", basis="", kind="summary" if i == 4 else "lecture",
+                  replace=0, board_goal="Explain fully") for i in range(5)]
+    data = dict(steps=steps, boards={str(i): "proof " * 1850 for i in range(5)},
+                plan={}, message="teach", skill=False)
+    job = NS(check=lambda: None, data=data, save=lambda x: None)
+    monkeypatch.setattr(module, "_layout", lambda *a: (list(range(5)), {}))
+    calls = []
+    def answer(job, adapter, editor):
+        step = next(iter(editor.context["scope"]))
+        calls.append(step)
+        if step == 4:
+            editor.read[1] = {0:"proof"}
+        return module.Verdict(verdict="accept")
+    monkeypatch.setattr(module, "generate", answer)
+    assert module.review(job, None, {}, [])
+    assert calls == [1, 2, 3, 4, 5]
+    # Correct a late formula. Adjacent unchanged projections may be reused;
+    # an explicit downstream reader and the global summary need fresh review.
+    calls.clear()
+    data["boards"]["0"] += "Corrected conclusion"
+    data["review_at"] = 0
+    assert module.review(job, None, {}, [])
+    assert calls == [1, 4, 5]
+    calls.clear()
+    data["review_at"] = 0
+    data["steps"][0]["answer"] = "New first premise"
+    assert module.review(job, None, {}, [])
+    assert calls == [1, 2, 3, 4, 5]
+
+
+def test_validation_diagnostic_names_only_the_incorrect_field():
+    work = _stage_writer(False, False)
+    result = work.act("write_stages", {"markdown": ["valid", {"secret": "private value"}]})
+    assert result["error"] == "invalid_arguments"
+    assert result["fields"][0]["field"] == "markdown.1"
+    assert "private value" not in str(result)
+
+
+def test_in_progress_reader_can_open_an_entire_earlier_draft_safely():
+    from openclass_core.services.teaching_agent.lesson_jobs import _progress
+    lesson = dict(steps=[dict(prompt=f"Question {i}", answer="A" * 2050, board_goal="private objective")
+                         for i in range(10)], boards={"4": "proof " * 500 + "$x^2$", "9": "latest"},
+                  pending_figures={"4":"draft"}, repair={"draft":"invisible"})
+    row = dict(id="i",revision="v",body=json.dumps(lesson))
+    result = _progress(row, "running", draft_step=5)
+    assert len(result["drafts"]) == 1
+    part = result["drafts"][0]
+    assert part["number"] == 5 and part["answer"] == "A"*2050 and part["board"] == lesson["boards"]["4"]
+    assert "private objective" not in str(result) and "invisible" not in str(result)
+    assert not _progress(row, "running", draft_step=-1)["drafts"]
+    assert not _progress(row, "running", draft_step=11)["drafts"]
+
+
+def test_parallel_lesson_preserves_all_21_tasks_originals_answers_and_replay(pair, monkeypatch):
+    """Signed evidence, real review scopes and persistence, scripted provider."""
+    import hashlib
+    import threading
+    from types import SimpleNamespace
+    from openclass_core.models import RetrievalEvidence
+    from openclass_core.services.source_content_contract import SourceReadResult, issue_read_receipt
+    from openclass_core.services.original_source_delivery import original_batch, validate_original_source_call
+    from openclass_core.services.teaching_agent import lesson_materials
+    from openclass_core.services.teaching_agent.arrange import Stages
+    from openclass_core.services.teaching_agent.runner import Step
+    from test_teaching_workspace import Script
+
+    _, package = pair
+    groups = [range(1, 6), range(6, 11), range(11, 18), range(18, 22)]
+    originals = [f"Question {i}: find {i}+1. Choices A, B. Correct result {i+1}." for i in range(1, 22)]
+    originals += ["Notes on section " + str(i) for i in range(1, 6)]
+    file_hash = hashlib.sha256("\n".join(originals).encode()).hexdigest()
+    scope = dict(kind="text_lines", start=1, end=len(originals))
+    evidence = []
+    for i, raw in enumerate(originals, 1):
+        meta = dict(source_version="v1", source_content_hash=file_hash, input_kind="text",
+                    source_range=dict(kind="text_lines", start=i, end=i), source_read_request=scope,
+                    provenance={"input_method":"original_native_object"},
+                    content_unit_sha256=hashlib.sha256(raw.encode()).hexdigest())
+        evidence.append(RetrievalEvidence(id="unit_" + str(i), source_ingestion_id="sheet",
+            source_title="Classwork", expanded_text=raw, excerpt="", metadata=meta))
+    receipt = issue_read_receipt(items=evidence, owner_user_id="owner", package_id=package.id,
+        source_id="sheet", source_version="v1", content_hash=file_hash, source_range=scope,
+        authorized_range=scope, authorization="explicit", grant_id="test", role="original_source_delivery")
+    original = original_batch(SourceReadResult(evidence_items=evidence, image_inputs=[], image_manifest=[],
+        receipt=receipt, complete=True), owner_user_id="owner", package_id=package.id)
+
+    def load(job, *args):
+        job.original = original
+        job.data["display"] = "hide"
+
+    monkeypatch.setattr(lesson_materials, "resolve", load)
+    gate = threading.Barrier(2, timeout=6)
+    totals = []
+    def model(self, **args):
+        prompt = json.loads(args["user_prompt"])
+        validate_original_source_call(user_prompt=args["user_prompt"], source_delivery=args["source_delivery"])
+        ids = [row["id"] for row in prompt["verified_input"]["evidence"]]
+        totals.append(len(ids))
+        if args["schema"] is Stages:
+            group = int(prompt["frozen"]["goals"][0].split()[-1])
+            assert len(prompt["frozen"]["goals"]) == 1 and "tools" not in prompt
+            assert ids == [f"unit_{i}" for i in groups[group-1]] + [f"unit_{21+group}"]
+            if group == 1:
+                gate.wait()
+            md = "\n\n".join(originals[i-1] + " We add one, so $" + f"{i}+1={i+1}$." for i in groups[group-1])
+            result = Stages(markdown=[md])
+        else:
+            assert args["schema"] is Step
+            tools = {x["name"] for x in prompt["tools"]}
+            if "plan_lesson" in tools:
+                assert len(ids) == 26
+                name, params = _plan(5, size=1)
+                params["units"] = [dict(step=j, evidence=[*numbers, 21+j], independent=True)
+                                   for j, numbers in enumerate(groups, 1)]
+            elif "arrange_dialogue" in tools:
+                i = prompt["next_step"]
+                if i == 2:
+                    gate.wait()
+                if i == 5:
+                    assert len(ids) == 26 and len(prompt["recent_board"]) == 2
+                    data = dict(prompt="Summary", kind="summary", answer="Check each sum by subtracting one.")
+                else:
+                    assert ids == [f"unit_{n}" for n in groups[i-1]] + [f"unit_{21+i}"]
+                    data = dict(prompt=f"Example {i}", kind="lecture", answer=f"Section {i} compares adjacent values.",
+                                board_goal=f"Write all exercises from section {i}")
+                name, params = "arrange_dialogue", {"steps":[data]}
+            else:
+                assert "review_lesson" in tools and len(ids) == 26
+                assert "Correct result 22" in json.dumps(prompt["scope"])
+                name, params = _accept()
+            result = Step(tool=name, arguments_json=json.dumps(params))
+        return SimpleNamespace(output_parsed=result, activity=[])
+    monkeypatch.setattr(Script, "parse_structured", model)
+    monkeypatch.setattr(Script, "native_teaching", True, raising=False)
+    result, _, _ = _run(pair, monkeypatch, [], "用 openclass-course 生成一整节课，新增四个主讲节点和最后一轮方法总结。同步写板书。",
+                        "add", "pipelined-lesson", "同步写板书")
+    assert result.lesson_arranged and sorted(totals) == sorted([26]*3 + [6,6,8,5]*2)
+    c, archive, _ = _scope(pair)
+    validate_ridoc_v3(archive)
+    text = branch_replay(archive, c.lesson_id)["document"].content_text
+    assert all(text.count(item) == 1 for item in originals[:21])
+    positions = [text.index(item) for item in originals[:21]]
+    assert positions == sorted(positions)
+    assert [node.kind for node in _path(pair)][-9:] == list("MCMCMCMCM")

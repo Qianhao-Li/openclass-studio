@@ -43,7 +43,7 @@ class Exchange(Input):
     )
     board_goal: str = Field(
         default="",
-        max_length=1200,
+        max_length=12000,
         description="Optional specific board teaching objective, never raw conversation.",
     )
 
@@ -220,7 +220,7 @@ calculation, formula and example. Do not invent replacements for previous exampl
 numbering unless requested, since increments may be placed between existing paragraphs.
 Keep each increment self-contained. Use $...$ for inline math and $$...$$ on separate lines for display math.
 Keep percentages and currency in normal prose outside equations. Never use bare TeX controls or broken delimiters.
-If a validation error is present, rewrite only this increment using simple equivalent notation and plain prose."""
+If a validation error is present, correct just the faulty expression. Keep every valid passage intact."""
         + BOARD_ROLE
     )
 
@@ -237,6 +237,9 @@ If a validation error is present, rewrite only this increment using simple equiv
             self.tools["write_stages"] = (LocalStage, "Only supply unique literal replacements within the frozen draft.")
             self.assignment_rules += """
 For this single large revision ONLY, write_stages takes edits INSTEAD of a full Markdown array.
+For a validation error, identify the affected expression or passage from the supplied issues.
+Preserve the mathematical meaning, givens, choices, units, proof and answer. For overflow split
+a long display into equivalent aligned lines. Never drop a step to make it fit.
 Work against frozen.original_increments[0] only. Submit compact old/new string pairs for just the changes
 requested by the goal. Pick the shortest unique anchors. Use original positions, without overlapping edits.
 Keep unchanged content and references in place. The host reconstructs and validates the complete increment.
@@ -293,7 +296,7 @@ def _freeze(turn, key, payload):
     return turn.load(identity)
 
 
-def stages(turn, script, adapter, document, opts, prior=(), repair=None, previous=None):
+def stages(turn, script, adapter, document, opts, prior=(), repair=None, previous=None, positions=None):
     goals = [(i, s.board_goal.strip()) for i, s in enumerate(script.steps) if s.board_goal.strip()]
     if not goals:
         return {}
@@ -315,6 +318,11 @@ def stages(turn, script, adapter, document, opts, prior=(), repair=None, previou
             base_commit_id=graph.branches[graph.current_branch].head_node_id,
             base_document_hash=digest(document.content_json),
         )
+    if repair and len(goals) == 1 and repair.get("draft"):
+        # Recovery used to expose the rejected text only as an error message,
+        # which accidentally selected the first-draft writer for long repairs.
+        previous = [repair["draft"]]
+        repair = {k: v for k, v in repair.items() if k != "draft"}
     frozen = _freeze(
         turn,
         "board",
@@ -330,6 +338,7 @@ def stages(turn, script, adapter, document, opts, prior=(), repair=None, previou
     from .lesson_materials import generate
 
     work = BoardStages(turn, frozen, document, **opts)
+    work.lesson_indices = list(positions) if positions is not None else [i for i, _ in goals]
     if turn.job and turn.job.data["skill"]:
         from .course_skill import guide
 
@@ -417,8 +426,17 @@ def execute(request, gate, *, active_interaction, activity, cancelled):
             if index is None or any(issue.code == "browser_unavailable" for issue in error.issues):
                 raise
             data = job.data
-            data["repair"] = dict(index=index, message=str(error)[:300], draft=data["boards"].pop(str(index)))
-            data["review_at"] = min(data.get("review_at", 0), index)
+            rejected = data["boards"].pop(str(index))
+            issues = []
+            for issue in error.issues[:12]:
+                # A full-board render can include other increments. Never hand
+                # off another step's content in the writer's repair instruction.
+                excerpt = issue.excerpt if issue.excerpt and issue.excerpt in rejected else ""
+                issues.append(dict(code=issue.code, detail=issue.detail[:240], excerpt=excerpt[:320]))
+            data["repair"] = dict(index=index, message=str(error)[:300], draft=rejected, issues=issues)
+            # Replay any dependent review, including earlier readers. Exact
+            # matches are cheap in this run. A resumed process revalidates.
+            data["review_at"] = 0 if getattr(job, "accepted_reviews", None) else min(data.get("review_at", 0), index)
             job.save("board")
             attempts[index] = attempts.get(index, 0) + 1
             if attempts[index] > repair_rounds():

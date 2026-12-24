@@ -82,7 +82,7 @@ def _row(db, scope):
     ).fetchone()
 
 
-def _progress(row, state):
+def _progress(row, state, draft_step=None):
     body = json.loads(row["body"])
     steps = body.get("steps", [])
     boards = body.get("boards", {})
@@ -93,7 +93,7 @@ def _progress(row, state):
     def excerpt(text):
         if not text or text_figure(text) or "board-ui-" in text:
             return ""
-        if len(text) <= 1800:
+        if draft_step is not None or len(text) <= 1800:
             return text
         end = text.rfind("\n\n", 700, 1800)
         return text[:end if end > 0 else 1800].rstrip() + "…"
@@ -101,6 +101,8 @@ def _progress(row, state):
     indices = sorted({0, *range(max(0, len(steps) - 2), len(steps))}) if steps else []
     if boards:
         indices = sorted(set(indices) | {max(map(int, boards))})
+    if draft_step is not None:
+        indices = [draft_step - 1] if 1 <= draft_step <= len(steps) else []
     drafts = []
     for index in indices:
         if not 0 <= index < len(steps):
@@ -126,7 +128,7 @@ def _progress(row, state):
     )
 
 
-def status(owner, lesson, control=None):
+def status(owner, lesson, control=None, *, draft_step=None):
     from openclass_core.services import workspace_state
     from openclass_core.services.lesson_access import authorize_lesson
 
@@ -147,7 +149,7 @@ def status(owner, lesson, control=None):
             return None
         state = row["status"]
         if state == "completed":
-            return _progress(row, state)
+            return _progress(row, state, draft_step)
         probe = _lock(path, scope)
         if probe:
             probe.close()
@@ -166,7 +168,7 @@ def status(owner, lesson, control=None):
                 db.execute(
                     "UPDATE lesson_arrangement SET status=? WHERE scope=? AND id=?", (state, scope, row["id"])
                 )
-        return _progress(row, state)
+        return _progress(row, state, draft_step)
 
 
 class Job:

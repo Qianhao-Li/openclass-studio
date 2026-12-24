@@ -164,10 +164,6 @@ def authorization(request, decision):
         or decision.restrict_reading
         or request.history_branch_action
         or request.chat_edit_source_commit_id
-        or request.selection
-        or request.selections
-        or request.attachments
-        or request.source_query_scope
         or request.formula_ink
         or request.teaching_action
         or request.board_task_confirmation
@@ -178,6 +174,14 @@ def authorization(request, decision):
         or not _ACTION.search(quote)
     ):
         return None
+    if request.selection or request.selections or request.attachments or request.source_query_scope:
+        from .lesson_materials import selected
+
+        # Explicit batch creation can use verified sources without a special
+        # course keyword. Do not extend this to revisions or unbound attachments.
+        if (decision.arrangement != "add" or decision.intent != "learning_need"
+                or not selected(request) or quote not in _QUOTED.sub("", msg)):
+            return None
     # A positive substring inside a negative or quoted assignment is not permission.
     directive = _KEEP_BOARD.sub("", _QUOTED.sub("", msg))
     if _VETO.search(directive) or not _ACTION.search(directive) or not _OBJECT.search(directive):

@@ -201,8 +201,15 @@ class Workspace:
             self.calls.append(name)
             try:
                 data = self.tools[name][0].model_validate(args)
-            except ValidationError:
-                return {"error": "invalid_arguments", "expected": self.tools[name][0].model_json_schema()}
+            except ValidationError as exc:
+                # Return only the contract violations. Do not echo supplied text or credentials.
+                failures = [
+                    {"field": ".".join(map(str, e["loc"]))[:120], "issue": e["type"],
+                     "message": e["msg"][:160]}
+                    for e in exc.errors(include_input=False, include_url=False)[:6]
+                ]
+                return {"error": "invalid_arguments", "fields": failures,
+                        "expected": self.tools[name][0].model_json_schema()}
             key = hashlib.sha256(json.dumps([self.version, name, args], sort_keys=True).encode()).digest()
             self.seen[key] += 1
             if self.seen[key] > 2:

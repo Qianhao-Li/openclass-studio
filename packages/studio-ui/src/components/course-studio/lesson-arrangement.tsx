@@ -25,6 +25,10 @@ const labels = {
     count: "Exchanges",
     batches: "Batches",
     stages: "Board steps",
+    readFull: "Read full step",
+    recentExcerpts: "Recent excerpts",
+    partNumber: "Step",
+    loadingStep: "Loading step…",
     draftNote: "Draft for review. The saved lesson will appear on the board.",
     reviewed: "Reviewed",
     explanation: "Explanation",
@@ -58,6 +62,10 @@ const labels = {
     count: "对话",
     batches: "批次",
     stages: "板书",
+    readFull: "查看分段全文",
+    recentExcerpts: "最近的片段",
+    partNumber: "段落",
+    loadingStep: "正在读取…",
     draftNote: "这是待复核的草稿，保存后可在板书中查看定稿。",
     reviewed: "复核",
     explanation: "讲解",
@@ -90,6 +98,10 @@ const labels = {
     count: "Échanges",
     batches: "Lots",
     stages: "Étapes",
+    readFull: "Lire une étape en entier",
+    recentExcerpts: "Extraits récents",
+    partNumber: "Étape",
+    loadingStep: "Chargement…",
     draftNote: "Brouillon en cours de vérification. Le cours enregistré apparaîtra sur le tableau.",
     reviewed: "Relu",
     explanation: "Explication",
@@ -144,6 +156,31 @@ export function LessonArrangement({
   const [error, setError] = useState("");
   const [showSaved, setShowSaved] = useState(false);
   const [reading, setReading] = useState(false);
+  const [step, setStep] = useState(0);
+  const [full, setFull] = useState<Job | null>(null);
+  const activeStep = reading && step <= (job?.done ?? 0) ? step : 0;
+  const jobId = job?.id;
+  const written = job?.board_steps;
+  const checked = job?.reviewed;
+  const phase = job?.status;
+  const loadError = t("error");
+  useEffect(() => {
+    if (!activeStep || !jobId || phase === "completed") return;
+    // Load one complete step on demand. Polls keep using the small preview.
+    const controller = new AbortController();
+    void api.lessonArrangement(lesson, repository, undefined, controller.signal, activeStep)
+      .then((next) => {
+        if (controller.signal.aborted || next?.id !== jobId) return;
+        if (next.drafts?.[0]?.number === activeStep) setFull(next);
+        else setStep(0);
+      }).catch(() => {
+        if (!controller.signal.aborted) {
+          setStep(0);
+          setError(loadError);
+        }
+      });
+    return () => controller.abort();
+  }, [activeStep, api, checked, jobId, lesson, phase, repository, written, loadError]);
   const [refresh, setRefresh] = useState(0);
   const sequence = useRef(0);
   const seen = useRef<string | null>(null);
@@ -215,6 +252,9 @@ export function LessonArrangement({
   }
 
   if (!job || (job.status === "completed" && !showSaved)) return null;
+  const drafts = activeStep
+    ? full?.id === job.id && full.drafts?.[0]?.number === activeStep ? full.drafts : []
+    : job.drafts;
   const paused = job.status === "paused";
   const reviewing = job.stage === "review";
   const writing = job.stage === "board";
@@ -281,15 +321,34 @@ export function LessonArrangement({
             />
           )}
           {job.preview.length > 0 && (
-            <details onToggle={(event) => setReading(event.currentTarget.open)}>
+            <details onToggle={(event) => {
+              setReading(event.currentTarget.open);
+              if (!event.currentTarget.open) { setFull(null); setStep(0); }
+            }}>
               <summary className="cursor-pointer text-gray-600">
                 {t("preview")}
               </summary>
+              {reading && !!job.drafts?.length && (
+                <label className="mt-2 flex items-center gap-2 text-gray-700">
+                  {t("readFull")}
+                  <select aria-label={t("readFull")} className="min-w-0 rounded-md border border-gray-300 bg-white px-2 py-1.5"
+                    value={activeStep} onChange={(event) => {
+                      setFull(null);
+                      setStep(Number(event.target.value));
+                    }}>
+                    <option value={0}>{t("recentExcerpts")}</option>
+                    {Array.from({length: job.done}, (_, index) => (
+                      <option key={index} value={index + 1}>{t("partNumber")} {index + 1}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {job.drafts?.length ? reading && (
-                <div data-testid="lesson-draft-reading" tabIndex={0}
+                <div key={activeStep} data-testid="lesson-draft-reading" tabIndex={0}
                   className="mt-2 max-h-[min(38vh,24rem)] space-y-3 overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white p-3">
                   <p className="text-gray-600">{t("draftNote")}</p>
-                  {job.drafts.map((draft) => (
+                  {!drafts?.length && <p role="status">{t("loadingStep")}</p>}
+                  {drafts?.map((draft) => (
                     <article key={draft.number} className="space-y-1 border-t border-gray-100 pt-2">
                       <h4 className="break-words text-sm font-semibold">{draft.number}. {draft.prompt || t("explanation")}</h4>
                       {draft.board && <><p className="font-medium text-gray-600">{t("boardText")}</p><DraftText text={draft.board} /></>}

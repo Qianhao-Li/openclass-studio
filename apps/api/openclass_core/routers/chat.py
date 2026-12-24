@@ -294,8 +294,8 @@ def stream_chat_status_on_lesson(lesson_id: str, session_id: str=Query(min_lengt
 
 
 @router.get("/api/lessons/{lesson_id}/lesson-arrangement")
-def lesson_arrangement(lesson_id: str, user: UserView=Depends(current_user)):
-    return lesson_jobs.status(user.id,lesson_id)
+def lesson_arrangement(lesson_id: str, user: UserView=Depends(current_user), draft_step: int | None = None):
+    return lesson_jobs.status(user.id, lesson_id, draft_step=draft_step)
 
 
 @router.post("/api/lessons/{lesson_id}/lesson-arrangement")

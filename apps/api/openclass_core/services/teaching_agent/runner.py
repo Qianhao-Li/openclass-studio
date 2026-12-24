@@ -40,6 +40,28 @@ For unresolved report only confirmed, uncorrected material errors with their loc
 Use empty related_findings if there are no findings or no passages. Never claim persistence or broader access."""
 
 
+def _submit_board(adapter, work, payload, instructions, options):
+    """A source-backed writer with exactly one legal output needs no tool selector."""
+    schema = work.tools["write_stages"][0]
+    for _ in range(model_calls()):
+        work.guard()
+        work.provider_calls += 1
+        response = adapter.parse_structured(
+            schema=schema, system_prompt=instructions +
+            "\nReturn the write_stages arguments directly as the specified object. Use normal Unicode, "
+            "not a second JSON string or a tool-call envelope. Preserve all proofs, figures and references.",
+            user_prompt=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+            allow_live_web_search=False, **options,
+        )
+        typed = schema.model_validate(response.output_parsed)
+        result = work.act("write_stages", typed.model_dump())
+        if work.submission or work.stalled:
+            break
+        payload["observations"] = [{"tool":"write_stages", "result":result}]
+    work.guard()
+    return work.submission
+
+
 def _execute(adapter, work: Workspace, *, original_input=None, images=None, source_delivery=None):
     work.guard()
     payload = {"goal": work.goal, "target": work.target, "draft": work.base, "version": 0,
@@ -53,6 +75,9 @@ def _execute(adapter, work: Workspace, *, original_input=None, images=None, sour
         options.update(image_inputs=images, preserve_image_bytes=True)
     if source_delivery is not None:
         options["source_delivery"] = source_delivery
+    if (original_input is not None and getattr(adapter, "native_teaching", False) is True
+            and list(work.tools) == ["write_stages"]):
+        return _submit_board(adapter, work, payload, instructions, options)
     transcript = []
     payload.update(tools=work.definitions(), observations=transcript)
     for _ in range(model_calls()):
@@ -97,6 +122,8 @@ def run(adapter, work: Workspace, **kwargs):
             "assignment": type(work).__name__, "mode": "read" if work.base is None else "draft",
             "elapsed_ms": round((monotonic() - start)*1000,2),
             "tool_ms": work.runtime, "tool_count": len(work.calls), "first_preview_ms": work.first_preview_ms,
+            "source_units": getattr(work, "source_units", 0),
+            "repair": bool(getattr(work, "repair_source", "")),
             "model_calls": work.provider_calls, "revisions":work.version,
             "submitted": work.submission is not None, "stalled":work.stalled,
             "unresolved":bool(getattr(work.submission,"unresolved","")),
