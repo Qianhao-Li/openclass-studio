@@ -204,6 +204,9 @@ export function BoardEditorPanel({
         </div>
       ) : null}
 
+      <div id={"lesson-draft-" + JSON.stringify([packageId, activeLesson.id])}
+        hidden={isPreviewMode || isMergeMode || isDraftPreviewMode || !!pendingHistoricalFork}
+        className="max-h-[58%] shrink-0 overflow-auto overscroll-contain empty:hidden" />
       <WordBoardEditor
         key={pendingHistoricalFork?.startedAt ?? activeLesson.id}
         lessonId={activeLesson.id}

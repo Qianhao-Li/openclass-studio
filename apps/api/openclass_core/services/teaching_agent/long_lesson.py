@@ -330,7 +330,7 @@ def compose(job, adapter, document, activity, cancelled):
     job.check()
     _notify(job, activity)
     _start(job, adapter, course, opts)
-    if not course.rows and getattr(adapter, "native_teaching", False) is True:
+    if not course.rows:
         from .lesson_sections import compose_independent
         compose_independent(job, adapter, document, opts)
     while True:

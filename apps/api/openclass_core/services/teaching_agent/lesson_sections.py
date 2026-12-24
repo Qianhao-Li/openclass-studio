@@ -30,7 +30,8 @@ PLAN = """
 For a new lesson split standalone lectures into independent board assignments in units[].parts.
 Do this whenever the board and the lectures have a clear mapping to the source. Within each unit:
 - List ALL requested board items exactly once in original order. Each part gets its own writer.
-  Batch adjacent short items together; use a separate part for each long item or proof. Keep shared
+  For a collection of problems, give every long problem, proof and focus example its own part.
+  Batch only adjacent very short items. Keep shared
   prerequisites and dependent subparts together. A single independent item is one part.
 - goal is a BRIEF, self-contained board assignment in the lesson language: exact item numbers,
   page/table/diagram locators, required methods, detail level and any restrictions. It is the only
@@ -41,6 +42,9 @@ Do this whenever the board and the lectures have a clear mapping to the source. 
   may have figure=true for a requested native diagram. Do not invent an interaction.
 Use empty parts when earlier teaching is required, for revisions, followups, summaries, when
 the board is not requested for this lecture or when the intended scope is unclear.
+In a new lesson with standalone original exercises, assign each independent lecture a unit AND
+populate its parts even if there is just one. Verify that the ordered parts cover every requested
+item and its answer pages. A closing summary needs no part. Do not solve exercises during planning.
 Do not create extra dialogue nodes for the parts. The final summary always follows the worked items."""
 
 

@@ -108,7 +108,7 @@ def test_split_source_21_items_resume_without_repeating_solved_items(pair,monkey
     from openclass_core.services.original_source_delivery import original_batch, validate_original_source_call
     from openclass_core.services.teaching_agent import lesson_materials
     from openclass_core.services.teaching_agent.arrange import LectureBatch, Stages
-    from openclass_core.services.teaching_agent.runner import Step
+    from openclass_core.services.teaching_agent.long_plan import Outline
     from test_teaching_workspace import Script
     store,_=pair
     blank=create_empty_lesson("Arithmetic")
@@ -181,8 +181,8 @@ def test_split_source_21_items_resume_without_repeating_solved_items(pair,monkey
             assert prompt["next_step"]==5 and len(ids)==26
             result=LectureBatch(steps=[dict(prompt="Review",kind="summary",answer="Check each sum by subtracting one.")])
         else:
-            assert schema is Step and len(ids)==26
-            if "plan_lesson" in {x["name"] for x in prompt["tools"]}:
+            assert (schema is Outline or schema.__name__ == "TeachingAction") and len(ids)==26
+            if schema is Outline:
                 name,params=_plan(5,size=1)
                 params["units"]=[dict(step=j,independent=True,evidence=[*numbers,21+j],
                     parts=[dict(goal=f"Present original {i}",evidence=[i,21+j],focus=i==numbers[0])
@@ -190,10 +190,11 @@ def test_split_source_21_items_resume_without_repeating_solved_items(pair,monkey
             else:
                 assert "Correct result 22" in json.dumps(prompt["scope"])
                 name,params=_accept()
-            result=Step(tool=name,arguments_json=json.dumps(params))
+            result=schema.model_validate(params if schema is Outline else {"call":{"tool":name,"arguments":params}})
         return SimpleNamespace(output_parsed=result,activity=[])
     monkeypatch.setattr(Script,"parse_structured",model)
     monkeypatch.setattr(Script,"native_teaching",True,raising=False)
+    monkeypatch.setattr(Script,"typed_tools",True,raising=False)
     def run():
         return _run(pair,monkeypatch,[],"用 openclass-course 生成一整节课，新增四个主讲节点和最后一轮方法总结。同步写板书。",
                     "add","independent-examples","同步写板书")

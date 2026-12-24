@@ -625,8 +625,8 @@ export function CourseStudioChatSidebar({
 
   return (
     <ChatPanel {...panel}>
-      <div ref={chatAreaRef} data-chat-scroll-area className={clsx("min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar", panel.mobile ? "px-4 py-2" : "p-6")}>
-        <div className="space-y-6">
+      <div ref={chatAreaRef} data-chat-scroll-area className={clsx("min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar", panel.mobile ? "px-4 py-2" : "p-6 [@media(max-height:640px)]:py-2")}>
+        <div className="space-y-6 [@media(max-height:640px)]:space-y-2">
           <CurrentNeedCard
             activeBoardTask={!isPreviewMode ? activeBoardTask : null}
             activeRequirementSheet={!isPreviewMode ? activeRequirementSheet : null}
@@ -639,35 +639,35 @@ export function CourseStudioChatSidebar({
             targetCommitId={targetCommitId}
           />
           {!isPreviewMode && !readOnly && (
-            <label className="flex items-center justify-between gap-3 text-xs font-medium text-gray-800">
-              {typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")
-                ? "并行任务数" : "Parallel tasks"}
-              <select className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm"
-                value={limit} disabled={isChatBusy}
-                onChange={event => {
-                  localStorage.setItem(limitKey, event.target.value);
-                  window.dispatchEvent(new Event(multiKey));
-                }}>
-                <option value="auto">{typeof document !== "undefined" && document.documentElement.lang.startsWith("zh") ? "自动" : "Auto"}</option>
-                <option value="1">{typeof document !== "undefined" && document.documentElement.lang.startsWith("zh") ? "1（串行）" : "1 (serial)"}</option>
-                {[2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </label>
-          )}
-          {!isPreviewMode && !readOnly && (
-            <label className="flex items-center justify-between gap-3 text-xs font-medium text-gray-800">
-              {typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")
-                ? "允许 AI 一次编辑多个节点" : "Allow AI to edit multiple nodes on request"}
-              <input type="checkbox" role="switch" className="h-5 w-9 cursor-pointer appearance-none rounded-full bg-gray-300 p-0.5 before:block before:h-4 before:w-4 before:rounded-full before:bg-white checked:bg-emerald-700 checked:before:translate-x-4 focus-visible:outline-2 disabled:opacity-50"
-                checked={multi} disabled={isChatBusy}
-                onChange={event => {
-                  localStorage.setItem(multiKey, event.target.checked ? "on" : "off");
-                  window.dispatchEvent(new Event(multiKey));
-                }} />
-            </label>
+            <div className="flex flex-col gap-2 [@media(max-height:640px)]:flex-row [@media(max-height:640px)]:flex-wrap [@media(max-height:640px)]:justify-between">
+              <label className="flex items-center justify-between gap-3 text-xs font-medium text-gray-800">
+                {typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")
+                  ? "并行任务数" : "Parallel tasks"}
+                <select className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm"
+                  value={limit} disabled={isChatBusy}
+                  onChange={event => {
+                    localStorage.setItem(limitKey, event.target.value);
+                    window.dispatchEvent(new Event(multiKey));
+                  }}>
+                  <option value="auto">{typeof document !== "undefined" && document.documentElement.lang.startsWith("zh") ? "自动" : "Auto"}</option>
+                  <option value="1">{typeof document !== "undefined" && document.documentElement.lang.startsWith("zh") ? "1（串行）" : "1 (serial)"}</option>
+                  {[2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center justify-between gap-3 text-xs font-medium text-gray-800">
+                {typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")
+                  ? "允许 AI 一次编辑多个节点" : "Allow AI to edit multiple nodes on request"}
+                <input type="checkbox" role="switch" className="h-5 w-9 cursor-pointer appearance-none rounded-full bg-gray-300 p-0.5 before:block before:h-4 before:w-4 before:rounded-full before:bg-white checked:bg-emerald-700 checked:before:translate-x-4 focus-visible:outline-2 disabled:opacity-50"
+                  checked={multi} disabled={isChatBusy}
+                  onChange={event => {
+                    localStorage.setItem(multiKey, event.target.checked ? "on" : "off");
+                    window.dispatchEvent(new Event(multiKey));
+                  }} />
+              </label>
+            </div>
           )}
           {multi && !isPreviewMode && !readOnly && (
-            <LessonArrangement key={packageId+activeLesson.id} lesson={activeLesson.id}
+            <LessonArrangement key={packageId+activeLesson.id} packageId={packageId} lesson={activeLesson.id}
               busy={isChatBusy} disabled={voiceActive || !textModelReady}
               onResume={id=>onSubmitChat({message:"/resume-lesson "+id, source_query_scope:null})} />
           )}

@@ -5,19 +5,13 @@ and the normal, in-order review and RIDOC transaction still own publication.
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextvars import copy_context
 from copy import copy, deepcopy
-from threading import BoundedSemaphore, RLock
+from threading import RLock
 
 from openclass_core.services.ai_call_budget import current_ai_call_budget
 
-from .lesson_pool import capacity
+from .lesson_pool import capacity, run
 from .lesson_materials import current_units
-
-
-# At most one additional provider call per job and two per service process.
-_extra = BoundedSemaphore(2)
 
 
 def can_overlap(job):
@@ -65,42 +59,44 @@ def _private(job):
 
 def overlap(job, board, dialogue):
     """Save either successful side even if the other provider fails."""
-    if not can_overlap(job) or not _extra.acquire(blocking=False):
+    if not can_overlap(job):
         return False
-    try:
-        job.check()
-        job.save("board")
-        draft = job.data
-        index = str(len(draft["steps"]) - 1)
-        failure = None
-        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="lesson-draft") as pool:
-            futures = {}
-            for name, fn in (("board", board), ("dialogue", dialogue)):
-                part = _private(job)
-                futures[pool.submit(copy_context().run, fn, part)] = (name, part)
-            for future in as_completed(futures):
-                name, part = futures[future]
-                job.turn.work_keys.update(part.turn.work_keys)
-                try:
-                    future.result()
-                except Exception as error:
-                    failure = failure or error
-                    if name == "board" and "single_board_timeout" in part.data:
-                        draft["single_board_timeout"] = part.data["single_board_timeout"]
-                        job.save("board")
-                    continue
-                job.check()
-                if name == "dialogue":
-                    for key in ("steps", "batches", "sizing_attempts", "size", "dialogue_timeouts"):
-                        if key in part.data:
-                            draft[key] = part.data[key]
-                else:
-                    for key in ("boards", "stage_figures", "pending_figures"):
-                        if index in part.data.get(key, {}):
-                            draft.setdefault(key, {})[index] = part.data[key][index]
-                job.save("board" if name == "dialogue" else "dialogue")
-        if failure:
-            raise failure
-        return True
-    finally:
-        _extra.release()
+    job.check()
+    job.save("board")
+    draft = job.data
+    index = str(len(draft["steps"]) - 1)
+    queue = iter(("board", "dialogue"))
+
+    def operate(name):
+        part = _private(job)
+        try:
+            (board if name == "board" else dialogue)(part)
+        except Exception as error:
+            return part, error
+        return part, None
+
+    failures = []
+
+    def accept(name, result):
+        part, error = result
+        job.turn.work_keys.update(part.turn.work_keys)
+        if error:
+            failures.append(error)
+            if name == "board" and "single_board_timeout" in part.data:
+                draft["single_board_timeout"] = part.data["single_board_timeout"]
+                job.save("board")
+            return
+        if name == "dialogue":
+            for key in ("steps", "batches", "sizing_attempts", "size", "dialogue_timeouts"):
+                if key in part.data:
+                    draft[key] = part.data[key]
+        else:
+            for key in ("boards", "stage_figures", "pending_figures"):
+                if index in part.data.get(key, {}):
+                    draft.setdefault(key, {})[index] = part.data[key][index]
+        job.save("board" if name == "dialogue" else "dialogue")
+
+    run(job, lambda: next(queue, None), operate, accept)
+    if failures:
+        raise failures[0]
+    return True

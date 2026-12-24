@@ -98,7 +98,10 @@ def _inspect_projection(markup: str, settings: str) -> dict:
             while data:
                 data = data[os.write(_worker.stdin.fileno(), data):]
             assert _replies is not None
-            reply = _replies.get(timeout=14)
+            # The complete cumulative board is checked, including every math
+            # center. Give long documents a bounded budget proportional to work.
+            nodes = markup.count("data-latex=") + markup.count("data-checked-block=")
+            reply = _replies.get(timeout=min(120, 14 + nodes // 18))
             if not reply:
                 raise OSError("The board browser disconnected")
             report = json.loads(reply)

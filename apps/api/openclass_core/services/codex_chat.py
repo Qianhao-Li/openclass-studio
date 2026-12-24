@@ -33,14 +33,12 @@ from openclass_core.services.codex_app_server import CodexAppServerError, CodexT
 from openclass_core.services.history import commit_operations, current_head_commit
 from openclass_core.services.follow_up_suggestions import generate_follow_up_suggestions
 from openclass_core.services.lesson_factory import build_requirements
-from openclass_core.services.native_pi_teaching_agent import has_resumable_native_pi_teaching_task, process_native_pi_teaching_turn
 from openclass_core.services.rich_document import build_document, document_changed, looks_like_html_content, rebuild_document_from_content_json
 from openclass_core.services.source_grounded_board import SOURCE_BOARD_TOKEN_BUDGET, SourceGroundedBoardError, prepare_frozen_pdf_source_inputs, resolve_source_query_grounded_board_plan, resolve_source_grounded_board_plan
 from openclass_core.services.source_evidence_store import source_evidence_store
 from openclass_core.services.source_ingestion_service import source_local_path
 from openclass_core.services.source_structure_store import source_structure_store
 from openclass_core.services.source_retrieval_service import SourceRetrievalError, SourceRetrievalResult, source_retrieval_service
-from openclass_core.services.teaching_agent_mode import native_pi_teaching_enabled
 from openclass_core.services.turn_intent import BoardWriteDecision, board_write_decision_trace, board_write_policy_prompt, decide_board_write_action, has_explicit_document_mutation_request, pending_board_write_offer as load_pending_board_write_offer, pending_board_write_offer_after as build_pending_board_write_offer_after
 BOARD_FILE_NAME = 'board.md'
 DEFAULT_BOARD_MAX_BYTES = 2 * 1024 * 1024
@@ -855,8 +853,6 @@ def process_codex_chat_on_lesson(lesson_id: str, request: ChatRequest, *, user_i
         for event in source_access_plan.activity:
             if on_agent_activity is not None:
                 on_agent_activity(event)
-        if current_teaching_decision() is None and native_pi_teaching_enabled() and (board_state_before == 'empty' or has_resumable_native_pi_teaching_task(user_id=user_id, lesson_id=lesson_id)):
-            return process_native_pi_teaching_turn(lesson_id=lesson_id, request=request.model_copy(update={'source_query_scope': source_query_scope}), source_access_mode='none' if source_access_plan.clarification else source_access_plan.mode, source_access_refs=source_access_plan.refs, user_id=user_id, model=model_selection, on_delta=on_delta, on_activity=on_agent_activity, on_document_commit=on_document_commit, is_cancelled=is_cancelled)
         if source_access_plan.mode != 'none':
             from dataclasses import replace
             context = source_access_context(source_access_plan, owner_user_id=user_id, package_id=initial_package.id, lesson_id=lesson_id, query=request.message, is_cancelled=is_cancelled)

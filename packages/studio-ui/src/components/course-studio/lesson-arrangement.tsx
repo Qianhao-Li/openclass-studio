@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import { memo, useEffect, useRef, useState } from "react";
 import { markdownToChatHtml } from "../../lib/markdown";
 
@@ -30,6 +31,11 @@ const labels = {
     recentExcerpts: "Recent excerpts",
     partNumber: "Step",
     loadingStep: "Loading step…",
+    liveBoard: "Board draft",
+    notFinal: "Review pending",
+    retained: "Draft retained. Resume to continue from the last saved step.",
+    savingLayout: "Checking the full document and saving…",
+    draftCounts: "Board sections and exchanges are drafts until saved.",
     draftNote: "Draft for review. The saved lesson will appear on the board.",
     reviewed: "Reviewed",
     explanation: "Explanation",
@@ -68,6 +74,11 @@ const labels = {
     recentExcerpts: "最近的片段",
     partNumber: "段落",
     loadingStep: "正在读取…",
+    liveBoard: "板书草稿",
+    notFinal: "待复核",
+    retained: "草稿已保留，继续后将从上次保存的步骤接着处理。",
+    savingLayout: "正在检查整页排版并保存…",
+    draftCounts: "板书和对话的计数表示草稿进度，保存后才会写入课程。",
     draftNote: "这是待复核的草稿，保存后可在板书中查看定稿。",
     reviewed: "复核",
     explanation: "讲解",
@@ -105,6 +116,11 @@ const labels = {
     recentExcerpts: "Extraits récents",
     partNumber: "Étape",
     loadingStep: "Chargement…",
+    liveBoard: "Brouillon du tableau",
+    notFinal: "À vérifier",
+    retained: "Brouillon conservé. Reprenez à la dernière étape enregistrée.",
+    savingLayout: "Vérification de la mise en page et enregistrement…",
+    draftCounts: "Les compteurs indiquent les brouillons en attente de sauvegarde.",
     draftNote: "Brouillon en cours de vérification. Le cours enregistré apparaîtra sur le tableau.",
     reviewed: "Relu",
     explanation: "Explication",
@@ -131,12 +147,14 @@ const DraftText = memo(function DraftText({ text }: { text: string }) {
 });
 
 export function LessonArrangement({
+  packageId,
   lesson,
   repository,
   busy,
   disabled,
   onResume,
 }: {
+  packageId: string;
   lesson: string;
   repository?: string | null;
   busy: boolean;
@@ -260,6 +278,11 @@ export function LessonArrangement({
   const drafts = activeStep
     ? full?.id === job.id && full.drafts?.[0]?.number === activeStep ? full.drafts : []
     : job.drafts;
+  // A read-only projection, scoped to this board. It cannot enter the editor,
+  // undo history, exports, or the formal document before the atomic commit.
+  const previewHost = typeof document === "undefined" ? null
+    : document.getElementById("lesson-draft-" + JSON.stringify([packageId, lesson]));
+  const boardDrafts = drafts?.filter(d => d.board) ?? [];
   const paused = job.status === "paused";
   const reviewing = job.stage === "review";
   const writing = job.stage === "board";
@@ -274,6 +297,22 @@ export function LessonArrangement({
       aria-label={t("label")}
       className="mt-2 space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs text-gray-800"
     >
+      {previewHost && job.status !== "completed" && boardDrafts.length > 0 && createPortal(
+        <details open key={job.id} data-testid="live-board-draft"
+          className="border-b border-stone-200 bg-white text-gray-900">
+          <summary className="sticky top-0 z-10 cursor-pointer bg-stone-50 px-5 py-3 text-sm font-semibold">
+            {t("liveBoard")} <span className="ml-2 text-xs font-normal text-amber-800">{t("notFinal")}</span>
+            <span className="float-right font-normal tabular-nums">
+              {paused ? t("paused") : t(job.stage)} {progress}{total ? " / " + total : ""}
+            </span>
+          </summary>
+          <div className="mx-auto max-w-4xl space-y-5 px-6 py-4">
+            {boardDrafts.map(d => <article key={d.number} className="space-y-2">
+              <h4 className="text-xs font-medium text-emerald-800">{t("partNumber")} {d.number} {d.prompt}</h4>
+              <DraftText text={d.board} />
+            </article>)}
+          </div>
+        </details>, previewHost)}
       <div
         className="flex flex-wrap items-center justify-between gap-1"
         role="status"
@@ -315,6 +354,9 @@ export function LessonArrangement({
               {t("reviewed")} {job.reviewed ?? 0}
             </span>
           </div>
+          <p className="leading-5 text-gray-600">
+            {paused ? t("retained") : saving || job.stage === "saving" ? t("savingLayout") : t("draftCounts")}
+          </p>
           {!!total && !saving && (
             <progress
               value={progress}

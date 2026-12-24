@@ -955,7 +955,7 @@ def test_independent_overlap_is_isolated_and_checkpoints_ok_peer(monkeypatch, fa
         assert owner == get_ident()
         saves.append((stage, len(state["steps"]), len(state["boards"])))
     job = NS(data=state, original=NS(evidence_items=[NS(id="p1"), NS(id="p2")]),
-             check=lambda: None, save=save, turn=NS(work_keys=set()))
+             check=lambda: None, save=save, turn=NS(context=NS(owner_user_id="teacher"), work_keys=set()))
     lesson_materials.bind_units(job)
     assert lesson_pipeline.can_overlap(job)
     state["steps"][0]["kind"] = "followup"
