@@ -81,7 +81,11 @@ and + - * / only. After reading the results, submit the steps with no calculatio
                 result = work.act("calculate", calculation.model_dump())
                 observations.append({"tool": "calculate", "expression": calculation.expression, "result": result})
         else:
-            args = typed.arguments() if indexed else typed.model_dump(exclude={"calculations"} if lecture else set())
+            if lecture and getattr(work, "planned_board", None):
+                args = {"steps": [{"kind": "lecture", "prompt": typed.prompt, "answer": typed.answer,
+                                    "board_goal": work.planned_board}]}
+            else:
+                args = typed.arguments() if indexed else typed.model_dump(exclude={"calculations"} if lecture else set())
             result = work.act(name, args)
             observations.append({"tool": name, "result": result})
         if work.submission or work.stalled or len(work.calls) >= tool_calls():

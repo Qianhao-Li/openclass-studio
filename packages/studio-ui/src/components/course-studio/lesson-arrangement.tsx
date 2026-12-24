@@ -26,6 +26,7 @@ const labels = {
     batches: "Batches",
     stages: "Board steps",
     readFull: "Read full step",
+    boardParts: "Board items",
     recentExcerpts: "Recent excerpts",
     partNumber: "Step",
     loadingStep: "Loading step…",
@@ -63,6 +64,7 @@ const labels = {
     batches: "批次",
     stages: "板书",
     readFull: "查看分段全文",
+    boardParts: "板书分项",
     recentExcerpts: "最近的片段",
     partNumber: "段落",
     loadingStep: "正在读取…",
@@ -99,6 +101,7 @@ const labels = {
     batches: "Lots",
     stages: "Étapes",
     readFull: "Lire une étape en entier",
+    boardParts: "Parties du tableau",
     recentExcerpts: "Extraits récents",
     partNumber: "Étape",
     loadingStep: "Chargement…",
@@ -158,7 +161,9 @@ export function LessonArrangement({
   const [reading, setReading] = useState(false);
   const [step, setStep] = useState(0);
   const [full, setFull] = useState<Job | null>(null);
-  const activeStep = reading && step <= (job?.done ?? 0) ? step : 0;
+  const available = job?.available_steps;
+  const activeStep = reading && (available ? available.includes(step) : step <= (job?.done ?? 0)) ? step : 0;
+  const explained = job?.done;
   const jobId = job?.id;
   const written = job?.board_steps;
   const checked = job?.reviewed;
@@ -180,7 +185,7 @@ export function LessonArrangement({
         }
       });
     return () => controller.abort();
-  }, [activeStep, api, checked, jobId, lesson, phase, repository, written, loadError]);
+  }, [activeStep, api, checked, explained, jobId, lesson, phase, repository, written, loadError]);
   const [refresh, setRefresh] = useState(0);
   const sequence = useRef(0);
   const seen = useRef<string | null>(null);
@@ -301,11 +306,9 @@ export function LessonArrangement({
               {t("count")} {job.done}
               {job.total ? " / " + job.total : ""}
             </span>
+            {!available && <span>{t("batches")} {job.batches}</span>}
             <span>
-              {t("batches")} {job.batches}
-            </span>
-            <span>
-              {t("stages")} {job.board_steps}
+              {available ? t("boardParts") : t("stages")} {job.board_steps}
               {job.board_total ? " / " + job.board_total : ""}
             </span>
             <span>
@@ -316,7 +319,7 @@ export function LessonArrangement({
             <progress
               value={progress}
               max={total}
-              aria-label={t(reviewing ? "reviewed" : writing ? "stages" : "count")}
+              aria-label={t(reviewing ? "reviewed" : writing ? (available ? "boardParts" : "stages") : "count")}
               className="block h-1.5 w-full accent-emerald-700"
             />
           )}
@@ -337,8 +340,8 @@ export function LessonArrangement({
                       setStep(Number(event.target.value));
                     }}>
                     <option value={0}>{t("recentExcerpts")}</option>
-                    {Array.from({length: job.done}, (_, index) => (
-                      <option key={index} value={index + 1}>{t("partNumber")} {index + 1}</option>
+                    {(available ?? Array.from({length: job.done}, (_, i) => i + 1)).map((number) => (
+                      <option key={number} value={number}>{t("partNumber")} {number}</option>
                     ))}
                   </select>
                 </label>

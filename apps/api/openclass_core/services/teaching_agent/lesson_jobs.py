@@ -86,6 +86,18 @@ def _progress(row, state, draft_step=None):
     body = json.loads(row["body"])
     steps = body.get("steps", [])
     boards = body.get("boards", {})
+    cache = body.get("section_drafts")
+    if cache:
+        from .lesson_sections import join_boards
+
+        # Numbers belong to the teaching plan, never to worker completion order.
+        steps, boards = [], {}
+        for i, count in enumerate(cache["counts"]):
+            steps.append(cache["lectures"].get(str(i), {"prompt": "", "answer": ""}))
+            chunks = [cache["parts"][f"{i}/{j}"]["text"] for j in range(count)
+                      if f"{i}/{j}" in cache["parts"]]
+            if chunks:
+                boards[str(i)] = join_boards(chunks)
     # First and most recent exchanges have stable ordinals while further
     # batches arrive. Never project internal goals, diagnostics or programs.
     from openclass_core.services.diagram_policy import text_figure
@@ -101,6 +113,9 @@ def _progress(row, state, draft_step=None):
     indices = sorted({0, *range(max(0, len(steps) - 2), len(steps))}) if steps else []
     if boards:
         indices = sorted(set(indices) | {max(map(int, boards))})
+    if cache:
+        available = [i for i, step in enumerate(steps) if str(i) in boards or step["answer"]]
+        indices = sorted(set(available[:1] + available[-2:]))
     if draft_step is not None:
         indices = [draft_step - 1] if 1 <= draft_step <= len(steps) else []
     drafts = []
@@ -117,12 +132,13 @@ def _progress(row, state, draft_step=None):
         stage=body.get("stage", "planning"),
         skill=body.get("skill", False),
         total=body.get("total"),
-        done=len(body.get("steps", [])),
+        done=len(cache["lectures"]) if cache else len(steps),
         batches=body.get("batches", 0),
-        board_steps=len(body.get("boards", {})),
+        board_steps=len(cache["parts"]) if cache else len(boards),
         revision=row["revision"],
         drafts=drafts,
-        board_total=sum(bool(step.get("board_goal", "").strip()) for step in steps),
+        **({"available_steps": [i + 1 for i in available]} if cache else {}),
+        board_total=sum(cache["counts"]) if cache else sum(bool(step.get("board_goal", "").strip()) for step in steps),
         reviewed=min(len(steps), body.get("review_at", 0)),
         preview=[(d["prompt"] or f"M{d['number']}")[:120] + " · " + d["answer"][:240] for d in drafts[-3:]],
     )

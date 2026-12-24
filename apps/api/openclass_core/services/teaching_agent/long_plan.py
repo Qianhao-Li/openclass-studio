@@ -127,7 +127,15 @@ def targets(message, action, rows):
     return additions, changes
 
 
+class BoardPart(Input):
+    goal: str = Field(min_length=1, max_length=600, description="Exact material labels and teaching requirements for this self-contained item.")
+    evidence: list[int] = Field(default_factory=list, description="All original positions for this item, inside the parent unit.")
+    focus: bool = Field(default=False, description="The example to teach in depth.")
+    figure: bool = Field(default=False, description="Use the authorized native figure slot for this item.")
+
+
 class Unit(Input):
+    parts: list[BoardPart] = Field(default_factory=list, description="Ordered, disjoint board assignments. No new dialogues.")
     step: int = Field(ge=1, description="One-based planned dialogue step.")
     independent: bool = Field(default=False, description="Can be taught without reading another step's new board.")
     evidence: list[int] = Field(default_factory=list, description="One-based indices into verified_input.evidence.")

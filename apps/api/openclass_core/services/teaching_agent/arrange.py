@@ -352,7 +352,7 @@ def _freeze(turn, key, payload):
     return turn.load(identity)
 
 
-def stages(turn, script, adapter, document, opts, prior=(), repair=None, previous=None, positions=None):
+def stages(turn, script, adapter, document, opts, prior=(), repair=None, previous=None, positions=None, part=None):
     goals = [(i, s.board_goal.strip()) for i, s in enumerate(script.steps) if s.board_goal.strip()]
     if not goals:
         return {}
@@ -384,6 +384,7 @@ def stages(turn, script, adapter, document, opts, prior=(), repair=None, previou
         "board",
         dict(
             goals=[g for _, g in goals],
+            **({"assignment": part} if part is not None else {}),
             route="append",
             previous_stages=list(prior),
             validation_error=repair,
@@ -404,6 +405,14 @@ def stages(turn, script, adapter, document, opts, prior=(), repair=None, previou
         work.instruction = (
             "Use only the text and math teaching principles. Write only the assigned board increments."
         )
+    if part is not None:
+        work.instruction += """
+Write ONLY frozen.goals for this independent part, in the requested language. The host merges parts
+in order. Start with the original item label and a short neutral heading. Do not renumber, introduce
+a whole lesson or write neighbouring items, teaching commentary or the closing. Give complete original
+conditions and choices first, shared data, all subparts, then the requested rigorous solution and checks.
+Honor scope limits, including practice-only or hints-only directions. Use the actual source labels.
+Preserve exact math, data and diagram information. Never draw with text or symbols."""
     result = generate(turn.job, adapter, work)
     if not result:
         raise CodexAppServerError("Pi could not finish the requested board stages.")
