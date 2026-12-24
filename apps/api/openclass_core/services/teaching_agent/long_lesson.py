@@ -135,7 +135,7 @@ def _dialogue(job, adapter, work, opts):
         if units.get(str(len(prior)), {}).get("independent"):
             work.instruction += """
 This step is a standalone lecture using the assigned originals. Explain its key ideas and
-reasoning, preserving the complete problem in the board goal. A preceding board may be in
+reasoning, identifying every assigned problem and part for the board writer. A preceding board may be in
 progress. Do not rely on it, refer to it as finished or repeat its task."""
     previous_targets = {s.replace for s in prior if s.replace}
     remaining = [n for n in d["plan"].get("revisions", []) if n not in previous_targets]
