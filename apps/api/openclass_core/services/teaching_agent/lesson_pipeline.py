@@ -12,7 +12,7 @@ from threading import BoundedSemaphore, RLock
 
 from openclass_core.services.ai_call_budget import current_ai_call_budget
 
-from .budget import _limit
+from .lesson_pool import capacity
 from .lesson_materials import current_units
 
 
@@ -27,7 +27,7 @@ def can_overlap(job):
             or d["action"] != "add" or d.get("repair") or d.get("board_originals")
             or d.get("board_timeouts") or d.get("sizing_attempts") or d.get("single_board_timeout") is not None
             or d.get("plan", {}).get("revisions") or current_ai_call_budget() is not None
-            or _limit("OPENCLASS_LESSON_CONCURRENCY", 2, 2) == 1):
+            or capacity(job) == 1):
         return False
     step = d["steps"][-1]
     if (step.get("kind") != "lecture" or not step.get("board_goal", "").strip()

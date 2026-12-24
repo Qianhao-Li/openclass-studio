@@ -25,6 +25,13 @@ def limits():
     return min(_limit("OPENCLASS_LESSON_CONCURRENCY", 8, 16), account), account, shared
 
 
+def capacity(job):
+    """A user preference can lower service limits, never grant parallelism or editing."""
+    requested = getattr(getattr(job.turn, "request", None), "lesson_concurrency", None)
+    maximum = limits()[0]
+    return min(maximum, requested) if requested is not None else maximum
+
+
 def _release(owner):
     with _changed:
         _active[owner] -= 1
@@ -46,7 +53,8 @@ def run(job, ready, work, accept, stopping=None):
     """Only the invoking thread schedules, checkpoints and merges. Never queue unbounded futures."""
     context = job.turn.context
     owner = getattr(context, "actor_user_id", None) or context.owner_user_id
-    cap, account, shared = limits()
+    _, account, shared = limits()
+    cap = capacity(job)
     if stopping is None:
         stopping = Event()
     pending = {}

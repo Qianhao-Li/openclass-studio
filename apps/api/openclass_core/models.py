@@ -1786,6 +1786,7 @@ class ExternalSourceReference(BaseModel):
         return self
 
 class ChatRequest(BaseModel):
+    lesson_concurrency: int | None = Field(default=None, strict=True, ge=1, le=8, exclude_if=lambda v: v is None)
     allow_multi_node_edit: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
     _course_inputs: Any = PrivateAttr(default=None)
     board_visual_mode: Literal["proactive", "on_request"] | None = None

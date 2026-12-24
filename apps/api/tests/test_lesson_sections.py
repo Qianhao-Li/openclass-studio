@@ -259,3 +259,25 @@ def test_account_and_service_limits_and_cancelled_work_releases_slots(monkeypatc
     with pytest.raises(RuntimeError,match="version changed"):
         lesson_pool.run(job,lambda:next(pending,None),work,refuse,stopping)
     assert stopping.is_set() and not lesson_pool._active
+
+
+@pytest.mark.parametrize("choice",[None,1,2,4,8])
+def test_request_worker_limit_never_overrides_other_budgets(monkeypatch,choice):
+    from openclass_core.models import ChatRequest
+    request=ChatRequest(message="Teach",lesson_concurrency=choice)
+    assert not request.allow_multi_node_edit
+    job=_job()
+    job.turn.request=request
+    monkeypatch.setenv("OPENCLASS_LESSON_WORKERS_PER_ACCOUNT","3")
+    monkeypatch.setenv("OPENCLASS_LESSON_CONCURRENCY","8")
+    assert lesson_pool.capacity(job)==min(choice or 8,3)
+    monkeypatch.setenv("OPENCLASS_LESSON_CONCURRENCY","1")
+    assert lesson_pool.capacity(job)==1
+
+
+@pytest.mark.parametrize("choice",[0,9,False,True,3.5,"4",-1])
+def test_strict_worker_choice(choice):
+    from openclass_core.models import ChatRequest
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        ChatRequest(message="Teach",lesson_concurrency=choice)

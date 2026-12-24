@@ -431,6 +431,7 @@ function CodexLiveLoadingMessage({
 }
 
 const multiKey = "openclass.studio.multiNodeEditing";
+const limitKey = "openclass.studio.lessonConcurrency";
 function subscribeMultiNode(update: () => void) {
   window.addEventListener("storage", update);
   window.addEventListener(multiKey, update);
@@ -571,6 +572,7 @@ export function CourseStudioChatSidebar({
   onAdjustComposerHeight,
   onError,
 }: CourseStudioChatSidebarProps) {
+  const limit = useSyncExternalStore(subscribeMultiNode, () => localStorage.getItem(limitKey) ?? "auto", () => "auto");
   const multi = useSyncExternalStore(subscribeMultiNode, () => localStorage.getItem(multiKey) === "on", () => false);
   const courseBasis = useMemo(() => new Map(activeLesson.history_graph.commits.map(commit =>
     [commit.id, courseSources(commit.metadata?.course_context_sources)])), [activeLesson.history_graph.commits]);
@@ -636,6 +638,22 @@ export function CourseStudioChatSidebar({
             onSubmitChat={onSubmitChat}
             targetCommitId={targetCommitId}
           />
+          {!isPreviewMode && !readOnly && (
+            <label className="flex items-center justify-between gap-3 text-xs font-medium text-gray-800">
+              {typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")
+                ? "并行任务数" : "Parallel tasks"}
+              <select className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm"
+                value={limit} disabled={isChatBusy}
+                onChange={event => {
+                  localStorage.setItem(limitKey, event.target.value);
+                  window.dispatchEvent(new Event(multiKey));
+                }}>
+                <option value="auto">{typeof document !== "undefined" && document.documentElement.lang.startsWith("zh") ? "自动" : "Auto"}</option>
+                <option value="1">{typeof document !== "undefined" && document.documentElement.lang.startsWith("zh") ? "1（串行）" : "1 (serial)"}</option>
+                {[2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+          )}
           {!isPreviewMode && !readOnly && (
             <label className="flex items-center justify-between gap-3 text-xs font-medium text-gray-800">
               {typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")

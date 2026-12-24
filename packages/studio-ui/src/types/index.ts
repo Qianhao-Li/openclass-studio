@@ -1671,6 +1671,7 @@ export interface ChatRequestPayload {
   source_query_scope?: SourceQueryScope | null;
   interaction_mode?: ChatInteractionMode;
   allow_multi_node_edit?: boolean;
+  lesson_concurrency?: number;
   board_generation_action?: "start" | null;
   teaching_action?: "continue" | "restart" | null;
   board_task_confirmation?: "confirm" | "decline" | null;
