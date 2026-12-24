@@ -84,6 +84,31 @@ def _row(db, scope):
 
 def _progress(row, state):
     body = json.loads(row["body"])
+    steps = body.get("steps", [])
+    boards = body.get("boards", {})
+    # First and most recent exchanges have stable ordinals while further
+    # batches arrive. Never project internal goals, diagnostics or programs.
+    from openclass_core.services.diagram_policy import text_figure
+
+    def excerpt(text):
+        if not text or text_figure(text) or "board-ui-" in text:
+            return ""
+        if len(text) <= 1800:
+            return text
+        end = text.rfind("\n\n", 700, 1800)
+        return text[:end if end > 0 else 1800].rstrip() + "…"
+
+    indices = sorted({0, *range(max(0, len(steps) - 2), len(steps))}) if steps else []
+    if boards:
+        indices = sorted(set(indices) | {max(map(int, boards))})
+    drafts = []
+    for index in indices:
+        if not 0 <= index < len(steps):
+            continue
+        step = steps[index]
+        answer, board = excerpt(step["answer"]), excerpt(boards.get(str(index)))
+        if answer or board:
+            drafts.append(dict(number=index + 1, prompt=excerpt(step["prompt"])[:150], answer=answer, board=board))
     return dict(
         id=row["id"],
         status=state,
@@ -94,10 +119,10 @@ def _progress(row, state):
         batches=body.get("batches", 0),
         board_steps=len(body.get("boards", {})),
         revision=row["revision"],
-        preview=[
-            (s["prompt"] or f"M{s['replace']}")[:120] + " · " + s["answer"][:240]
-            for s in body.get("steps", [])[-3:]
-        ],
+        drafts=drafts,
+        board_total=sum(bool(step.get("board_goal", "").strip()) for step in steps),
+        reviewed=min(len(steps), body.get("review_at", 0)),
+        preview=[(d["prompt"] or f"M{d['number']}")[:120] + " · " + d["answer"][:240] for d in drafts[-3:]],
     )
 
 

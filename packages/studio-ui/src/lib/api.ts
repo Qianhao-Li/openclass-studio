@@ -1913,7 +1913,8 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       id:string; status:"running"|"pause"|"paused"|"committing"|"discard"|"completed";
       stage:"planning"|"sources"|"reading"|"dialogue"|"board"|"review"|"saving"|"completed";
       skill:boolean; total:number|null; done:number; batches:number; board_steps:number;
-      preview:string[]; revision:string;
+      preview:string[]; revision:string; board_total?:number; reviewed?:number;
+      drafts?:Array<{number:number; prompt:string; answer:string; board:string}>;
     } | null>(`${prefix}/lessons/${encodeURIComponent(lessonId)}/lesson-arrangement`,
       {method:control?"POST":"GET", cache:"no-store",signal,
        ...(control?{body:JSON.stringify(control)}:{})});

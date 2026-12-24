@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import { markdownToChatHtml } from "../../lib/markdown";
 
 import { useStudioApi } from "../../contexts/studio-api-context";
 
@@ -24,6 +25,10 @@ const labels = {
     count: "Exchanges",
     batches: "Batches",
     stages: "Board steps",
+    draftNote: "Draft for review. The saved lesson will appear on the board.",
+    reviewed: "Reviewed",
+    explanation: "Explanation",
+    boardText: "Board",
     preview: "View recent drafts",
     resume: "Resume",
     pauseAction: "Pause",
@@ -53,6 +58,10 @@ const labels = {
     count: "对话",
     batches: "批次",
     stages: "板书",
+    draftNote: "这是待复核的草稿，保存后可在板书中查看定稿。",
+    reviewed: "复核",
+    explanation: "讲解",
+    boardText: "板书",
     preview: "查看最近的草稿",
     resume: "继续编排",
     pauseAction: "暂停",
@@ -81,6 +90,10 @@ const labels = {
     count: "Échanges",
     batches: "Lots",
     stages: "Étapes",
+    draftNote: "Brouillon en cours de vérification. Le cours enregistré apparaîtra sur le tableau.",
+    reviewed: "Relu",
+    explanation: "Explication",
+    boardText: "Tableau",
     preview: "Voir le brouillon récent",
     resume: "Reprendre",
     pauseAction: "Pause",
@@ -96,6 +109,11 @@ const labels = {
 type Job = NonNullable<
   Awaited<ReturnType<ReturnType<typeof useStudioApi>["lessonArrangement"]>>
 >;
+
+const DraftText = memo(function DraftText({ text }: { text: string }) {
+  return <div className="min-w-0 overflow-x-auto break-words text-sm leading-6"
+    dangerouslySetInnerHTML={{ __html: markdownToChatHtml(text) }} />;
+});
 
 export function LessonArrangement({
   lesson,
@@ -125,6 +143,7 @@ export function LessonArrangement({
   );
   const [error, setError] = useState("");
   const [showSaved, setShowSaved] = useState(false);
+  const [reading, setReading] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const sequence = useRef(0);
   const seen = useRef<string | null>(null);
@@ -147,6 +166,8 @@ export function LessonArrangement({
         const running = Boolean(
           next && next.status !== "paused" && next.status !== "completed",
         );
+        if (next?.status === "running")
+          setAction((current) => current === "resume" ? null : current);
         if (running && next && !busy) seen.current = next.id;
         if (next?.status === "completed" && seen.current === next.id && !busy)
           setShowSaved(true);
@@ -176,6 +197,7 @@ export function LessonArrangement({
     try {
       if (kind === "resume") {
         seen.current = null;
+        setRefresh((value) => value + 1);
         await onResume(job.id + choice);
       } else {
         const next = await api.lessonArrangement(lesson, repository, {
@@ -187,13 +209,17 @@ export function LessonArrangement({
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t("error"));
     } finally {
-      setAction(null);
+      setAction((current) => current === kind ? null : current);
       setRefresh((value) => value + 1);
     }
   }
 
   if (!job || (job.status === "completed" && !showSaved)) return null;
   const paused = job.status === "paused";
+  const reviewing = job.stage === "review";
+  const writing = job.stage === "board";
+  const progress = reviewing ? job.reviewed : writing ? job.board_steps : job.done;
+  const total = writing ? job.board_total : job.total;
   const saving = job.status === "committing" || job.status === "completed";
   const button =
     "rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-medium disabled:opacity-50";
@@ -240,22 +266,38 @@ export function LessonArrangement({
             </span>
             <span>
               {t("stages")} {job.board_steps}
+              {job.board_total ? " / " + job.board_total : ""}
+            </span>
+            <span>
+              {t("reviewed")} {job.reviewed ?? 0}
             </span>
           </div>
-          {!!job.total && (
+          {!!total && !saving && (
             <progress
-              value={job.done}
-              max={job.total}
-              aria-label={t("count")}
+              value={progress}
+              max={total}
+              aria-label={t(reviewing ? "reviewed" : writing ? "stages" : "count")}
               className="block h-1.5 w-full accent-emerald-700"
             />
           )}
           {job.preview.length > 0 && (
-            <details>
+            <details onToggle={(event) => setReading(event.currentTarget.open)}>
               <summary className="cursor-pointer text-gray-600">
                 {t("preview")}
               </summary>
-              {job.preview.map((item, i) => (
+              {job.drafts?.length ? reading && (
+                <div data-testid="lesson-draft-reading" tabIndex={0}
+                  className="mt-2 max-h-[min(38vh,24rem)] space-y-3 overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white p-3">
+                  <p className="text-gray-600">{t("draftNote")}</p>
+                  {job.drafts.map((draft) => (
+                    <article key={draft.number} className="space-y-1 border-t border-gray-100 pt-2">
+                      <h4 className="break-words text-sm font-semibold">{draft.number}. {draft.prompt || t("explanation")}</h4>
+                      {draft.board && <><p className="font-medium text-gray-600">{t("boardText")}</p><DraftText text={draft.board} /></>}
+                      {draft.answer && <><p className="font-medium text-gray-600">{t("explanation")}</p><DraftText text={draft.answer} /></>}
+                    </article>
+                  ))}
+                </div>
+              ) : job.preview.map((item, i) => (
                 <div
                   key={i}
                   className="mt-1 whitespace-pre-wrap break-words border-l-2 border-gray-300 pl-2"

@@ -56,7 +56,7 @@ def _recover_generated_blocks(before, draft, issues):
     recovery = current_board_repairs()
     if recovery is None or not _source.get():
         return None
-    local_codes = {"formula_render", "visible_latex", "clipped", "covered", "overlap"}
+    local_codes = {"text_figure", "formula_render", "visible_latex", "clipped", "covered", "overlap"}
     changed = _unchanged_blocks(before, draft)
     targets = {issue.block for issue in issues
                if issue.code in local_codes and issue.block is not None and issue.block not in changed}
@@ -293,6 +293,12 @@ def review_board_change(before: BoardDocument, document: BoardDocument, *, autho
         document = repaired
         report = _inspect(document)
     issues = _render_issues(document, before, report, same)
+    if authored or _source.get():
+        from openclass_core.services.diagram_policy import FIGURE_ERROR, drawn_nodes
+
+        for index, node in enumerate(_roots(document)):
+            if index not in same and drawn_nodes(node):
+                issues.append(_issue(document, index, "text_figure", FIGURE_ERROR))
     for line, formula in missing_authored_formulas(expected_source, document):
         issues.append(BoardReviewIssue("missing_formula", "A formula in the source draft did not become a formula node.",
                                        formula[:320], source_line=line))
