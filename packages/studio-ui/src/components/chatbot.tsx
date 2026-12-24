@@ -109,8 +109,8 @@ function AgentActivityTimeline({ events, isPending }: { events: AgentActivityEve
   const summary = isPending || hasActiveEvent
     ? publicAgentActivityLabel(latestEvent.label)
     : problemCount
-      ? `${normalizedEvents.length} tasks, ${problemCount} incomplete`
-      : `${normalizedEvents.length} tasks completed`;
+      ? `${normalizedEvents.length} activities, ${problemCount} incomplete`
+      : `${normalizedEvents.length} activities`;
 
   return (
     <div className="overflow-hidden rounded-xl border border-gray-200 bg-gray-50/80">

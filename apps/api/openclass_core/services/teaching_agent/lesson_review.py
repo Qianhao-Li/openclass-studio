@@ -8,6 +8,7 @@ from pydantic import Field
 
 from openclass_core.services.codex_app_server import CodexAppServerError
 
+from openclass_core.services.diagram_policy import FIGURE_ERROR, text_figure
 from .arrange import Exchange, Script
 from .arrange_store import schedule
 from .budget import repair_rounds
@@ -26,6 +27,8 @@ def compile_skill(steps, *, complete, lang="zh"):
     for i, step in enumerate(steps):
         if step.replace:
             continue
+        if text_figure(step.prompt) or text_figure(step.answer):
+            raise ValueError(FIGURE_ERROR)
         check_text(step.prompt)
         check_text(step.answer)
         if closing:
@@ -139,6 +142,8 @@ No invented citations. Stop after acceptance."""
                 return {"error": "empty_fix"}
             if fix.board_goal and not old["board_goal"]:
                 return {"error": "no_new_board_actions_in_review"}
+            if text_figure(fix.answer):
+                return {"error": FIGURE_ERROR}
             if fix.answer:
                 try:
                     check_text(fix.answer)

@@ -794,3 +794,51 @@ def test_unsplittable_board_retry_has_a_scoped_budget_only_after_a_real_timeout(
     with long_lesson._board_budget({"board_timeouts": 1}, [1]):
         assert _pi_request_timeout_seconds() == 120
     assert current_ai_call_budget() is None
+
+
+@pytest.mark.parametrize("graphic", [
+    'root = Col([drawing, Slider($x,1,2,1)])\ndrawing = Svg([])',
+
+    "最远位置\n.───────.\n O ●───────● A",
+    "A  +-------+  B\n   |       |\n   +-------+",
+    "⣠⠴● C\n     ⣠⠴⠚⠋  ╲\n D ●    A",
+    "▼\n0━━1━━2━━3━━4",
+    "x         *\n      *   |\n   *      |\n+------------> t",
+    "年份 2023 ████\n年份 2024 ██████",
+    "~~~text\nO    |    B\n └───●───┘\n~~~",
+    r"$$\begin{array}{c}\hspace{1em}\bullet\hspace{2em}\rule{1em}{0.3pt}\hspace{2em}\circ\end{array}$$",
+])
+def test_figure_must_be_a_component_at_the_write_boundary(graphic):
+    from openclass_core.services.teaching_agent.arrange import Stages, Dialogue, Script, Exchange
+    author = _stage_writer(False, False)
+    result = author.execute("write_stages", Stages(markdown=[graphic]))
+    assert "error" in result and "OpenUI" in str(result) and author.submission is None
+    step = Exchange(prompt="Review", kind="lecture", answer=graphic)
+    assert "OpenUI" in str(Dialogue.validate_script(type("Context", (), dict(rows=[], action="add", batch_check=lambda _: None))(), Script(steps=[step])))
+
+
+@pytest.mark.parametrize("plain", [
+    "1. ____\n2. ____", "⠠⠓⠑⠇⠇⠕ ⠸⠺", "A --- B\n\nC --- D", "if (a === b) return true;",
+    "x = 1.23\ny = 2.34",
+    "| Name | Value |\n|------|-------|\n| A | 71 |", "（1）____， （2）____",
+    r"$\begin{pmatrix}1&-1\\-1&1\end{pmatrix}$", r"$x\to y,\quad x\geq 0$",
+    "1. -3, -2, -1\n2. +1, +2, +3", "x ∈ (1,5]，设 M = A ∪ B。",
+    "The program prints a line.\n```python\nprint('-------')\n```",
+    "n=1 时有一个解，n=2 时有两个解。", "A → B → C", "### 例题 3\n\n---\n\n$y=3x+1$"
+])
+def test_no_false_alarm_on_real_formulas_and_tables(plain):
+    from openclass_core.services.teaching_agent.arrange import Stages
+    assert _stage_writer(False, False).execute("write_stages", Stages(markdown=[plain])) == {"accepted": True}
+
+def test_readable_preview_preserves_the_start_and_hides_internal_work():
+    from openclass_core.services.teaching_agent.lesson_jobs import _progress
+    import json
+    data = dict(stage="board", total=7, steps=[
+        dict(prompt=f"Question {i}", answer=f"Answer {i}", board_goal="private goal")
+        for i in range(7)], boards={"0": "Given $x=1$", "1": "O ●────────● A", "2": "Second example"},
+        stage_figures={"0":{"program":"Private program"}}, review_at=1)
+    result = _progress(dict(id="test", revision="test", body=json.dumps(data)), "running")
+    assert result["board_total"] == result["done"] == 7 and result["reviewed"] == 1
+    assert [d["number"] for d in result["drafts"]] == [1, 3, 6, 7]
+    assert result["drafts"][0]["board"] == "Given $x=1$"
+    assert "private" not in str(result).lower() and "─" not in str(result)

@@ -17,6 +17,7 @@ from openclass_core.services.ridoc_v3 import RidocMessageNode, RidocV3ConflictEr
 from openclass_core.services.ridoc_workspace_store import current_branch_document
 
 from .arrange_intent import authorization, board_allowed
+from openclass_core.services.diagram_policy import FIGURE_ERROR, text_figure
 from .checkpoints import current, digest
 from .course_turn import _label, _respond
 from .runner import enabled
@@ -149,6 +150,8 @@ Otherwise leave all board_goal fields empty. Use Markdown with delimited math. E
 For board goals that introduce an exercise, hand off the entire problem, including options, data and subquestions, before any solution. Keep conversational teaching in the answer."""
 
     def validate_script(self, plan):
+        if any(text_figure(s.answer) or text_figure(s.prompt) for s in plan.steps):
+            return FIGURE_ERROR
         count = len(self.rows)
         if self.action == "order":
             if (
@@ -267,6 +270,8 @@ Do not include a separate bibliography heading in each item."""
         ):
             return {"error": "one_plain_markdown_increment_per_goal", "count": self.count}
         for index, text in enumerate(data.markdown):
+            if text_figure(text):
+                return {"error": FIGURE_ERROR, "item": index + 1}
             if "[^" not in text:
                 continue
             if not self.cite_sources:

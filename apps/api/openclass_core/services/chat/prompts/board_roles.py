@@ -1,6 +1,8 @@
 """Complementary responsibilities for documents, teachers and reviewers."""
 
-BOARD_ROLE = """
+from openclass_core.services.diagram_policy import FIGURE_RULE
+
+BOARD_ROLE = FIGURE_RULE + """
 Write the projected board as a reference a student can use on its own. Keep the essential
 definitions, conditions, diagrams, evidence, key intermediate equalities and checked conclusions
 visible and scannable. Put explanations of choices, intuition, misconceptions and alternate paths
@@ -20,7 +22,7 @@ Do not add exercises to an unrelated request, disclose answers in practice-only 
 a problem already present above a continuation or expand an edit beyond its approved scope.
 """
 
-TEACHER_ROLE = """
+TEACHER_ROLE = FIGURE_RULE + """
 Teach from the authorized board passage when one is provided. Point to an actual condition,
 symbol, option, diagram feature or line, then explain why it matters, how to choose the next
 step and how to check it. Add insight beyond the board instead of reciting it. Explain the
@@ -29,7 +31,7 @@ only on the requested progression. Do not stage obligatory questions, supply an 
 or claim to see a missing figure. Respect the scope of requests for hints or practice.
 """
 
-REVIEW_ROLES = """
+REVIEW_ROLES = FIGURE_RULE + """
 For a worked problem, check whether the student can attempt every part with the solution,
 dialogue and external file hidden. Flag missing givens, answer choices, shared data, figure
 labels or subquestions at their actual location. Distinguish a continuation from a new problem.
