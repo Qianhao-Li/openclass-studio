@@ -1907,7 +1907,7 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
     return streamRequest(path, payload, handlers, options);
   },
   lessonArrangement(lessonId: string, repositoryId?: string | null,
-      control?: {id:string; action:"pause"|"discard"}, signal?: AbortSignal) {
+      control?: {id:string; action:"pause"|"discard"}, signal?: AbortSignal, draftStep?: number) {
     const prefix = repositoryId ? `/api/repositories/${encodeURIComponent(repositoryId)}/studio` : "/api";
     return request<{
       id:string; status:"running"|"pause"|"paused"|"committing"|"discard"|"completed";
@@ -1915,7 +1915,7 @@ export function createApiClient(learningSessionId?: string, repositoryId?: strin
       skill:boolean; total:number|null; done:number; batches:number; board_steps:number;
       preview:string[]; revision:string; board_total?:number; reviewed?:number;
       drafts?:Array<{number:number; prompt:string; answer:string; board:string}>;
-    } | null>(`${prefix}/lessons/${encodeURIComponent(lessonId)}/lesson-arrangement`,
+    } | null>(`${prefix}/lessons/${encodeURIComponent(lessonId)}/lesson-arrangement${!control && draftStep ? "?draft_step=" + draftStep : ""}`,
       {method:control?"POST":"GET", cache:"no-store",signal,
        ...(control?{body:JSON.stringify(control)}:{})});
   },

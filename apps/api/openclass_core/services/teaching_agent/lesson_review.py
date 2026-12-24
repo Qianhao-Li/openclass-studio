@@ -12,6 +12,7 @@ from openclass_core.services.diagram_policy import FIGURE_ERROR, text_figure
 from .arrange import Exchange, Script
 from .arrange_store import schedule
 from .budget import repair_rounds
+from .checkpoints import digest
 from openclass_core.services.chat.prompts.board_roles import REVIEW_ROLES
 from .course_skill import guide
 from .course_skill.teaching import compile_draft, normalized
@@ -74,7 +75,7 @@ class Correction(Input):
     index: int = Field(ge=1, description="Global planned step number, not an original M number.")
     answer: str = Field(default="", max_length=16000, description="Complete replacement answer, if needed.")
     board_goal: str = Field(
-        default="", max_length=1200, description="Corrected objective only for an existing board step."
+        default="", max_length=12000, description="Corrected objective only for an existing board step."
     )
     basis: str = Field(default="", max_length=1000)
 
@@ -189,11 +190,25 @@ def _layout(job, originals):
     )
 
 
+def _review_key(rows, window, excerpts, layout, dependencies, data):
+    # Only successful verdicts are memoized, in the current job instance.
+    # A global search, a closing or a follow-up may depend on the entire course.
+    global_read = dependencies is None or any(data["steps"][n-1]["kind"] != "lecture" for n in window)
+    if global_read:
+        material = rows
+    else:
+        material = {n: rows[n-1] for n in dependencies if 0 < n <= len(rows)}
+    return digest([data["plan"], layout, window, excerpts, material])
+
+
 def review(job, adapter, opts, originals):
     """Persist inspection position and corrections. Recheck the result, including earlier changes."""
     d = job.data
     positions, layout = _layout(job, originals)
     retried = False
+    if not hasattr(job, "accepted_reviews"):
+        job.accepted_reviews = {}
+    accepted = job.accepted_reviews
     while d.get("review_at", 0) < len(d["steps"]):
         rows = []
         for i, step in enumerate(d["steps"]):
@@ -220,6 +235,13 @@ def review(job, adapter, opts, originals):
             for i in range(max(0, at - 2), min(len(rows), at + len(window) + 2))
             if i + 1 not in window
         }
+        previous = accepted.get(at)
+        if previous and not prior and not d.get("last_fixes"):
+            key, dependencies = previous
+            if key == _review_key(rows, window, context, layout, dependencies, d):
+                job.check()
+                d["review_at"] = at + len(window)
+                continue
         job.save("review")
         editor = Reviewer(job, rows, window, context, layout, **opts)
         editor.context["recheck"] = d.get("last_fixes", [])
@@ -246,6 +268,8 @@ def review(job, adapter, opts, originals):
         if not result:
             raise CodexAppServerError("Lesson review is unfinished. Resume to review this batch.")
         if result.verdict == "accept":
+            dependencies = None if set(editor.calls) & {"inspect_lesson", "find_passages"} else sorted(editor.read)
+            accepted[at] = (_review_key(rows, window, context, layout, dependencies, d), dependencies)
             d["review_at"] = at + len(window)
             if prior and d["review_at"] >= prior["end"]:
                 d.pop("review_hold", None)
@@ -273,6 +297,9 @@ def review(job, adapter, opts, originals):
             raise CodexAppServerError("Review returned no changes. Resume to retry this review.")
         d["steps"] = updates
         d["last_fixes"] = [fix.index for fix in result.fixes]
+        # A semantic correction invalidates subsequent reasoning, even if its
+        # title is unchanged. Reuse is confined to verified presentation retries.
+        accepted.clear()
         d["repairs"] = d.get("repairs", 0) + 1
         d["review_at"] = min(at, min(f.index - 1 for f in result.fixes))
         for i in redo:
@@ -364,6 +391,9 @@ def restore_lecture_count(job, adapter, opts):
     d["steps"] = result
     d["total"] = d["plan"]["additions"] = len(result)
     d["boards"] = {str(int(k) + (int(k) > index)): v for k, v in d["boards"].items() if int(k) != index}
+    # The split changes step numbers, so old source positions must not be reused.
+    d.pop("unit_map", None)
+    d.pop("source_order", None)
     d["review_at"] = min(d.get("review_at", 0), index)
     for key in ("review_hold", "last_fixes", "repairs"):
         d.pop(key, None)

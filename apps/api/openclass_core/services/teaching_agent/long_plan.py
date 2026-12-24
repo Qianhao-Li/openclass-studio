@@ -127,7 +127,14 @@ def targets(message, action, rows):
     return additions, changes
 
 
+class Unit(Input):
+    step: int = Field(ge=1, description="One-based planned dialogue step.")
+    independent: bool = Field(default=False, description="Can be taught without reading another step's new board.")
+    evidence: list[int] = Field(default_factory=list, description="One-based indices into verified_input.evidence.")
+
+
 class Outline(Input):
+    units: list[Unit] = Field(default_factory=list, description="Optional original material assignments for standalone lectures.")
     topics: list[str] = Field(min_length=1, description="Ordered learning objectives, not a list of nodes.")
     additions: int = Field(
         ge=0, description="Total NEW exchanges, counting lectures, questions and the closing."

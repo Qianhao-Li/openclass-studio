@@ -13,7 +13,7 @@ from openclass_core.services.ridoc_v3 import RidocV3ConflictError
 
 from .arrange import Dialogue, Exchange, Script, stages
 from .course_skill import REVISION, guide
-from .lesson_materials import generate
+from .lesson_materials import bind_units, current_units, generate
 from .lesson_review import compile_skill, restore_lecture_count, review
 from .long_plan import Planner, batch_size, board_frequency, targets
 
@@ -57,14 +57,25 @@ def _start(job, adapter, dialogue, opts):
     )
     if (
         d["skill"]
+        or getattr(job, "original", None) is not None
         or wanted > batch_size()
         or (d["action"] in {"revise", "mixed"} and changed is None and len(dialogue.rows) > batch_size())
     ):
         work = Planner(dialogue, (added, changed), d["skill"], **opts)
+        if getattr(job, "original", None) and d["action"] == "add":
+            work.instruction += """
+For separately teachable tasks, fill units once during planning. Give each independent
+lecture's planned step number and ALL original evidence indices it needs (1-based positions in
+verified_input.evidence, not printed page numbers). Include the complete stem, continued parts,
+options, figures, solutions and any relevant pages. A page may serve several lectures.
+Mark independent only when the lecture and its board can use the originals without any
+earlier newly-written board. Never mark a followup or summary independent. When in doubt omit
+that mapping: the writer will receive the entire selection. Do not transcribe originals into the plan."""
         result = generate(job, adapter, work)
         if not result:
             raise CodexAppServerError("Pi could not finish the lesson outline. Resume the saved assignment.")
         d["plan"] = result.model_dump(mode="json")
+        bind_units(job)
         d["total"] = result.additions + len(result.revisions)
         d["size"] = min(result.per_batch, batch_size())
     else:
@@ -113,6 +124,19 @@ def _dialogue(job, adapter, work, opts):
     prior = [Exchange.model_validate(s) for s in d["steps"]]
     total = d.get("total")
     room = min(d["size"], total - len(prior)) if total else d["size"]
+    units = current_units(job)
+    if units:
+        # Keep the next response on a single certified reading range.
+        for offset in range(room):
+            if units.get(str(len(prior) + offset), {}).get("independent"):
+                room = max(1, offset)
+                break
+        work.lesson_indices = list(range(len(prior), len(prior) + room))
+        if units.get(str(len(prior)), {}).get("independent"):
+            work.instruction += """
+This step is a standalone lecture using the assigned originals. Explain its key ideas and
+reasoning, preserving the complete problem in the board goal. A preceding board may be in
+progress. Do not rely on it, refer to it as finished or repeat its task."""
     previous_targets = {s.replace for s in prior if s.replace}
     remaining = [n for n in d["plan"].get("revisions", []) if n not in previous_targets]
     required = []
@@ -246,7 +270,15 @@ def _boards(job, adapter, document, opts):
     while missing:
         repair = d.get("repair")
         size = min(d["size"], d.get("board_batch_size", d["size"]))
+        originals = d.get("board_originals", {})
         indices = [repair["index"]] if repair else missing[:size]
+        if not repair:
+            # Keep a reviewed source independently patchable even when several
+            # different lecture goals were corrected in the same review.
+            for offset, i in enumerate(indices):
+                if len(originals.get(str(i), "")) >= 2000:
+                    indices = indices[:max(1, offset)]
+                    break
         job.save("board")
         _notify(job, opts["activity"])
         selected = Script(steps=[Exchange.model_validate(d["steps"][i]) for i in indices])
@@ -255,7 +287,7 @@ def _boards(job, adapter, document, opts):
         try:
             with _board_budget(d, indices):
                 increments = stages(
-                    job.turn, selected, adapter, document, opts, prior=earlier[-2:], repair=repair, previous=previous
+                    job.turn, selected, adapter, document, opts, prior=earlier[-2:], repair=repair, previous=previous, positions=indices
                 )
         except RuntimeError as exc:
             if len(indices) == 1 and type(exc) is RuntimeError and isinstance(exc.__cause__, subprocess.TimeoutExpired):
@@ -278,6 +310,8 @@ def _boards(job, adapter, document, opts):
 
 def compose(job, adapter, document, activity, cancelled):
     d = job.data
+    from .lesson_pipeline import overlap, synchronized
+    activity = synchronized(activity)
     opts = dict(activity=activity, cancelled=cancelled)
 
     def writer():
@@ -293,6 +327,10 @@ def compose(job, adapter, document, activity, cancelled):
     while True:
         job.check()
         if d["board"]:
+            if overlap(job, lambda part: _boards(part, adapter, document, opts),
+                       lambda part: _dialogue(part, adapter, writer(), opts)):
+                _notify(job, activity)
+                continue
             _boards(job, adapter, document, opts)
         if d.get("total") is not None and len(d["steps"]) == d["total"]:
             break
@@ -301,7 +339,7 @@ def compose(job, adapter, document, activity, cancelled):
         _dialogue(job, adapter, writer(), opts)
     if restore_lecture_count(job, adapter, opts):
         _boards(job, adapter, document, opts)
-    if d["skill"] or d["batches"] > 1:
+    if d["skill"] or d["batches"] > 1 or getattr(job, "original", None):
         while not review(job, adapter, opts, course.rows):
             _boards(job, adapter, document, opts)
     script = Script.model_validate(dict(steps=d["steps"], order=d.get("order", [])))
