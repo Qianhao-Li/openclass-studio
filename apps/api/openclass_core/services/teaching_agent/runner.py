@@ -44,8 +44,21 @@ def _submit_typed(adapter, work, payload, instructions, options, *, lecture):
     """Source-backed creation: avoid double JSON encoding without skipping tool validation."""
     name = "arrange_dialogue" if lecture else "write_stages"
     schema = work.source_schema if lecture else work.tools[name][0]
-    if lecture:
+    indexed = lecture and getattr(work, "indexed_lecture", False)
+    if indexed:
+        schema = work.indexed_schema
+        instructions = (instructions.replace(work.goal_rules, "\n")
+                        .replace(work.full_handoff, work.indexed_handoff)
+                        .replace("board_goals", "board_items").replace("board_goal", "board_items"))
+        # Earlier full handoffs can teach the model to copy whole pages. Keep all
+        # visible explanations and the original job untouched, including on resume.
+        payload["recent_steps"] = [
+            {k: v for k, v in step.items() if k != "board_goal"}
+            for step in payload.get("recent_steps", ())
+        ]
+    elif lecture:
         instructions = instructions.replace(work.full_handoff, work.source_handoff)
+    if lecture:
         instructions += """
 For arithmetic checks, submit calculations with no steps. Use decimal numbers, parentheses
 and + - * / only. After reading the results, submit the steps with no calculations."""
@@ -68,7 +81,7 @@ and + - * / only. After reading the results, submit the steps with no calculatio
                 result = work.act("calculate", calculation.model_dump())
                 observations.append({"tool": "calculate", "expression": calculation.expression, "result": result})
         else:
-            args = typed.model_dump(exclude={"calculations"} if lecture else set())
+            args = typed.arguments() if indexed else typed.model_dump(exclude={"calculations"} if lecture else set())
             result = work.act(name, args)
             observations.append({"tool": name, "result": result})
         if work.submission or work.stalled or len(work.calls) >= tool_calls():
