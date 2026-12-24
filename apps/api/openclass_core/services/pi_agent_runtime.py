@@ -592,10 +592,12 @@ def _validated_service_tier(provider: str, service_tier: str | None) -> str | No
 def _pi_request_timeout_seconds(*, long_running: bool = False) -> int | None:
     raw = (os.getenv('OPENCLASS_PI_REQUEST_TIMEOUT_SECONDS') or '').strip()
     from .ai_call_budget import current_ai_call_budget
-    budget = current_ai_call_budget() if long_running else None
+    budget = current_ai_call_budget()
     if not raw and long_running:
         return max(1, int(budget.remaining_seconds())) if budget is not None else None
     if not raw:
+        if budget is not None:
+            return min(1800, max(1, int(budget.remaining_seconds())))
         return PI_REQUEST_TIMEOUT_SECONDS
     try:
         timeout = int(raw)
