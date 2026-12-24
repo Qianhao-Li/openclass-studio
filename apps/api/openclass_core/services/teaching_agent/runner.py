@@ -40,24 +40,40 @@ For unresolved report only confirmed, uncorrected material errors with their loc
 Use empty related_findings if there are no findings or no passages. Never claim persistence or broader access."""
 
 
-def _submit_board(adapter, work, payload, instructions, options):
-    """A source-backed writer with exactly one legal output needs no tool selector."""
-    schema = work.tools["write_stages"][0]
+def _submit_typed(adapter, work, payload, instructions, options, *, lecture):
+    """Source-backed creation: avoid double JSON encoding without skipping tool validation."""
+    name = "arrange_dialogue" if lecture else "write_stages"
+    schema = work.source_schema if lecture else work.tools[name][0]
+    if lecture:
+        instructions = instructions.replace(work.full_handoff, work.source_handoff)
+        instructions += """
+For arithmetic checks, submit calculations with no steps. Use decimal numbers, parentheses
+and + - * / only. After reading the results, submit the steps with no calculations."""
+    instructions += (
+        f"\nReturn the {name} arguments directly as the specified object. Use normal Unicode, "
+        "not a second JSON string or a tool-call envelope. Preserve all proofs, figures and references."
+    )
+    observations = []
     for _ in range(model_calls()):
         work.guard()
         work.provider_calls += 1
         response = adapter.parse_structured(
-            schema=schema, system_prompt=instructions +
-            "\nReturn the write_stages arguments directly as the specified object. Use normal Unicode, "
-            "not a second JSON string or a tool-call envelope. Preserve all proofs, figures and references.",
+            schema=schema, system_prompt=instructions,
             user_prompt=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
             allow_live_web_search=False, **options,
         )
         typed = schema.model_validate(response.output_parsed)
-        result = work.act("write_stages", typed.model_dump())
-        if work.submission or work.stalled:
+        if lecture and typed.calculations:
+            for calculation in typed.calculations:
+                result = work.act("calculate", calculation.model_dump())
+                observations.append({"tool": "calculate", "expression": calculation.expression, "result": result})
+        else:
+            args = typed.model_dump(exclude={"calculations"} if lecture else set())
+            result = work.act(name, args)
+            observations.append({"tool": name, "result": result})
+        if work.submission or work.stalled or len(work.calls) >= tool_calls():
             break
-        payload["observations"] = [{"tool":"write_stages", "result":result}]
+        payload["observations"] = observations[-tool_calls():]
     work.guard()
     return work.submission
 
@@ -75,9 +91,11 @@ def _execute(adapter, work: Workspace, *, original_input=None, images=None, sour
         options.update(image_inputs=images, preserve_image_bytes=True)
     if source_delivery is not None:
         options["source_delivery"] = source_delivery
-    if (original_input is not None and getattr(adapter, "native_teaching", False) is True
-            and list(work.tools) == ["write_stages"]):
-        return _submit_board(adapter, work, payload, instructions, options)
+    if original_input is not None and getattr(adapter, "native_teaching", False) is True:
+        lecture = (set(work.tools) == {"calculate", "arrange_dialogue"}
+                   and getattr(work, "action", None) == "add" and hasattr(work, "source_schema"))
+        if lecture or list(work.tools) == ["write_stages"]:
+            return _submit_typed(adapter, work, payload, instructions, options, lecture=lecture)
     transcript = []
     payload.update(tools=work.definitions(), observations=transcript)
     for _ in range(model_calls()):

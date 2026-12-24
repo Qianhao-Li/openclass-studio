@@ -1072,7 +1072,7 @@ def test_parallel_lesson_preserves_all_21_tasks_originals_answers_and_replay(pai
     from openclass_core.services.source_content_contract import SourceReadResult, issue_read_receipt
     from openclass_core.services.original_source_delivery import original_batch, validate_original_source_call
     from openclass_core.services.teaching_agent import lesson_materials
-    from openclass_core.services.teaching_agent.arrange import Stages
+    from openclass_core.services.teaching_agent.arrange import LectureBatch, Stages
     from openclass_core.services.teaching_agent.runner import Step
     from test_teaching_workspace import Script
 
@@ -1117,14 +1117,15 @@ def test_parallel_lesson_preserves_all_21_tasks_originals_answers_and_replay(pai
             md = "\n\n".join(originals[i-1] + " We add one, so $" + f"{i}+1={i+1}$." for i in groups[group-1])
             result = Stages(markdown=[md])
         else:
-            assert args["schema"] is Step
-            tools = {x["name"] for x in prompt["tools"]}
+            assert args["schema"] in (Step, LectureBatch)
+            tools = {x["name"] for x in prompt.get("tools", [])}
             if "plan_lesson" in tools:
                 assert len(ids) == 26
                 name, params = _plan(5, size=1)
                 params["units"] = [dict(step=j, evidence=[*numbers, 21+j], independent=True)
                                    for j, numbers in enumerate(groups, 1)]
-            elif "arrange_dialogue" in tools:
+            elif args["schema"] is LectureBatch:
+                assert "tools" not in prompt
                 i = prompt["next_step"]
                 if i == 2:
                     gate.wait()
@@ -1140,7 +1141,8 @@ def test_parallel_lesson_preserves_all_21_tasks_originals_answers_and_replay(pai
                 assert "review_lesson" in tools and len(ids) == 26
                 assert "Correct result 22" in json.dumps(prompt["scope"])
                 name, params = _accept()
-            result = Step(tool=name, arguments_json=json.dumps(params))
+            result = (LectureBatch(**params) if name == "arrange_dialogue"
+                      else Step(tool=name, arguments_json=json.dumps(params)))
         return SimpleNamespace(output_parsed=result, activity=[])
     monkeypatch.setattr(Script, "parse_structured", model)
     monkeypatch.setattr(Script, "native_teaching", True, raising=False)
@@ -1154,3 +1156,57 @@ def test_parallel_lesson_preserves_all_21_tasks_originals_answers_and_replay(pai
     positions = [text.index(item) for item in originals[:21]]
     assert positions == sorted(positions)
     assert [node.kind for node in _path(pair)][-9:] == list("MCMCMCMCM")
+
+
+def test_source_lecture_keeps_math_tools_and_does_not_transcribe_the_board_twice(pair):
+    from types import SimpleNamespace
+    from openclass_core.services.teaching_agent import runner
+    from openclass_core.services.teaching_agent.arrange import LectureBatch, Dialogue
+    from openclass_core.services.teaching_agent.checkpoints import Turn
+    from openclass_core.services.chat.prompts.board_roles import BOARD_ROLE
+
+    turn = Turn(*_scope(pair))
+    work = Dialogue(turn, "add", True)
+    work.batch_check = lambda plan: "exactly one lecture" if len(plan.steps) != 1 else None
+    calls = []
+    class Provider:
+        native_teaching = True
+        def parse_structured(self, **kw):
+            assert kw["schema"] is LectureBatch
+            assert "arguments_json" not in kw["user_prompt"]
+            assert "hand off the entire problem" not in kw["system_prompt"]
+            assert "complete reader-facing exercise" in kw["system_prompt"]
+            calls.append(json.loads(kw["user_prompt"]))
+            if len(calls)==1:
+                return SimpleNamespace(output_parsed=LectureBatch(calculations=[dict(expression="2+3")]))
+            assert "5" in str(calls[-1]["observations"])
+            return SimpleNamespace(output_parsed=LectureBatch(steps=[dict(
+                kind="lecture", prompt="Adding vectors", answer="Why does $2+3=5$ hold?",
+                board_goal="Give the complete first task and proof using the verified original.")]))
+    result = runner.run(Provider(), work, original_input={"evidence": [{"id":"one"}]})
+    assert work.calls == ["calculate","arrange_dialogue"]
+    assert result.steps[0].answer == "Why does $2+3=5$ hold?"
+    assert "self-contained problem statement" in BOARD_ROLE and "subquestion" in BOARD_ROLE
+    assert "hand off the entire problem" in work.instruction
+
+
+def test_source_lecture_still_rejects_incomplete_or_unrequested_work(pair):
+    from types import SimpleNamespace
+    from openclass_core.services.teaching_agent import runner
+    from openclass_core.services.teaching_agent.arrange import LectureBatch, Dialogue
+    from openclass_core.services.teaching_agent.checkpoints import Turn
+    work = Dialogue(Turn(*_scope(pair)), "add", False)
+    work.batch_check = lambda plan: "no_board_permission" if any(s.board_goal for s in plan.steps) else None
+    attempts = []
+    class Provider:
+        native_teaching=True
+        def parse_structured(self, **kw):
+            attempts.append(json.loads(kw["user_prompt"]))
+            step=dict(kind="lecture",prompt="Exercise",answer="Actual explanation.")
+            if len(attempts)==1:
+                step["board_goal"]="New board"
+            else:
+                assert "no_board_permission" in str(attempts[-1]["observations"])
+            return SimpleNamespace(output_parsed=LectureBatch(steps=[step]))
+    result=runner.run(Provider(),work,original_input={"evidence":[{"id":"one"}]})
+    assert len(attempts)==2 and not result.steps[0].board_goal
