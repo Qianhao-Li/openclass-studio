@@ -19,6 +19,7 @@ from openclass_core.services.ridoc_workspace_store import current_branch_documen
 from .arrange_intent import authorization, board_allowed
 from openclass_core.services.diagram_policy import FIGURE_ERROR, text_figure
 from .checkpoints import current, digest
+from .lesson_math import normalize_generated_math, repair_excerpt
 from .course_turn import _label, _respond
 from .runner import enabled
 from .workspace import Calculate, Input, Workspace
@@ -413,10 +414,18 @@ a whole lesson or write neighbouring items, teaching commentary or the closing. 
 conditions and choices first, shared data, all subparts, then the requested rigorous solution and checks.
 Honor scope limits, including practice-only or hints-only directions. Use the actual source labels.
 Preserve exact math, data and diagram information. Never draw with text or symbols."""
+    if (repair and previous and len(goals) == len(previous) == 1
+            and {x.get("code") for x in repair.get("issues", [])} == {"visible_latex"}):
+        # Reuse the exact already submitted text. Review and full-board rendering
+        # still run, including after a paused job is reopened on a newer release.
+        work.guard()
+        normalized = normalize_generated_math(previous[0])
+        if normalized != previous[0]:
+            return {goals[0][0]: normalized}
     result = generate(turn.job, adapter, work)
     if not result:
         raise CodexAppServerError("Pi could not finish the requested board stages.")
-    return {i: text for (i, _), text in zip(goals, result.markdown, strict=True)}
+    return {i: normalize_generated_math(text) for (i, _), text in zip(goals, result.markdown, strict=True)}
 
 
 def execute(request, gate, *, active_interaction, activity, cancelled):
@@ -463,6 +472,9 @@ def execute(request, gate, *, active_interaction, activity, cancelled):
     from .lesson_materials import resolve
 
     resolve(job, scoped, gate.adapter, activity, cancelled)
+    if getattr(job, "original", None):
+        from .lesson_pages import LessonPages
+        job.pdf_pages = LessonPages(job, model)
     _freeze(
         turn,
         "dialogue",
@@ -496,7 +508,7 @@ def execute(request, gate, *, active_interaction, activity, cancelled):
             for issue in error.issues[:12]:
                 # A full-board render can include other increments. Never hand
                 # off another step's content in the writer's repair instruction.
-                excerpt = issue.excerpt if issue.excerpt and issue.excerpt in rejected else ""
+                excerpt = repair_excerpt(rejected, issue.excerpt)
                 issues.append(dict(code=issue.code, detail=issue.detail[:240], excerpt=excerpt[:320]))
             data["repair"] = dict(index=index, message=str(error)[:300], draft=rejected, issues=issues)
             # Replay any dependent review, including earlier readers. Exact

@@ -2480,6 +2480,30 @@
       "facade": false
     },
     {
+      "path": "apps/api/openclass_core/services/teaching_agent/arrange.py",
+      "sha256": "311978543e2172f5b1c7aa643cf98e2d19b7ad3440ababce465eba40df09abf7",
+      "source": "apps/api/app/services/teaching_agent/arrange.py",
+      "facade": true
+    },
+    {
+      "path": "apps/api/openclass_core/services/teaching_agent/lesson_materials.py",
+      "sha256": "b4902c7817f6120bcde357204c6bb39aea5364ffa30e3bbaa843b0470f5474f0",
+      "source": "apps/api/app/services/teaching_agent/lesson_materials.py",
+      "facade": true
+    },
+    {
+      "path": "apps/api/openclass_core/services/teaching_agent/lesson_math.py",
+      "sha256": "8c3848c5d2360ca9c893da602a5d313b30bd6d52555fd374fa0be61cc04f2261",
+      "source": "apps/api/app/services/teaching_agent/lesson_math.py",
+      "facade": true
+    },
+    {
+      "path": "apps/api/openclass_core/services/teaching_agent/lesson_pages.py",
+      "sha256": "fda10bf56d08d3fee5a4fc54eec422e9ce8b93e13940e0aee70691b2a1891f58",
+      "source": "apps/api/app/services/teaching_agent/lesson_pages.py",
+      "facade": true
+    },
+    {
       "path": "apps/api/openclass_core/services/teaching_agent/lesson_pipeline.py",
       "sha256": "c70e56c05c324475752e2668879758c95b61314aca54ad7218166515006e55b9",
       "source": "apps/api/app/services/teaching_agent/lesson_pipeline.py",
