@@ -125,6 +125,7 @@ def _dialogue(job, adapter, work, opts):
     total = d.get("total")
     room = min(d["size"], total - len(prior)) if total else d["size"]
     units = current_units(job)
+    work.indexed_lecture = False
     if units:
         # Keep the next response on a single certified reading range.
         for offset in range(room):
@@ -133,6 +134,8 @@ def _dialogue(job, adapter, work, opts):
                 break
         work.lesson_indices = list(range(len(prior), len(prior) + room))
         if units.get(str(len(prior)), {}).get("independent"):
+            # Only use source locations for a single independent addition on a new course.
+            work.indexed_lecture = bool(d["board"] and not work.rows and room == 1 and d["action"] == "add")
             work.instruction += """
 This step is a standalone lecture using the assigned originals. Explain its key ideas and
 reasoning, identifying every assigned problem and part for the board writer. A preceding board may be in

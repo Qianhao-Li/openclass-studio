@@ -1072,7 +1072,7 @@ def test_parallel_lesson_preserves_all_21_tasks_originals_answers_and_replay(pai
     from openclass_core.services.source_content_contract import SourceReadResult, issue_read_receipt
     from openclass_core.services.original_source_delivery import original_batch, validate_original_source_call
     from openclass_core.services.teaching_agent import lesson_materials
-    from openclass_core.services.teaching_agent.arrange import LectureBatch, Stages
+    from openclass_core.services.teaching_agent.arrange import IndexedLectureBatch, LectureBatch, Stages
     from openclass_core.services.teaching_agent.runner import Step
     from test_teaching_workspace import Script
 
@@ -1117,16 +1117,17 @@ def test_parallel_lesson_preserves_all_21_tasks_originals_answers_and_replay(pai
             md = "\n\n".join(originals[i-1] + " We add one, so $" + f"{i}+1={i+1}$." for i in groups[group-1])
             result = Stages(markdown=[md])
         else:
-            assert args["schema"] in (Step, LectureBatch)
+            assert args["schema"] in (Step, LectureBatch, IndexedLectureBatch)
             tools = {x["name"] for x in prompt.get("tools", [])}
             if "plan_lesson" in tools:
                 assert len(ids) == 26
                 name, params = _plan(5, size=1)
                 params["units"] = [dict(step=j, evidence=[*numbers, 21+j], independent=True)
                                    for j, numbers in enumerate(groups, 1)]
-            elif args["schema"] is LectureBatch:
+            elif args["schema"] in (LectureBatch, IndexedLectureBatch):
                 assert "tools" not in prompt
                 i = prompt["next_step"]
+                assert args["schema"] is (LectureBatch if i == 5 else IndexedLectureBatch)
                 if i == 2:
                     gate.wait()
                 if i == 5:
@@ -1135,13 +1136,13 @@ def test_parallel_lesson_preserves_all_21_tasks_originals_answers_and_replay(pai
                 else:
                     assert ids == [f"unit_{n}" for n in groups[i-1]] + [f"unit_{21+i}"]
                     data = dict(prompt=f"Example {i}", kind="lecture", answer=f"Section {i} compares adjacent values.",
-                                board_goal=f"Write all exercises from section {i}")
+                                board_items=[dict(location=f"Write all exercises from section {i}")])
                 name, params = "arrange_dialogue", {"steps":[data]}
             else:
                 assert "review_lesson" in tools and len(ids) == 26
                 assert "Correct result 22" in json.dumps(prompt["scope"])
                 name, params = _accept()
-            result = (LectureBatch(**params) if name == "arrange_dialogue"
+            result = (args["schema"](**params) if name == "arrange_dialogue"
                       else Step(tool=name, arguments_json=json.dumps(params)))
         return SimpleNamespace(output_parsed=result, activity=[])
     monkeypatch.setattr(Script, "parse_structured", model)
@@ -1210,3 +1211,60 @@ def test_source_lecture_still_rejects_incomplete_or_unrequested_work(pair):
             return SimpleNamespace(output_parsed=LectureBatch(steps=[step]))
     result=runner.run(Provider(),work,original_input={"evidence":[{"id":"one"}]})
     assert len(attempts)==2 and not result.steps[0].board_goal
+
+
+def test_indexed_lecture_handoff_is_only_locations_and_specific_constraints(pair, monkeypatch):
+    from types import SimpleNamespace
+    from openclass_core.services.teaching_agent import runner, long_lesson
+    from openclass_core.services.teaching_agent.arrange import Dialogue, IndexedLectureBatch
+    from openclass_core.services.teaching_agent.checkpoints import Turn
+
+    answer = "The unequal group widths make a difference. " * 160
+    material = {"evidence":[{"id":"stem", "text":"The complete statement. " * 600},{"id":"solution"}]}
+    old_goal = "a previously transcribed board " * 300
+    original = dict(kind="lecture",prompt="Previous topic",answer="Past lesson",board_goal=old_goal)
+    data = dict(steps=[original], plan=dict(topics=["first","statistics"],additions=2,revisions=[]),
+                action="add", total=2, size=1, board=True, skill=False, batches=1, boards={"0":"First board"},
+                message="Explain 17; give all problems 11 through 17 with complete proofs and sources.")
+    job = SimpleNamespace(data=data, check=lambda:None, save=lambda phase:None)
+    work = Dialogue(Turn(*_scope(pair)), "add", True)
+    seen = []
+    class Provider:
+        native_teaching=True
+        def parse_structured(self, **kw):
+            assert kw["schema"] is IndexedLectureBatch
+            assert "board_goal" not in kw["system_prompt"]
+            assert "board_items" in kw["system_prompt"]
+            payload=json.loads(kw["user_prompt"])
+            assert payload["verified_input"]==material and payload["goal"]==data["message"]
+            assert old_goal not in kw["user_prompt"]
+            assert payload["recent_steps"][0]["answer"]=="Past lesson"
+            seen.append(payload)
+            if len(seen)==1:
+                return SimpleNamespace(output_parsed=IndexedLectureBatch(calculations=[dict(expression="40+60")]))
+            assert "100" in str(payload["observations"])
+            return SimpleNamespace(output_parsed=IndexedLectureBatch(steps=[dict(
+                kind="lecture",prompt="Statistics",answer=answer,
+                board_items=[dict(location="Q11–16 pp.3–4",requirements="Include all parts."),
+                             dict(location="Q17 p.4, pp.15–16",requirements="Compare the three weighted variances.")])]))
+    monkeypatch.setattr(long_lesson,"current_units",lambda j:{"1":{"independent":True}})
+    monkeypatch.setattr(long_lesson,"generate",lambda j,a,w:runner.run(a,w,original_input=material))
+    long_lesson._dialogue(job,Provider(),work,{})
+    assert len(seen)==2 and data["steps"][0]["board_goal"]==old_goal
+    result=data["steps"][1]
+    assert result["answer"]==answer and "board_items" not in result
+    goal=result["board_goal"]
+    assert "Q11–16" in goal and "Q17" in goal and "three weighted variances" in goal
+    assert answer not in goal and len(goal)<400
+
+
+def test_indexed_script_cannot_embed_whole_board_or_mutate_history():
+    from pydantic import ValidationError
+    from openclass_core.services.teaching_agent.arrange import IndexedLectureBatch
+    sample=dict(kind="lecture",prompt="A",answer="Reasoning")
+    with pytest.raises(ValidationError):
+        IndexedLectureBatch(steps=[dict(sample,board_goal="x"*10627)])
+    with pytest.raises(ValidationError):
+        IndexedLectureBatch(steps=[dict(sample,board_items=[dict(location="x"*10627)])])
+    parsed=IndexedLectureBatch(steps=[dict(sample,board_items=[])])
+    assert parsed.arguments()["steps"][0]["board_goal"]==""

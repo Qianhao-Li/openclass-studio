@@ -24,7 +24,7 @@ from .runner import enabled
 from .workspace import Calculate, Input, Workspace
 
 
-class Exchange(Input):
+class ExchangeText(Input):
     replace: int = Field(default=0, ge=0, description="1-based original M number to revise, 0 for new.")
     after: int | None = Field(
         default=None,
@@ -41,6 +41,9 @@ class Exchange(Input):
         max_length=1000,
         description="Skill followup only: short exact excerpt from this lecture or a preceding answer in the same section.",
     )
+
+
+class Exchange(ExchangeText):
     board_goal: str = Field(
         default="",
         max_length=12000,
@@ -65,6 +68,33 @@ class LectureBatch(Script):
         default_factory=list, max_length=12,
         description="If exact arithmetic is needed first, submit expressions only and wait for results.",
     )
+
+
+class BoardItem(Input):
+    location: str = Field(
+        min_length=1, max_length=180, pattern=r"\S",
+        description="Source task, part, table, figure or heading and page labels only.",
+    )
+    requirements: str = Field(default="", max_length=450, description="Specific user constraints or method for this item only.")
+
+
+class IndexedExchange(ExchangeText):
+    board_items: list[BoardItem] = Field(default_factory=list, description="Locations only. Empty when no new board is requested.")
+
+
+class IndexedLectureBatch(LectureBatch):
+    """The board writer already receives its own verified copy of all assigned pages."""
+    steps: list[IndexedExchange] = Field(default_factory=list)
+
+    def arguments(self):
+        args = self.model_dump(exclude={"calculations"})
+        for step in args["steps"]:
+            items = step.pop("board_items")
+            step["board_goal"] = "\n".join(
+                " ".join(filter(None, (item["location"].strip(), item["requirements"].strip())))
+                for item in items
+            ).strip()
+        return args
 
 
 class Stages(Input):
@@ -109,6 +139,18 @@ def authored(node):
 
 class Dialogue(Workspace):
     source_schema = LectureBatch
+    indexed_schema = IndexedLectureBatch
+    indexed_handoff = """Write the complete student-facing lecture in answer, with reasoning and misconceptions.
+The board writer receives the actual original pages and is responsible for the full, self-contained
+statement, options, data, figures, subquestions and, when requested, full solutions with checks for every assigned problem.
+For board_items give only short source locations for ALL assigned tasks, including those outside
+the spoken example. List exact numbers, parts, page and diagram labels. In requirements include
+only special instructions, scope, practice or hints restrictions and method choices the writer needs.
+Never draft the board, copy a statement or solve a problem in these internal routing fields.
+Omit board_items if this turn needs no new board content. One nonempty list counts as one board change."""
+    goal_rules = """If board_requested, give a self-contained board_goal
+with exact facts and notation at each significant step that needs NEW board material, in lesson language.
+Otherwise leave all board_goal fields empty. """
     full_handoff = """For board goals that introduce an exercise, hand off the entire problem, including options, data and subquestions, before any solution. Keep conversational teaching in the answer."""
     source_handoff = """The authorized board writer will receive the actual verified material.
 Give precise source locations, task numbers, all required parts and figure references in board_goal.
@@ -159,9 +201,9 @@ For mixed include BOTH. For order, give the complete new order without inventing
 Use read_passages to read relevant original exchanges by number, following next_offset.
 For additions use replace=0, after=null for the end. Multiple additions with the same anchor stay in list order.
 For revisions use replace=<original M number>, after=null, prompt="" to keep the question.
-Only explicitly authored questions can be rewritten. If board_requested, give a self-contained board_goal
-with exact facts and notation at each significant step that needs NEW board material, in lesson language.
-Otherwise leave all board_goal fields empty. Use Markdown with delimited math. Each step is a separate node.""" + TEACHER_ROLE + self.full_handoff
+Only explicitly authored questions can be rewritten. """ + self.goal_rules + (
+            "Use Markdown with delimited math. Each step is a separate node." + TEACHER_ROLE + self.full_handoff
+        )
 
     def validate_script(self, plan):
         if any(text_figure(s.answer) or text_figure(s.prompt) for s in plan.steps):
