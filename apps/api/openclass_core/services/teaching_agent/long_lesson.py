@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import time
+from contextlib import nullcontext
 
 from openclass_core.models import AgentActivityEvent
 from openclass_core.services.codex_app_server import CodexAppServerError
@@ -226,6 +229,17 @@ Do not use the offline file format or shell. When requested, provide brief board
     job.save("dialogue")
 
 
+def _board_budget(data, indices):
+    """Give one unsplittable recovery a bounded deadline. Respect tighter outer limits."""
+    from openclass_core.services.ai_call_budget import AICallBudget, bind_ai_call_budget, current_ai_call_budget
+
+    if (len(indices) != 1 or current_ai_call_budget() is not None
+            or os.getenv("OPENCLASS_PI_REQUEST_TIMEOUT_SECONDS", "").strip()
+            or not (data.get("board_timeouts") or data.get("single_board_timeout") == indices[0])):
+        return nullcontext()
+    return bind_ai_call_budget(AICallBudget(time.monotonic() + 1200, 32000, 256000))
+
+
 def _boards(job, adapter, document, opts):
     d = job.data
     missing = [i for i, s in enumerate(d["steps"]) if s["board_goal"].strip() and str(i) not in d["boards"]]
@@ -239,13 +253,21 @@ def _boards(job, adapter, document, opts):
         earlier = [d["boards"][k][-1000:] for k in sorted(d["boards"], key=int) if int(k) < indices[0]]
         previous = [d.get("board_originals", {}).get(str(i), "") for i in indices]
         try:
-            increments = stages(
-                job.turn, selected, adapter, document, opts, prior=earlier[-2:], repair=repair, previous=previous
-            )
+            with _board_budget(d, indices):
+                increments = stages(
+                    job.turn, selected, adapter, document, opts, prior=earlier[-2:], repair=repair, previous=previous
+                )
         except RuntimeError as exc:
+            if len(indices) == 1 and type(exc) is RuntimeError and isinstance(exc.__cause__, subprocess.TimeoutExpired):
+                job.check()
+                d["single_board_timeout"] = indices[0]
+                job.save("board")
+                raise
             if _shrink_timed_out_batch(job, exc, len(indices), "board"):
                 continue
             raise
+        if d.get("single_board_timeout") in indices:
+            d.pop("single_board_timeout", None)
         for i in indices:
             d.get("board_originals", {}).pop(str(i), None)
         d.pop("repair", None)

@@ -759,3 +759,38 @@ def test_rejected_local_edits_leave_no_partial_submission(edits):
     submit = writer.tools["write_stages"][0]
     result = writer.execute("write_stages", submit(edits=[dict(old=a, new=b) for a, b in edits]))
     assert result.get("error") and writer.submission is None
+
+
+def test_unsplittable_board_retry_has_a_scoped_budget_only_after_a_real_timeout(monkeypatch):
+    import time
+    from openclass_core.services.teaching_agent import long_lesson
+    from openclass_core.services.ai_call_budget import AICallBudget, bind_ai_call_budget, current_ai_call_budget
+    from openclass_core.services.pi_agent_runtime import _pi_request_timeout_seconds
+
+    monkeypatch.delenv("OPENCLASS_PI_REQUEST_TIMEOUT_SECONDS", raising=False)
+    job = _partial_lesson()
+    job.data["steps"] = job.data["steps"][:2]
+    calls = []
+
+    def model(*args, **kw):
+        calls.append(_pi_request_timeout_seconds())
+        if len(calls) == 1:
+            raise _slow_batch()
+        return {0: "Accepted"}
+
+    monkeypatch.setattr(long_lesson, "stages", model)
+    with pytest.raises(RuntimeError):
+        long_lesson._boards(job, None, None, {"activity": None})
+    assert calls == [600]
+    long_lesson._boards(job, None, None, {"activity": None})
+    assert 1150 <= calls[1] <= 1200 and _pi_request_timeout_seconds() == 600
+    assert job.data["boards"] == {"0": "Verified line", "1": "Accepted"}
+    assert current_ai_call_budget() is None and "single_board_timeout" not in job.data
+    old = AICallBudget(time.monotonic() + 21, 500, 4000)
+    with bind_ai_call_budget(old):
+        with long_lesson._board_budget({"board_timeouts": 1}, [1]):
+            assert current_ai_call_budget() is old
+    monkeypatch.setenv("OPENCLASS_PI_REQUEST_TIMEOUT_SECONDS", "120")
+    with long_lesson._board_budget({"board_timeouts": 1}, [1]):
+        assert _pi_request_timeout_seconds() == 120
+    assert current_ai_call_budget() is None
