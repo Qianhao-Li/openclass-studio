@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from pydantic import Field
 
 from openclass_core.models import DecisionTrace, TurnDecision
-from openclass_core.services import chat_turn_gate, workspace_state
+from openclass_core.services import workspace_state
 from openclass_core.services.board_change_review import board_format_review
 from openclass_core.services.diagram_policy import text_figure
 from openclass_core.services.rich_document import document_to_markdown, is_document_empty
@@ -97,17 +97,15 @@ def eligible(request):
     return not formatting_request(request.message)
 
 
-def execute(request, lesson, package_id, user_id, *, activity, cancelled, delta):
+def execute(request, lesson, package_id, user_id, *, gate, activity, cancelled, delta):
     from .native_sources import Materials
     from .arrange_intent import resume_code
 
     turn = current()
-    if not turn or not eligible(request):
-        return
-    model = chat_turn_gate.resolve_text_model_selection(request.text_model, user_id=user_id)
-    adapter = chat_turn_gate.build_ai_execution_adapter(model, owner_user_id=user_id)
-    if getattr(adapter, "native_teaching", False) is not True or getattr(adapter, "typed_tools", False) is not True:
-        return
+    if not turn:
+        raise ValueError("Pi requires a bound course.")
+    model, adapter = gate.envelope.selected_model, gate.adapter
+    request = request.model_copy(update={"conversation": gate.envelope.conversation})
     writable = not board.read_only(request.message)
     scoped, attachments = prepare_teaching_attachments(
         request, user_id=user_id, package_id=package_id, board_empty=is_document_empty(lesson.board_document),
