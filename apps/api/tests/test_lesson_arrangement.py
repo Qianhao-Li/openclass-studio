@@ -54,25 +54,30 @@ def _run(pair, monkeypatch, actions, message, kind, tx, board="", cancel=None):
     model = AIModelSelection(provider="openai", model="gpt-6.3-astra", access_method="platform_credits")
 
     class Teacher(Script):
-        def complete_text(self, **opts):
-            # Pi may compact a long saved path before classifying a new edit.
-            return Obj(output_text="Earlier synthetic course exchanges.", activity=[])
+        native_teaching = typed_tools = True
 
         def parse_structured(self, **opts):
-            if opts["schema"] is TurnDecision:
-                return Obj(
-                    output_parsed=TurnDecision(
-                        intent="learning_need",
-                        reason="batch",
-                        arrangement=kind,
-                        arrangement_quote=message,
-                        arrangement_board_quote=board,
-                    ),
-                    activity=[],
-                )
-            return super().parse_structured(**opts)
+            schema = opts["schema"]
+            assert schema.__name__ == "TeachingAction"
+            self.payloads.append(opts["user_prompt"])
+            name, args = next(self.actions)
+            return Obj(output_parsed=schema.model_validate({"call": {"tool": name, "arguments":args}}),
+                       activity=[])
 
-    teacher = Teacher(actions)
+    # Supply the same final exchanges to Pi's combined tool in a single action.
+    script = []
+    for name, args in actions:
+        if name == "arrange_dialogue":
+            items = [{k: v for k, v in row.items() if k not in {"board_goal","basis"}} for row in args.get("steps", [])]
+            targets = [item for row, item in zip(args.get("steps", []), items) if row.get("board_goal")]
+            script.append(("nodes", dict(operation=kind, quote=message, board_quote=board,
+                                         items=items, order=args.get("order", []))))
+        elif name == "write_stages":
+            for row, text in zip(targets, args["markdown"], strict=True):
+                row["markdown"] = text
+        else:
+            script.append((name,args))
+    teacher = Teacher(script)
     monkeypatch.setattr(chat_turn_gate, "build_ai_execution_adapter", lambda *a, **kw: teacher)
     monkeypatch.setattr(chat_turn_gate, "resolve_text_model_selection", lambda *a, **kw: model)
     req = request.model_copy(
@@ -335,3 +340,9 @@ def test_revising_existing_board_stages_keeps_all_later_increments(pair, monkeyp
     c, a, _ = _scope(pair)
     final = branch_replay(a, c.lesson_id)["document"].content_text
     assert all(item in final for item in ("First detail", "Second detail", "Next stage", "Value"))
+
+
+@pytest.fixture(autouse=True)
+def local_preferences(monkeypatch):
+    from openclass_core.services.teaching_agent import native_sources
+    monkeypatch.setattr(native_sources, "auto_source_retrieval_enabled", lambda owner: False)

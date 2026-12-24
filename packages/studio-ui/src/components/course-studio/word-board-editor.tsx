@@ -22,7 +22,7 @@ import { BoardDocumentOutline } from "./board-document-outline";
 import StarterKit from "@tiptap/starter-kit";
 import { HistoryRangeHighlight, useHistoryRangeLocation } from "./history-range-highlight";
 import clsx from "clsx";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { startTransition, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   AlignCenter,
   AlignHorizontalSpaceAround,
@@ -113,7 +113,7 @@ import { editorUpdateBelongsToDocument } from "../../hooks/course-studio/chat-tu
 import "../../lib/katex-mhchem";
 import { MATH_TEXT_SERIALIZERS, normalizeEditorMath } from "../../lib/math-content";
 import { RichCodeBlock } from "../../lib/rich-code-block-extension";
-import { EditorDocumentChangeGate, editorDocumentMatchesJson } from "../../lib/editor-document-change-gate";
+import { BoardProjection, EditorDocumentChangeGate } from "../../lib/editor-document-change-gate";
 import { RIDOC_FILE_ACCEPT } from "../../lib/ridoc-file";
 import type {
   BoardDocument,
@@ -816,6 +816,7 @@ export function WordBoardEditor({
   const suppressEditorUpdatesRef = useRef(false);
   const editorSyncGenerationRef = useRef(0);
   const documentChangeGateRef = useRef(new EditorDocumentChangeGate());
+  const projection = useRef(new BoardProjection());
   const handledTeachingFocusKeyRef = useRef("");
   const openBoard = useEffectEvent(() => {
     // Restore the saved highlight without treating it as a new request to scroll.
@@ -873,15 +874,17 @@ export function WordBoardEditor({
     }
     if (!documentChangeGateRef.current.accept(targetDocument.id, transaction.docChanged || appendedTransactions.some((item) => item.docChanged), currentEditor.state.doc)) return;
     setIsTableActive(currentEditor.isActive("table"));
-    latestOnDocumentChangeRef.current({
+    // Tiptap already applied this keystroke. Notify the save owner immediately
+    // but render derived panels at transition priority, outside the input event.
+    startTransition(() => latestOnDocumentChangeRef.current({
       ...targetDocument,
       page_settings:transaction.getMeta("formatPageSettings")??targetDocument.page_settings,
       ...(documentChangeGateRef.current.originalContent(targetDocument.id, currentEditor.state.doc) ?? {
-      content_json: currentEditor.getJSON() as Record<string, unknown>,
-      content_html: currentEditor.getHTML(),
+      content_json: projection.current.json(currentEditor.state.doc),
+      content_html: projection.current.html(currentEditor.state.doc),
       content_text: currentEditor.getText({ textSerializers: MATH_TEXT_SERIALIZERS }),
       }),
-    });
+    }));
   }, []);
 
   const handleEditorSelectionUpdate = useCallback(({ editor: currentEditor }: { editor: TiptapEditor }) => {
@@ -938,14 +941,14 @@ export function WordBoardEditor({
         latestOnSelectionChangeRef.current(null);
         return;
       }
-      latestOnSelectionChangeRef.current({
+      startTransition(() => latestOnSelectionChangeRef.current({
         locationKind: "insertion_anchor",
         excerpt: insertionAnchorExcerpt(beforeText, afterText),
         position: null,
         documentId: latestDocumentRef.current.id,
         beforeText,
         afterText,
-      });
+      }));
       return;
     }
     const excerpt = boardSelectionText(currentEditor.state.doc, from, to).trim();
@@ -983,18 +986,12 @@ export function WordBoardEditor({
     if (editor.isEditable === readOnly) {
       editor.setEditable(!readOnly, false);
     }
-    const incomingHtml = document.content_html.trim();
-    const incomingPlainText = (document.content_text || incomingHtml.replace(/<[^>]+>/g, " "))
-      .replace(/\s+/g, " ")
-      .trim();
-    const editorPlainText = editor.getText({ textSerializers: MATH_TEXT_SERIALIZERS }).replace(/\s+/g, " ").trim();
     const matchesIncomingDocument = documentJson
-      ? editorDocumentMatchesJson(editor.state.doc, documentJson)
+      ? projection.current.matches(editor.state.doc, documentJson)
       : readOnly
-        ? incomingPlainText === editorPlainText
-      : incomingHtml
-        ? editor.getHTML() === incomingHtml
-        : false;
+        ? (document.content_text || document.content_html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim()
+          === editor.getText({ textSerializers: MATH_TEXT_SERIALIZERS }).replace(/\s+/g, " ").trim()
+        : !!document.content_html.trim() && editor.getHTML() === document.content_html.trim();
     if (matchesIncomingDocument) {
       editorSyncGenerationRef.current += 1;
       suppressEditorUpdatesRef.current = false;

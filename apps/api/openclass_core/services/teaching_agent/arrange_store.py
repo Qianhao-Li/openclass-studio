@@ -200,7 +200,7 @@ def prepare(turn, script, increments):
         if not document_changed(before, after):
             return
         if origin is None or blocks:
-            after = review_board_change(before, after, authored=True)
+            after = review_board_change(before, after, authored=True, recover_local=True)
         if not document_changed(before, after):
             return
         action = build_document_action(

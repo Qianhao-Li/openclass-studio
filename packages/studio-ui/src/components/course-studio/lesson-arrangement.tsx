@@ -1,8 +1,6 @@
 "use client";
 
-import { createPortal } from "react-dom";
-import { memo, useEffect, useRef, useState } from "react";
-import { markdownToChatHtml } from "../../lib/markdown";
+import { useEffect, useRef, useState } from "react";
 
 import { useStudioApi } from "../../contexts/studio-api-context";
 
@@ -33,7 +31,7 @@ const labels = {
     loadingStep: "Loading step…",
     liveBoard: "Board draft",
     notFinal: "Review pending",
-    retained: "Draft retained. Resume to continue from the last saved step.",
+    retained: "Resume to finish the remaining work.",
     savingLayout: "Checking the full document and saving…",
     draftCounts: "Board sections and exchanges are drafts until saved.",
     draftNote: "Draft for review. The saved lesson will appear on the board.",
@@ -76,7 +74,7 @@ const labels = {
     loadingStep: "正在读取…",
     liveBoard: "板书草稿",
     notFinal: "待复核",
-    retained: "草稿已保留，继续后将从上次保存的步骤接着处理。",
+    retained: "进度已保存，继续时只处理未完成的部分。",
     savingLayout: "正在检查整页排版并保存…",
     draftCounts: "板书和对话的计数表示草稿进度，保存后才会写入课程。",
     draftNote: "这是待复核的草稿，保存后可在板书中查看定稿。",
@@ -118,7 +116,7 @@ const labels = {
     loadingStep: "Chargement…",
     liveBoard: "Brouillon du tableau",
     notFinal: "À vérifier",
-    retained: "Brouillon conservé. Reprenez à la dernière étape enregistrée.",
+    retained: "Reprenez pour terminer le travail restant.",
     savingLayout: "Vérification de la mise en page et enregistrement…",
     draftCounts: "Les compteurs indiquent les brouillons en attente de sauvegarde.",
     draftNote: "Brouillon en cours de vérification. Le cours enregistré apparaîtra sur le tableau.",
@@ -141,13 +139,7 @@ type Job = NonNullable<
   Awaited<ReturnType<ReturnType<typeof useStudioApi>["lessonArrangement"]>>
 >;
 
-const DraftText = memo(function DraftText({ text }: { text: string }) {
-  return <div className="min-w-0 overflow-x-auto break-words text-sm leading-6"
-    dangerouslySetInnerHTML={{ __html: markdownToChatHtml(text) }} />;
-});
-
 export function LessonArrangement({
-  packageId,
   lesson,
   repository,
   busy,
@@ -176,34 +168,7 @@ export function LessonArrangement({
   );
   const [error, setError] = useState("");
   const [showSaved, setShowSaved] = useState(false);
-  const [reading, setReading] = useState(false);
-  const [step, setStep] = useState(0);
-  const [full, setFull] = useState<Job | null>(null);
   const available = job?.available_steps;
-  const activeStep = reading && (available ? available.includes(step) : step <= (job?.done ?? 0)) ? step : 0;
-  const explained = job?.done;
-  const jobId = job?.id;
-  const written = job?.board_steps;
-  const checked = job?.reviewed;
-  const phase = job?.status;
-  const loadError = t("error");
-  useEffect(() => {
-    if (!activeStep || !jobId || phase === "completed") return;
-    // Load one complete step on demand. Polls keep using the small preview.
-    const controller = new AbortController();
-    void api.lessonArrangement(lesson, repository, undefined, controller.signal, activeStep)
-      .then((next) => {
-        if (controller.signal.aborted || next?.id !== jobId) return;
-        if (next.drafts?.[0]?.number === activeStep) setFull(next);
-        else setStep(0);
-      }).catch(() => {
-        if (!controller.signal.aborted) {
-          setStep(0);
-          setError(loadError);
-        }
-      });
-    return () => controller.abort();
-  }, [activeStep, api, checked, explained, jobId, lesson, phase, repository, written, loadError]);
   const [refresh, setRefresh] = useState(0);
   const sequence = useRef(0);
   const seen = useRef<string | null>(null);
@@ -275,14 +240,6 @@ export function LessonArrangement({
   }
 
   if (!job || (job.status === "completed" && !showSaved)) return null;
-  const drafts = activeStep
-    ? full?.id === job.id && full.drafts?.[0]?.number === activeStep ? full.drafts : []
-    : job.drafts;
-  // A read-only projection, scoped to this board. It cannot enter the editor,
-  // undo history, exports, or the formal document before the atomic commit.
-  const previewHost = typeof document === "undefined" ? null
-    : document.getElementById("lesson-draft-" + JSON.stringify([packageId, lesson]));
-  const boardDrafts = drafts?.filter(d => d.board) ?? [];
   const paused = job.status === "paused";
   const reviewing = job.stage === "review";
   const writing = job.stage === "board";
@@ -297,22 +254,6 @@ export function LessonArrangement({
       aria-label={t("label")}
       className="mt-2 space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs text-gray-800"
     >
-      {previewHost && job.status !== "completed" && boardDrafts.length > 0 && createPortal(
-        <details open key={job.id} data-testid="live-board-draft"
-          className="border-b border-stone-200 bg-white text-gray-900">
-          <summary className="sticky top-0 z-10 cursor-pointer bg-stone-50 px-5 py-3 text-sm font-semibold">
-            {t("liveBoard")} <span className="ml-2 text-xs font-normal text-amber-800">{t("notFinal")}</span>
-            <span className="float-right font-normal tabular-nums">
-              {paused ? t("paused") : t(job.stage)} {progress}{total ? " / " + total : ""}
-            </span>
-          </summary>
-          <div className="mx-auto max-w-4xl space-y-5 px-6 py-4">
-            {boardDrafts.map(d => <article key={d.number} className="space-y-2">
-              <h4 className="text-xs font-medium text-emerald-800">{t("partNumber")} {d.number} {d.prompt}</h4>
-              <DraftText text={d.board} />
-            </article>)}
-          </div>
-        </details>, previewHost)}
       <div
         className="flex flex-wrap items-center justify-between gap-1"
         role="status"
@@ -345,18 +286,12 @@ export function LessonArrangement({
               {t("count")} {job.done}
               {job.total ? " / " + job.total : ""}
             </span>
-            {!available && <span>{t("batches")} {job.batches}</span>}
             <span>
               {available ? t("boardParts") : t("stages")} {job.board_steps}
               {job.board_total ? " / " + job.board_total : ""}
             </span>
-            <span>
-              {t("reviewed")} {job.reviewed ?? 0}
-            </span>
           </div>
-          <p className="leading-5 text-gray-600">
-            {paused ? t("retained") : saving || job.stage === "saving" ? t("savingLayout") : t("draftCounts")}
-          </p>
+          {paused && <p className="leading-5 text-gray-600">{t("retained")}</p>}
           {!!total && !saving && (
             <progress
               value={progress}
@@ -364,52 +299,6 @@ export function LessonArrangement({
               aria-label={t(reviewing ? "reviewed" : writing ? (available ? "boardParts" : "stages") : "count")}
               className="block h-1.5 w-full accent-emerald-700"
             />
-          )}
-          {job.preview.length > 0 && (
-            <details onToggle={(event) => {
-              setReading(event.currentTarget.open);
-              if (!event.currentTarget.open) { setFull(null); setStep(0); }
-            }}>
-              <summary className="cursor-pointer text-gray-600">
-                {t("preview")}
-              </summary>
-              {reading && !!job.drafts?.length && (
-                <label className="mt-2 flex items-center gap-2 text-gray-700">
-                  {t("readFull")}
-                  <select aria-label={t("readFull")} className="min-w-0 rounded-md border border-gray-300 bg-white px-2 py-1.5"
-                    value={activeStep} onChange={(event) => {
-                      setFull(null);
-                      setStep(Number(event.target.value));
-                    }}>
-                    <option value={0}>{t("recentExcerpts")}</option>
-                    {(available ?? Array.from({length: job.done}, (_, i) => i + 1)).map((number) => (
-                      <option key={number} value={number}>{t("partNumber")} {number}</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {job.drafts?.length ? reading && (
-                <div key={activeStep} data-testid="lesson-draft-reading" tabIndex={0}
-                  className="mt-2 max-h-[min(38vh,24rem)] space-y-3 overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white p-3">
-                  <p className="text-gray-600">{t("draftNote")}</p>
-                  {!drafts?.length && <p role="status">{t("loadingStep")}</p>}
-                  {drafts?.map((draft) => (
-                    <article key={draft.number} className="space-y-1 border-t border-gray-100 pt-2">
-                      <h4 className="break-words text-sm font-semibold">{draft.number}. {draft.prompt || t("explanation")}</h4>
-                      {draft.board && <><p className="font-medium text-gray-600">{t("boardText")}</p><DraftText text={draft.board} /></>}
-                      {draft.answer && <><p className="font-medium text-gray-600">{t("explanation")}</p><DraftText text={draft.answer} /></>}
-                    </article>
-                  ))}
-                </div>
-              ) : job.preview.map((item, i) => (
-                <div
-                  key={i}
-                  className="mt-1 whitespace-pre-wrap break-words border-l-2 border-gray-300 pl-2"
-                >
-                  {item}
-                </div>
-              ))}
-            </details>
           )}
           {!saving && (
             <div className="flex flex-wrap gap-2">
