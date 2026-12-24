@@ -71,6 +71,9 @@ options, figures, solutions and any relevant pages. A page may serve several lec
 Mark independent only when the lecture and its board can use the originals without any
 earlier newly-written board. Never mark a followup or summary independent. When in doubt omit
 that mapping: the writer will receive the entire selection. Do not transcribe originals into the plan."""
+            if d["board"] and not dialogue.rows and not getattr(job, "handoff", None):
+                from .lesson_sections import PLAN
+                work.instruction += PLAN
         result = generate(job, adapter, work)
         if not result:
             raise CodexAppServerError("Pi could not finish the lesson outline. Resume the saved assignment.")
@@ -327,6 +330,9 @@ def compose(job, adapter, document, activity, cancelled):
     job.check()
     _notify(job, activity)
     _start(job, adapter, course, opts)
+    if not course.rows:
+        from .lesson_sections import compose_independent
+        compose_independent(job, adapter, document, opts)
     while True:
         job.check()
         if d["board"]:

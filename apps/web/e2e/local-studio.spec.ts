@@ -1089,10 +1089,15 @@ test("the multi-node switch is opt in and remembers the local choice",async ({pa
   await openLocalCourses(page);
   await createLocalCourse(page);
   const toggle=page.getByRole("switch",{name:"Allow AI to edit multiple nodes on request"});
+  const limit=page.getByRole("combobox",{name:"Parallel tasks"});
+  await expect(limit).toHaveValue("auto");
+  await limit.selectOption("3");
   await expect(toggle).not.toBeChecked();
   await toggle.press("Space");
   await expect(toggle).toBeChecked();
   await page.reload();
+  await expect(limit).toHaveValue("3");
+  await limit.selectOption("auto");
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();

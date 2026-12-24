@@ -179,8 +179,12 @@ function measure(rendered) {
       }
       if (!clip && !issues.has(key)) {
         const x = box.left + box.width / 2;
-        window.scrollTo({ top: scrollY + box.top + box.height / 2 - innerHeight / 2 });
-        const y = element.getBoundingClientRect().top + box.height / 2;
+        // Test every center, but keep adjacent expressions in the same viewport.
+        let y = box.top + box.height / 2;
+        if (y < 0 || y >= innerHeight) {
+          window.scrollTo({ top: scrollY + y - innerHeight / 2 });
+          y = element.getBoundingClientRect().top + box.height / 2;
+        }
         if (coveredByAnotherBlock(owner, x, y)) clip = { kind: "covered" };
       }
       if (clip && (!issues.has(key) || (issues.get(key).pixels ?? 0) < (clip.pixels ?? 0)))
