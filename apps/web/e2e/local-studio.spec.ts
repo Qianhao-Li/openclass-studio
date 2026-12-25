@@ -1103,7 +1103,7 @@ test("a compact chat final restores every snapshot before dispatch and preserves
   const board = { id: "page", title: "原理", content_text: "📐", content_html: "<p>📐</p>", content_json: {}, page_settings: {} };
   const ref = { $history_document_ref: key };
   const wire = {
-    ridoc_revision: "v2", lesson_arranged: true, chatbot_message: "已保存",
+    ridoc_revision: "v2", chatbot_message: "已保存",
     course_view: {
       document_order: [key], document_table: { [key]: board },
       course_package: { ridoc_revision: "v2", lessons: [{ board_document: ref, history_graph: {
@@ -1131,7 +1131,7 @@ test("a compact chat final restores every snapshot before dispatch and preserves
     const final = await receive();
     expect(requestView).toBe("chat-v1");
     expect(delivered).toEqual([final]);
-    expect(final.lesson_arranged).toBe(true);
+    expect(final.chatbot_message).toBe("已保存");
     expect(final.ridoc_revision).toBe("v2");
     expect(final.course_package.ridoc_revision).toBe("v2");
     const lesson = final.course_package.lessons[0];
