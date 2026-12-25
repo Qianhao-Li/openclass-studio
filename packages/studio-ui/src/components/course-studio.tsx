@@ -138,7 +138,6 @@ function CourseStudioContent({ initialCoursePackage = null, readOnly = false, re
   const boardDraft = useBoardDraft({
     repositoryId,
     awaitingFolderRevision,
-    formatReviewModel: textModelReady ? selectedTextModel : null,
     storageKind: coursePackage?.storage_kind, ridocRevision: coursePackage?.ridoc_revision,
     activeLesson,
     setError,

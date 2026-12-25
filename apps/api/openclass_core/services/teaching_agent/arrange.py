@@ -91,8 +91,8 @@ class Dialogue(Workspace):
             ):
                 return "provide_a_changed_permutation_of_all_turns_only"
             return
-        if plan.order or len(plan.steps) < 2:
-            return "provide_at_least_two_complete_steps_and_no_order"
+        if plan.order or not plan.steps:
+            return "provide_complete_steps_without_order"
         targets = set()
         adds = 0
         for step in plan.steps:

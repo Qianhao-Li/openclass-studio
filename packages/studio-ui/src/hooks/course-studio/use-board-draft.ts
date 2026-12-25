@@ -12,7 +12,7 @@ import {
   type PendingHistoricalFork,
 } from "../../components/course-studio/history-utils";
 import type { AppliedCoursePackage, CoursePackageApplyOptions } from "./use-course-workspace";
-import type { AIModelSelection, BoardDocument, CoursePackage, DocumentSaveDelta, Lesson } from "../../types";
+import type { BoardDocument, CoursePackage, DocumentSaveDelta, Lesson } from "../../types";
 
 export type AutoSaveStatus = "idle" | "pending" | "saving" | "saved" | "error";
 export type AutoSaveReason =
@@ -43,7 +43,6 @@ type AutoSavedPackageResult = {
 type UseBoardDraftOptions = {
   repositoryId?: string | null;
   awaitingFolderRevision: boolean;
-  formatReviewModel?: AIModelSelection | null;
   storageKind?: "legacy" | "ridoc";
   ridocRevision?: string | null;
   activeLesson: Lesson | null;
@@ -238,7 +237,6 @@ function wouldFlattenRenderedDocument(
 export function useBoardDraft({
   repositoryId,
   awaitingFolderRevision,
-  formatReviewModel,
   storageKind = "legacy",
   ridocRevision = null,
   activeLesson,
@@ -655,7 +653,7 @@ export function useBoardDraft({
         latestRidocRevisionRef.current ?? ridocRevision,
         transactionId,
         pendingHistoricalForkRef.current
-      ), format_review_model: formatReviewModel };
+      ) };
       if (isManualSave) {
         setBusyAction("save");
       }
@@ -697,7 +695,7 @@ export function useBoardDraft({
         }
       }
     },
-    [api, applyAutoSavedPackage, applyCoursePackage, baselineDocumentForLesson, clearAutoSaveTimer, formatReviewModel, getHistoryDeletionGeneration, preserveReviewDraft, repositoryId, ridocRevision, setBusyAction, setError, storageKind]
+    [api, applyAutoSavedPackage, applyCoursePackage, baselineDocumentForLesson, clearAutoSaveTimer, getHistoryDeletionGeneration, preserveReviewDraft, repositoryId, ridocRevision, setBusyAction, setError, storageKind]
   );
 
   const scheduleAutoSave = useCallback(
@@ -966,7 +964,6 @@ export function useBoardDraft({
         lastDocumentEditAtRef.current = 0;
         const delta = await api.saveDocument(lesson.id, {
           ...payload,
-          format_review_model: formatReviewModel,
           label: "Import DOCX",
           message: `Imported ${file.name} as the board document`,
           metadata: { kind: "import_docx", filename: file.name, structure_removal_intent: true },
@@ -993,7 +990,7 @@ export function useBoardDraft({
         setBusyAction(null);
       }
     },
-    [api, applyAutoSavedPackage, applyCoursePackage, baselineDocumentForLesson, flushAutoSave, formatReviewModel,
+    [api, applyAutoSavedPackage, applyCoursePackage, baselineDocumentForLesson, flushAutoSave,
       getHistoryDeletionGeneration, onPackageApplied, preserveReviewDraft, repositoryId, resetToLesson, setBusyAction, setError, storageKind]
   );
 

@@ -134,9 +134,9 @@ def _legacy_document_package(user_id: str, lesson_id: str) -> CoursePackageView:
     return package_view_for_lesson(workspace, package, lesson.id)
 
 def _save_document_request(lesson_id: str, request: DocumentSaveRequest, user_id: str, *, response_mode: Literal['full', 'delta']='full') -> CoursePackageView | DocumentSaveDelta:
-    from openclass_core.services.board_change_review import BoardValidationError, board_format_review, document_review_adapter
+    from openclass_core.services.board_change_review import BoardValidationError
     from openclass_core.services.ridoc_save_reads import document_save_reads
-    with board_format_review(document_review_adapter(request.format_review_model, user_id)), document_save_reads():
+    with document_save_reads():
         try:
             return _commit_document_request(lesson_id, request, user_id, response_mode=response_mode)
         except BoardValidationError as exc:
