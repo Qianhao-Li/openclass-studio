@@ -1,7 +1,8 @@
 import { isManagedSource } from "../../lib/source-backend";
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { ChevronRight } from "lucide-react";
+import { FileSearch } from "lucide-react";
+import { ActivityTimeline } from "./activity-timeline";
 
 import { publicAgentActivityLabel, publicAgentActivityText } from "../../lib/agent-activity";
 import { refinementActivity, refinementIsActive, refinementOwnsCurrentJob, refinementPhaseLabel } from "../../lib/source-refinement";
@@ -108,146 +109,6 @@ export function isDirectoryCatalogSource(source: SourceIngestionRecord) {
   );
 }
 
-function activityValue(value: unknown): string {
-  if (typeof value === "string") {
-    return value.trim();
-  }
-  if (value === undefined || value === null) {
-    return "";
-  }
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
-}
-
-function sourceActivityLabel(event: AgentActivityEvent): string {
-  const label = publicAgentActivityLabel(event.label);
-  if (!/(继续核对|持续完善)/.test(label)) {
-    return label;
-  }
-  return event.status === "pending" || event.status === "running"
-    ? "Checking catalog boundaries"
-    : "Check catalog boundaries";
-}
-
-function activitySections(event: AgentActivityEvent): Array<{ label: string; value: string; mono?: boolean }> {
-  const sections: Array<{ label: string; value: string; mono?: boolean }> = [];
-  const seen = new Set<string>();
-  const append = (label: string, raw: unknown, mono = false) => {
-    const value = activityValue(raw);
-    if (!value || seen.has(value)) {
-      return;
-    }
-    seen.add(value);
-    sections.push({ label, value: mono ? value : publicAgentActivityText(value), mono });
-  };
-  append("Command", event.metadata.command, true);
-  append("Arguments", event.metadata.arguments, true);
-  append("Output", event.metadata.output ?? event.metadata.result, true);
-  append("Error output", event.metadata.stderr, true);
-  append("Details", event.metadata.detail);
-  append("Query", event.metadata.query, true);
-  return sections;
-}
-
-function activityTime(value: string): string {
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) {
-    return "";
-  }
-  return date.toLocaleTimeString("en-US", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
-}
-
-export function SourceCodexActivity({
-  events,
-  className,
-  title = "Source agent live activity",
-  expandedByDefault = false,
-}: {
-  events: AgentActivityEvent[];
-  className?: string;
-  title?: string;
-  expandedByDefault?: boolean;
-}) {
-  if (!events.length) {
-    return null;
-  }
-  const visibleEvents = [...events].sort((left, right) =>
-    left.created_at.localeCompare(right.created_at)
-  );
-  const latestEvent = visibleEvents.at(-1);
-  return (
-    <details
-      open={expandedByDefault || undefined}
-      className={clsx("group mt-2 rounded-md border border-gray-200 bg-gray-50/80 px-2.5 py-2", className)}
-      aria-live="polite"
-    >
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[10px] text-gray-500 marker:content-none [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="h-3 w-3 shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
-        <span className="shrink-0 font-semibold tracking-wide">{title}</span>
-        <span className="shrink-0 text-gray-400">· {visibleEvents.length} events</span>
-        {latestEvent ? <span className="truncate text-gray-400">· {sourceActivityLabel(latestEvent)}</span> : null}
-      </summary>
-      <div className="custom-scrollbar mt-2 max-h-[32rem] space-y-2 overflow-auto pr-1">
-        {visibleEvents.map((event) => {
-          const sections = activitySections(event);
-          const isActive = event.status === "pending" || event.status === "running";
-          const isCancelled = event.status === "cancelled";
-          const isFailed = event.status === "failed" || event.status === "blocked";
-          return (
-            <div key={event.id} className="min-w-0 rounded border border-gray-200 bg-white px-2 py-1.5 text-[11px] leading-4 text-gray-600">
-              <div className="flex items-start gap-1.5">
-                <span
-                  className={clsx(
-                    "mt-1 h-1.5 w-1.5 shrink-0 rounded-full",
-                    isActive && "animate-pulse bg-emerald-500",
-                    isCancelled && "bg-amber-500",
-                    isFailed && "bg-rose-500",
-                    !isActive && !isCancelled && !isFailed && "bg-gray-300"
-                  )}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="break-words font-medium text-gray-700">{sourceActivityLabel(event)}</span>
-                    <span className="shrink-0 font-mono text-[9px] tabular-nums text-gray-400">{activityTime(event.created_at)}</span>
-                  </div>
-                  {typeof event.metadata.tool === "string" && event.metadata.tool ? (
-                    <p className="mt-0.5 font-mono text-[9px] text-blue-600">tool: {event.metadata.tool}</p>
-                  ) : null}
-                </div>
-              </div>
-              {sections.length ? (
-                <div className="mt-1.5 space-y-1.5">
-                  {sections.map((section) => (
-                    <div key={`${event.id}:${section.label}`}>
-                      <p className="mb-0.5 text-[9px] font-semibold text-gray-400">{section.label}</p>
-                      <pre
-                        className={clsx(
-                          "custom-scrollbar max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-gray-50 px-2 py-1.5 text-[10px] leading-4 text-gray-700",
-                          section.mono ? "font-mono" : "font-sans"
-                        )}
-                      >
-                        {section.value}
-                      </pre>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
-    </details>
-  );
-}
-
 function formatFileSize(sizeBytes: number): string | null {
   if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
     return null;
@@ -344,18 +205,9 @@ export function SourceProcessingProgress({
   const elapsedLabel = !isDeterminate && startedAt ? formatElapsed(startedAt, nowMs) : null;
 
   return (
-    <div className={clsx("min-w-0", className)} aria-live="polite">
-      <div className="mb-1.5 flex items-center justify-between gap-3 text-[11px] font-medium text-gray-500">
-        <span className="truncate">{displayLabel}</span>
-        {isDeterminate ? (
-          <span className="shrink-0 tabular-nums text-emerald-700">{normalizedValue}%</span>
-        ) : (
-          <span className="inline-flex shrink-0 items-center gap-1 tabular-nums text-emerald-700">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" />
-            {elapsedLabel ?? "In progress"}
-          </span>
-        )}
-      </div>
+    <div className={clsx("min-w-0", className)}>
+      <ActivityTimeline source active events={activity} label={displayLabel} icon={FileSearch}
+        extra={isDeterminate ? `${normalizedValue}%` : elapsedLabel} />
       <div
         role="progressbar"
         aria-label={displayLabel}
@@ -376,7 +228,6 @@ export function SourceProcessingProgress({
         />
       </div>
       {displayDetail ? <p className="mt-1.5 text-[10px] leading-4 text-gray-500">{displayDetail}</p> : null}
-      <SourceCodexActivity events={activity} />
     </div>
   );
 }
@@ -462,16 +313,6 @@ export function getSourceProcessingState(source: SourceIngestionRecord): SourceP
         activity: job.agent_activity ?? [],
       };
     }
-    const latestConcreteActivity = reversedActivity.find(
-      (event) =>
-        typeof event.metadata.tool === "string" &&
-        event.metadata.tool.length > 0 &&
-        event.metadata.kind !== "sourceCatalogProgress"
-    );
-    const latestActivity =
-      latestConcreteActivity ??
-      reversedActivity.find((event) => event.status === "running") ??
-      job.agent_activity.at(-1);
     const rangeMappingDetail = directoryRangeMappingDetail(job.agent_activity);
     const isIndeterminate =
       isDirectoryCatalog &&
@@ -479,13 +320,11 @@ export function getSourceProcessingState(source: SourceIngestionRecord): SourceP
         (phase === "parsing" && job.progress >= 50 && job.progress < 84));
     return {
       label:
-        latestConcreteActivity?.label ??
         phaseLabels[phase] ??
         statusProgress[job.status]?.label ??
         (isDirectoryCatalog ? "Creating directory" : "Processing data"),
       detail:
         rangeMappingDetail ||
-        latestActivity?.label ||
         (isIndeterminate ? directoryAiWaitDetail(source) : statusProgress[job.status]?.detail),
       value: isIndeterminate ? undefined : job.progress,
       // Prefer job start for wait elapsed; updated_at moves on heartbeats.

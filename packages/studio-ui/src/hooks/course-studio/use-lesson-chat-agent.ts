@@ -8,7 +8,6 @@ import { useStudioApi } from "../../contexts/studio-api-context";
 import {
   mergeAgentActivityEvent,
   normalizeAgentActivityEvents,
-  publicAgentActivityLabel,
 } from "../../lib/agent-activity";
 import { createTextChatSessionId, freezeTextChatTurnIdentity } from "../../lib/chat-turn-identity";
 import { passagePreview } from "../../lib/passage-preview";
@@ -763,7 +762,7 @@ export function useLessonChatAgent({
             streamedAgentActivity = mergeAgentActivityEvent(streamedAgentActivity, event);
             updatePendingAssistant(lessonId, pendingAssistantMessage.id, {
               agentActivity: streamedAgentActivity,
-              statusLabel: publicAgentActivityLabel(event.label),
+              statusLabel: undefined,
             });
           },
           onChatDelta(delta) {
@@ -923,7 +922,7 @@ export function useLessonChatAgent({
       const chatbotMessage = response.chatbot_message.trim();
       const streamedFallbackMessage = streamedChatContent.trim();
       const finalAgentActivity = normalizeAgentActivityEvents(
-        response.agent_activity?.length ? response.agent_activity : streamedAgentActivity
+        [...streamedAgentActivity, ...(response.agent_activity ?? [])]
       );
       const assistantMessages: ChatMessage[] = [];
       if (chatbotMessage) {

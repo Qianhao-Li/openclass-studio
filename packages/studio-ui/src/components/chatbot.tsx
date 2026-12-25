@@ -4,25 +4,18 @@ import { CourseSources, type courseSources } from "./course-studio/course-contex
 import { sourceCitationDisplayNumber } from "./course-studio/chat-source-references";
 import { ChatSelectionPreviews, selectionPreviewText } from "./course-studio/chat-selection-previews";
 
-import { useState } from "react";
+import { ActivityTimeline } from "./course-studio/activity-timeline";
 import Image from "next/image";
 import clsx from "clsx";
 import {
   ArrowRight,
   Check,
   ChevronDown,
-  ChevronUp,
-  LoaderCircle,
   MessageSquare,
   MoveUpRight,
   X,
 } from "lucide-react";
 
-import {
-  normalizeAgentActivityEvents,
-  publicAgentActivityLabel,
-  publicAgentActivityText,
-} from "../lib/agent-activity";
 import { ChatMessageActions, type MessageActionsProps } from "./course-studio/chat-message-actions";
 import { markdownToChatHtml } from "../lib/markdown";
 import type {
@@ -69,114 +62,6 @@ function ChatMessageContent({ content }: { content: string }) {
       className="chat-markdown space-y-3 [&>*+*]:mt-3 [&_code:not(.hljs)]:rounded [&_code:not(.hljs)]:bg-black/5 [&_code:not(.hljs)]:px-1 [&_code:not(.hljs)]:py-0.5 [&_code:not(.hljs)]:font-mono [&_code:not(.hljs)]:text-[0.92em] [&_em]:italic [&_strong]:font-semibold"
       dangerouslySetInnerHTML={{ __html: markdownToChatHtml(content) }}
     />
-  );
-}
-
-function activityDetail(event: AgentActivityEvent): string {
-  const detail = event.metadata.detail;
-  if (typeof detail === "string" && detail.trim()) {
-    return publicAgentActivityText(detail.trim());
-  }
-  const command = event.metadata.command;
-  if (typeof command === "string" && command.trim()) {
-    return command.trim();
-  }
-  const query = event.metadata.query;
-  if (typeof query === "string" && query.trim()) {
-    return query.trim();
-  }
-  const changes = event.metadata.changes;
-  if (Array.isArray(changes) && changes.length) {
-    return JSON.stringify(changes, null, 2);
-  }
-  const result = event.metadata.result;
-  if (result !== undefined && result !== null) {
-    return typeof result === "string" ? result : JSON.stringify(result, null, 2);
-  }
-  return "";
-}
-
-function AgentActivityTimeline({ events, isPending }: { events: AgentActivityEvent[]; isPending: boolean }) {
-  const [expandedOverride, setExpandedOverride] = useState<boolean | null>(null);
-  const isExpanded = expandedOverride ?? false;
-  const normalizedEvents = normalizeAgentActivityEvents(events);
-  if (!normalizedEvents.length) {
-    return null;
-  }
-  const latestEvent = normalizedEvents[normalizedEvents.length - 1];
-  const hasActiveEvent = normalizedEvents.some((event) => event.status === "pending" || event.status === "running");
-  const problemCount = normalizedEvents.filter((event) => event.status === "blocked" || event.status === "failed").length;
-  const summary = isPending || hasActiveEvent
-    ? publicAgentActivityLabel(latestEvent.label)
-    : problemCount
-      ? `${normalizedEvents.length} activities, ${problemCount} incomplete`
-      : `${normalizedEvents.length} activities`;
-
-  return (
-    <div className="overflow-hidden rounded-xl border border-gray-200 bg-gray-50/80">
-      <button
-        type="button"
-        aria-expanded={isExpanded}
-        onClick={() => setExpandedOverride(!isExpanded)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left transition hover:bg-gray-100"
-      >
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center text-gray-500">
-          {isPending || hasActiveEvent ? (
-            <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-          ) : isExpanded ? (
-            <ChevronUp className="h-3.5 w-3.5" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5" />
-          )}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[11px] font-semibold text-gray-800">working process</span>
-          <span className="block truncate text-[11px] leading-5 text-gray-500">{summary}</span>
-        </span>
-        <span className="text-[10px] font-medium text-gray-400">{isExpanded ? "close" : "Expand"}</span>
-      </button>
-      {isExpanded ? <div className="space-y-2 border-t border-gray-200 px-3 py-2.5">
-        {normalizedEvents.map((event) => {
-          const isActive = event.status === "pending" || event.status === "running";
-          const isProblem = event.status === "blocked" || event.status === "failed";
-          const detail = activityDetail(event);
-          const command = typeof event.metadata.command === "string" ? event.metadata.command.trim() : "";
-          const cwd = typeof event.metadata.cwd === "string" ? event.metadata.cwd.trim() : "";
-          return (
-            <div key={event.id} className="flex min-w-0 items-start gap-2 text-[11px] leading-5 text-gray-600">
-              <span
-                className={clsx(
-                  "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border bg-white",
-                  isProblem ? "border-amber-300 text-amber-700" : "border-gray-200 text-gray-500"
-                )}
-              >
-                {isActive ? (
-                  <LoaderCircle className="h-3 w-3 animate-spin" />
-                ) : isProblem ? (
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                ) : (
-                  <Check className="h-3 w-3" />
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="font-medium text-gray-700">{publicAgentActivityLabel(event.label)}</p>
-                {command && detail !== command ? (
-                  <pre className="custom-scrollbar mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-white px-2 py-1.5 font-mono text-[10px] leading-4 text-gray-700">
-                    {command}
-                  </pre>
-                ) : null}
-                {cwd ? <p className="mt-1 truncate font-mono text-[10px] text-gray-400">{cwd}</p> : null}
-                {detail ? (
-                  <pre className="custom-scrollbar mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-white px-2 py-1.5 font-sans text-[11px] leading-5 text-gray-600">
-                    {detail}
-                  </pre>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
-      </div> : null}
-    </div>
   );
 }
 
@@ -231,19 +116,15 @@ export function CourseChatMessage({
     <article data-authored-prompt={prompt} className={clsx("@container/message flex gap-3", !isAssistant && "justify-end")}>
       {isAssistant ? (
         <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-900 shadow-sm">
-          {isPending ? (
-            <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Image src="/icon.png" alt="" width={20} height={20} className="h-5 w-5 rounded-md" />
-          )}
+          <Image src="/icon.png" alt="" width={20} height={20} className="h-5 w-5 rounded-md" />
         </div>
       ) : null}
 
       <div className={clsx("min-w-0 max-w-[86%] space-y-2", isAssistant && "max-w-[calc(100%-2.5rem)] flex-1")}>
-        <div className={clsx("flex items-center gap-2 text-[11px] text-gray-500", !isAssistant && "justify-end")}>
+        {!(isAssistant && isPending) && <div className={clsx("flex items-center gap-2 text-[11px] text-gray-500", !isAssistant && "justify-end")}>
           {!isAssistant ? <MessageSquare className="h-3.5 w-3.5" /> : null}
-          <span className="font-medium">{isPending ? message.statusLabel || "thinking" : isAssistant ? "OpenClass" : prompt === "followup" ? "Student follow-up" : "you"}</span>
-        </div>
+          <span className="font-medium">{isAssistant ? "OpenClass" : prompt === "followup" ? "Student follow-up" : "you"}</span>
+        </div>}
 
         {displayedSelections.length ? (
           <div className={clsx("space-y-2", !isAssistant && "ml-auto")}>
@@ -251,8 +132,8 @@ export function CourseChatMessage({
           </div>
         ) : null}
 
-        {isAssistant && agentActivity.length ? (
-          <AgentActivityTimeline events={agentActivity} isPending={isPending} />
+        {isAssistant && (isPending || agentActivity.length > 0) ? (
+          <ActivityTimeline events={agentActivity} active={isPending} label={isPending ? message.statusLabel : undefined} />
         ) : null}
 
         {isEditing && !isAssistant ? (
@@ -293,7 +174,7 @@ export function CourseChatMessage({
               </button>
             </div>
           </div>
-        ) : hasContent || isPending ? (
+        ) : hasContent ? (
           <div
             className={clsx(
               "rounded-2xl px-4 py-3 text-[13px] leading-6 shadow-sm",
@@ -306,15 +187,7 @@ export function CourseChatMessage({
                     : "ml-auto rounded-tr-md bg-[#1a1a1a] text-white"
             )}
           >
-            {hasContent ? (
-              <ChatMessageContent content={message.content} />
-            ) : (
-              <div className="flex items-center gap-1.5 py-1">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-gray-400" />
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-gray-400 [animation-delay:120ms]" />
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-gray-400 [animation-delay:240ms]" />
-              </div>
-            )}
+            <ChatMessageContent content={message.content} />
             {isAssistant && teachingProgress && !isPending && !isError ? (
               <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-200 pt-3 text-[11px] text-gray-500">
                 <span>
