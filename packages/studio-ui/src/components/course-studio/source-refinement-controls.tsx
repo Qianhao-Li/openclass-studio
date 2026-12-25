@@ -1,12 +1,13 @@
 "use client";
 
+import { ListTree } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useStudioApi } from "../../contexts/studio-api-context";
 import { ApiRequestError } from "../../lib/api";
 import { publicAgentActivityText } from "../../lib/agent-activity";
 import { refinementActivity, refinementIsActive, refinementLocationLabel, refinementPhaseLabel, refinementStatusLabel } from "../../lib/source-refinement";
 import { sourceHasActiveProcessing } from "../../hooks/course-studio/use-source-polling";
-import { SourceCodexActivity } from "./source-processing-progress";
+import { ActivityTimeline } from "./activity-timeline";
 import { hasCompleteMappedCatalog } from "./source-catalog-publication";
 import type { AIModelSelection, SourceCatalogView, SourceIngestionRecord } from "../../types";
 import type { SourceRefinementMode } from "../../types/source-refinement";
@@ -33,8 +34,9 @@ export function SourceRefinementRun({ source }: { source: SourceIngestionRecord 
   const checkpoint = run.last_checkpoint;
   const counts = run.location_summary;
   const activity = refinementActivity(source);
-  return <div data-testid="source-refinement-run" className="mt-2 rounded border border-blue-100 bg-blue-50/40 p-2 text-[11px] leading-5 text-gray-600" aria-live="polite">
-    <p className="font-medium text-gray-800">Pi Agent · {refinementStatusLabel(run)}</p>
+  return <ActivityTimeline key={`${run.request_id}:${active}`} testId="source-refinement-run" source events={activity} active={active}
+    className="mt-2" icon={ListTree} label={run.status === "running" ? refinementPhaseLabel(run.phase) : `Directory processing · ${refinementStatusLabel(run)}`}
+    extra={active && run.total_units > 0 ? `${run.completed_units}/${run.total_units}` : undefined}>
     {active && <p>{refinementPhaseLabel(run.phase)}{location ? ` · ${location}` : ""}
       {run.current_step?.fragment_id ? ` · Fragment ${run.current_step.fragment_id}` : ""}</p>}
     <p>This run: {elapsed(run.started_at, active ? now : finalTime ? Date.parse(finalTime) : NaN)}
@@ -48,9 +50,7 @@ export function SourceRefinementRun({ source }: { source: SourceIngestionRecord 
     {checkpoint && <p>Saved progress: {refinementPhaseLabel(checkpoint.stage)}
       {refinementLocationLabel(checkpoint.source_range) ? ` · ${refinementLocationLabel(checkpoint.source_range)}` : ""}</p>}
     {!active && run.status !== "ready" && <p>Saved directory entries and checkpoints remain available. Continue to finish the remaining work.</p>}
-    {activity.length ? <SourceCodexActivity events={activity} title="Pi execution activity" /> :
-      <p className="text-gray-500">{active ? "Execution activity has not arrived yet." : "No execution activity is available for this run."}</p>}
-  </div>;
+  </ActivityTimeline>;
 }
 
 export function SourceRefinementActions({ packageId, source, catalog, catalogModel, onCatalogUpdate, onRefresh, onStarted }: {

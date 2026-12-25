@@ -36,10 +36,10 @@ import {
 import {
   createWholeSourceSelection,
 } from "./source-reference";
+import { ActivityTimeline } from "./activity-timeline";
 import {
   getSourceProcessingState,
   isDirectoryCatalogSource,
-  SourceCodexActivity,
   SourceProcessingProgress,
 } from "./source-processing-progress";
 import {
@@ -1024,10 +1024,9 @@ function SourceRow({
             />
           ) : null}
           {!refinementOwnsCurrentJob(source) && !processingState && source.ingestion_job?.agent_activity?.length ? (
-            <SourceCodexActivity
+            <ActivityTimeline source
               className="mt-2"
               events={source.ingestion_job.agent_activity}
-              title="Complete source agent activity"
             />
           ) : null}
           {isReady ? (
@@ -1154,11 +1153,6 @@ function SourceRow({
                     </p>
                   ) : null}
                   {catalog.stop_reason ? <p className="mt-1 text-gray-500">{publicAgentActivityText(catalog.stop_reason)}</p> : null}
-                  {catalog.recent_tool_activity.length ? (
-                    <p className="mt-1 text-gray-500">
-                      Recent tools: {catalog.recent_tool_activity.slice(-3).map((activity) => String(activity.tool || "inspection")).join(" · ")}
-                    </p>
-                  ) : null}
                 </div>
               ) : null}
               <div className="mb-1 mt-2 flex justify-end gap-1">

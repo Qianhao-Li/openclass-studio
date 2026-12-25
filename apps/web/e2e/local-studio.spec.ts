@@ -2114,3 +2114,53 @@ test("private node comments and votes survive reopening in Studio", async ({ pag
   await expect(dialog.getByRole("textbox")).toBeVisible();
   await expect(dialog).not.toContainText("This step needs an example.");
 });
+
+test("chat and file activity expand to public steps without raw tool output", async ({ page }) => {
+  await page.route("**/api/ai-models", async route => {
+    const models = await (await route.fetch()).json();
+    for (const option of models.text) option.enabled = true;
+    await route.fulfill({ json: models });
+  });
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    window.fetch = async (url, init) => {
+      if (!String(url).split("?")[0].endsWith("/chat/stream")) return original(url, init);
+      return new Response(new ReadableStream({
+        start(controller) {
+          const event = { id: "read", turn_id: "demo", label: "read_board", status: "running",
+            stage: "execute_role", role: "OpenClass", created_at: new Date().toISOString(),
+            metadata: { kind: "teaching_tool", tool: "read_board", detail: "Received 324 tokens" } };
+          controller.enqueue(new TextEncoder().encode(`event: agent_activity\ndata: ${JSON.stringify(event)}\n\n`));
+        },
+      }), { headers: { "Content-Type": "text/event-stream" } });
+    };
+  });
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await createLocalCourse(page);
+  const now = new Date().toISOString();
+  const source = { id: "notes", title: "Notes", file_name: "notes.pdf", mime_type: "application/pdf",
+    source_type: "local_file", status: "ready", size_bytes: 120, structure_status: "ready",
+    created_at: now, updated_at: now, metadata: { source_backend: "local", processing_mode: "ordinary",
+      content_hash: "a".repeat(64), basic_read_status: "ready", original_read_ready: true },
+    ingestion_job: { id: "job", status: "ready", phase_history: ["catalog_ready"], agent_activity: [{
+      id: "step", label: "Pi tool completed", status: "completed", created_at: now,
+      metadata: { kind: "pi_tool_result", tool: "pdf_page_image", source_range: { kind: "pdf_pages", start: 2, end: 2 }, output: "raw output" },
+    }] } };
+  await page.route("**/api/packages/*/sources", route => route.fulfill({ json: [source] }));
+  await page.route("**/api/packages/*/sources/catalogs", route => route.fulfill({ json: { catalogs: [] } }));
+  const sidebar = page.getByRole("button", { name: /Expand right sidebar|Expand right column/ });
+  if (await sidebar.isVisible()) await sidebar.click();
+  await page.getByRole("button", { name: "Sources", exact: true }).click();
+  const file = page.locator("details[data-activity]").filter({ hasText: "Source activity" });
+  await file.locator("summary").press("Enter");
+  await expect(file.getByText("View original page · PDF p. 2")).toBeVisible();
+  await expect(file).not.toContainText(/raw output|pdf_page_image/);
+  await page.getByPlaceholder("Send a message to OpenClass...").fill("Explain the board.");
+  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  const chat = page.locator("article details[data-activity]");
+  await expect(chat.locator("summary")).toHaveText("Read the board");
+  await chat.locator("summary").click();
+  await expect(chat.getByRole("listitem")).toBeVisible();
+  await expect(chat).not.toContainText(/324 tokens|read_board/);
+});
