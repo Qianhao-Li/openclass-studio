@@ -34,7 +34,7 @@ _MANY = re.compile(
 _ACTION = re.compile(
     r"写|改|创|加|增|添|生成|补|插|编|扩|拆|分成|分为|排|调整|换|移动|移到|移至|重做|做成|重构|优化|润色|完善|续|纠正|修订|修复|设计|构建|整理|"
     r"\b(?:add|append|prepare|build|make|generate|revise|insert|write|rewrite|correct|fix|edit|update|"
-    r"change|move|reorder|arrange|compose|create|split|replace|move|rework|improve|modify|"
+    r"change|move|reorder|arrange|compose|create|split|replace|rework|improve|modify|"
     r"ajout\w*|génèr\w*|crée\w*|rédig\w*|insèr\w*|corrig\w*|modifi\w*|réécri\w*|réorganis\w*)\b",
     re.I,
 )
@@ -58,13 +58,25 @@ _POSITION = re.compile(r"(?:第|[Mm]|(?:answer|message|turn|node)\s*#?)\s*([\d�
 _PAIR = re.compile(
     r"[\d一二三四五六七八九十百]+.{0,8}(?:[和与及到至、,\-]|and|et).{0,8}[\d一二三四五六七八九十百]+", re.I
 )
+# The same opt-out protects the editor and is excluded from node-only decisions.
+_DOCUMENT = r"(?:板书|黑板|白板|文档|讲义|正文)"
+_LEAVE = r"(?:不要|别|无需|不用|不必|禁止|请勿|不)(?:再|去|另外)?"
+_CHANGE = r"(?:动|改[动写]?|更改|修改|编辑|写|生成|更新|添加|加)"
 _KEEP_BOARD = re.compile(
-    r"(?:不要|别|无需|不用|不必|禁止|不|请勿)(?:再|去|另外)?(?:动|改写?|修改|编辑|写|生成|更新|加|添加)?(?:板书|黑板|白板)|"
-    r"(?:板书|黑板|白板)(?:不必|不用|不要|不)(?:改|动|写|更新|添加)|"
+    rf"{_LEAVE}{_CHANGE}?(?:我的|这个|当前|这份)?{_DOCUMENT}|"
+    rf"{_DOCUMENT}{_LEAVE}{_CHANGE}|"
     r"\b(?:without|do not|don['’]t)\s+(?:edit|chang|updat|touch|writ)\w*\s+(?:the )?(?:white)?board\b",
     re.I,
 )
 _QUOTED = re.compile(r'“[^”]+”|「[^」]+」|『[^』]+』|"[^"]+"|\x60[^\x60]+\x60', re.S)
+
+
+def _node_directive(text):
+    # Keep a negation if its scope also includes another target.
+    def standalone(match):
+        suffix = match.string[match.end():].lstrip()
+        return match[0] if suffix.startswith(("和", "及", "、", "与", "以及", "and ")) else ""
+    return _KEEP_BOARD.sub(standalone, _QUOTED.sub("", text))
 
 
 def _multiple(text):
@@ -92,7 +104,7 @@ _RESUME = re.compile(
 
 
 def whole_lesson(text):
-    directive = _KEEP_BOARD.sub("", _QUOTED.sub("", text)).strip()
+    directive = _node_directive(text).strip()
     return bool(
         _COURSE.search(directive)
         and _MAKE.search(directive)
@@ -195,7 +207,7 @@ def authorization(request, decision, *, single_target=None):
                 or not selected(request) or quote not in _QUOTED.sub("", msg)):
             return None
     # A positive substring inside a negative or quoted assignment is not permission.
-    directive = _KEEP_BOARD.sub("", _QUOTED.sub("", msg))
+    directive = _node_directive(msg)
     if _VETO.search(directive) or not _ACTION.search(directive) or not _OBJECT.search(directive):
         return None
     if not requested(directive) or decision.answers_practice or decision.asks_practice_hint:

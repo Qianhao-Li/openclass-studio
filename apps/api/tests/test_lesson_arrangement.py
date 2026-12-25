@@ -346,3 +346,33 @@ def test_revising_existing_board_stages_keeps_all_later_increments(pair, monkeyp
 def local_preferences(monkeypatch):
     from openclass_core.services.teaching_agent import native_sources
     monkeypatch.setattr(native_sources, "auto_source_retrieval_enabled", lambda owner: False)
+
+@pytest.mark.parametrize("opt_out", ["不要改动板书", "请勿更改这份文档", "板书不用修改"])
+def test_add_one_exchange_without_touching_the_board(opt_out):
+    from openclass_core.services.teaching_agent.arrange_intent import board_allowed
+    from openclass_core.services.teaching_agent.classroom_board import read_only
+
+    text = f"在当前课末尾新增一个问答节点，题目是“样书有两份，每份有四页，一共多少页？”，回答写出算式和结论。{opt_out}。"
+    request = ChatRequest(message=text, allow_multi_node_edit=True)
+    decision = TurnDecision(intent="learning_need", reason="explicit add", arrangement="add",
+                            arrangement_quote="新增一个问答节点", arrangement_board_quote=text)
+    assert authorization(request, decision, single_target=0) == "add"
+    assert read_only(text) and not board_allowed(request, decision)
+    assert not authorization(request.model_copy(update={"allow_multi_node_edit": False}), decision, single_target=0)
+
+
+@pytest.mark.parametrize("text", [
+    "不要新增一个问答节点，也不要改动板书",
+    "新增一个问答节点。不要改动板书和问答",
+    "新增一个问答节点。请勿更改这份文档及节点",
+    "不要执行新增一个问答节点，板书不用修改",
+    "请勿更改这份文档，只讨论新增一个问答节点",
+    "只分析‘新增一个问答节点’，不要更改这份文档",
+    "请解释“新增一个问答节点”的含义。板书不用修改",
+    "新增一个问答节点。不要改动板书，也不要执行新增操作",
+])
+def test_denying_board_changes_never_grants_node_edits(text):
+    request = ChatRequest(message=text, allow_multi_node_edit=True)
+    decision = TurnDecision(intent="learning_need", reason="veto", arrangement="add",
+                            arrangement_quote="新增一个问答节点")
+    assert not authorization(request, decision, single_target=0)
