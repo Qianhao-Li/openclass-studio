@@ -113,14 +113,7 @@ def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on
     explicit_signals = _explicit_learning_signals(envelope)
     from openclass_core.services.existing_board.confirmation import standalone_confirmation, requests_followup_explanation
     from .teaching_agent.course_turn import explicit_confirmation
-    from .teaching_agent.arrange_intent import instructions, authorization, resume_code
-    if resume_code(request):
-        parsed_decision = TurnDecision(intent="learning_need", board_input_basis="saved_board", learning_flow="none",
-            reason="Resume only the saved lesson assignment for this branch and account.")
-        activity = []
-        matched_rules = ["resume_lesson_arrangement"]
-        intent_signals = ["explicit_action"]
-    elif explicit_confirmation(request):
+    if explicit_confirmation(request):
         parsed_decision = TurnDecision(intent="learning_need", board_input_basis="saved_board",
             learning_flow="none",reason="Validate the exact pending course transaction.")
         activity = []
@@ -138,7 +131,7 @@ def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on
         intent_signals = []
     elif envelope.message.strip() or not explicit_signals:
         from .learner.memory import routing_instructions
-        response = adapter.parse_structured(system_prompt=TURN_DECISION_INSTRUCTIONS + instructions(request) + routing_instructions(user_id,lesson_id), user_prompt=json.dumps(build_routing_payload(envelope), ensure_ascii=False, separators=(',', ':')), schema=TurnDecision, on_activity=on_agent_activity)
+        response = adapter.parse_structured(system_prompt=TURN_DECISION_INSTRUCTIONS + routing_instructions(user_id,lesson_id), user_prompt=json.dumps(build_routing_payload(envelope), ensure_ascii=False, separators=(',', ':')), schema=TurnDecision, on_activity=on_agent_activity)
         parsed_decision = TurnDecision.model_validate(response.output_parsed)
         activity = list(response.activity)
         matched_rules = ['unified_model_turn_gate']
@@ -186,8 +179,6 @@ def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on
     if decision.explicit_teaching_request:
         matched_rules.append('board_first_teaching_intent')
         intent_signals.append('explicit_teaching_request')
-    if authorization(request, decision):
-        matched_rules.append("explicit_multi_node_edit")
     if not decision.reason.strip():
         raise CodexAppServerError('TurnDecision completed without a reason')
     rejected_actions = [intent for intent in ('ordinary_chat', 'learning_need', 'unclear') if intent != decision.intent]

@@ -66,7 +66,7 @@ def _replay_completed_ridoc_turn(store, archive, request, *, user_id, package_id
     package = store.load_package(user_id, package_id=package_id)
     lesson = next((item for item in package.lessons if item.id == node.lesson_id))
     return ChatResponse(chatbot_message=node.assistant_message, source_citations=citations,
-        lesson_arranged=bool(node.decision_metadata.get("lesson_arranged")), turn_decision=node.decision_metadata.get('turn_decision'), board_decision=BoardDecision(action='no_change', reason='This completed turn was replayed from the verified course.'), course_package=workspace_state.package_view(package, is_standalone=package.package_kind == 'standalone', resource_lesson_id=node.lesson_id, isolate_lesson_resources=package.package_kind == 'standalone'), ridoc_revision=package.ridoc_revision, **preserved_learning_response_state(lesson))
+        turn_decision=node.decision_metadata.get('turn_decision'), board_decision=BoardDecision(action='no_change', reason='This completed turn was replayed from the verified course.'), course_package=workspace_state.package_view(package, is_standalone=package.package_kind == 'standalone', resource_lesson_id=node.lesson_id, isolate_lesson_resources=package.package_kind == 'standalone'), ridoc_revision=package.ridoc_revision, **preserved_learning_response_state(lesson))
 
 from openclass_core.services.interactive_visuals.local_presentation import bind_local_presentations
 from openclass_core.services.board_generation_feedback import capture_board_repairs, current_board_repairs, generation_notice, retain_board_review

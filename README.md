@@ -141,15 +141,6 @@ In a saved multi-lesson course, ask for a comparison across lessons or send `/co
 
 回读仅在获准的课节和路径内按编号、轮次、记录日期和用词查找。已准备本地向量模型 multilingual-e5-small 时可以补充语义候选，模型不可用时沿用文字检索。跨分支只交付本轮明确选择的片段。历史板书交给获准的板书角色。本课的历史和学习目标分开保存。继承的其他作者发言标成课程材料，未知来源不作为当前学生的自述。在已有课节绑定的复习目标按分支隔离，单独创建的复习课程保留原有共享大纲。旧课程无需迁移。
 
-### Multi-turn lesson editing
+### 课堂记录
 
-Enable **Allow AI to edit multiple nodes on request** in the teaching panel. It starts off and is saved locally. Ask Pi to add several separate question and answer pairs, insert follow-ups, or revise multiple earlier replies. Ask explicitly for progressive board writing to add an increment at each teaching stage. Editing earlier exchanges preserves the original branch. Scripted prompts remain course material and do not count as learner responses. The local course is saved once after the full sequence validates.
-
-
-### Full lessons and resumable batches
-
-With multi-node editing enabled, ask “Use openclass-course to create a complete lesson on percentages with lectures, follow-up questions and a recap. Write the board progressively.” Pi plans the lesson and chooses batches. Existing-turn revisions refer to the original numbering throughout. The course is saved once after review. The switch and drafts stay local to Studio. The selected model provider processes each authorized request.
-
-Pause and resume in the teaching panel, or type “resume lesson composition”. Saved progress survives process restarts and can be discarded separately. The default draft lifetime is seven days from the last checkpoint. Use the same account, model, lesson and branch revision. Changing the saved lesson prevents stale writes.
-
-This integration bundles the teaching compiler and instructions from [OpenClass Course](https://github.com/Qianhao-Li/openclass-course-skill/tree/564ac00e5d698512bfb532171b85d6e2c16cd9fd) under its MIT license. It covers a single lesson, verified materials and independent Pi review. Desktop project discovery, multi-book packaging and publication remain in the standalone skill.
+工作台在一次对话结束时保存真实问题和最终回答。一次回复可以讲多道题、改动板书多处，只有板书实际改变时才追加一次文档记录。中途的工具结果不会生成问答。现有课程的历史、分支和手动编辑继续可用。

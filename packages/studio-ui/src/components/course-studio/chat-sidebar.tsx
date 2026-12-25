@@ -1,5 +1,5 @@
 import { ReferenceRole, courseSources } from "./course-context-sources";
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo } from "react";
 import clsx from "clsx";
 import {
   AudioLines,
@@ -35,7 +35,6 @@ import { chatHistoryDeletionAction } from "./chat-history-deletion-action";
 import { popoverPositionFromDomSelection } from "./selection-utils";
 import { sourceQuerySelectionLabel } from "./source-query-scope";
 import { LearningClarityCard } from "../learning-clarity-card";
-import { LessonArrangement } from "./lesson-arrangement";
 import { useStudioApi } from "../../contexts/studio-api-context";
 import { boardWorkflowLabel } from "../../lib/learning-requirement-display";
 import { openOriginalCitation, openSourceEvidencePreview } from "../../lib/source-evidence-preview";
@@ -430,17 +429,6 @@ function CodexLiveLoadingMessage({
   );
 }
 
-const multiKey = "openclass.studio.multiNodeEditing";
-const limitKey = "openclass.studio.lessonConcurrency";
-function subscribeMultiNode(update: () => void) {
-  window.addEventListener("storage", update);
-  window.addEventListener(multiKey, update);
-  return () => {
-    window.removeEventListener("storage", update);
-    window.removeEventListener(multiKey, update);
-  };
-}
-
 type CourseStudioChatSidebarProps = {
   attachmentsDisabled?: boolean;
   packageId: string;
@@ -572,8 +560,6 @@ export function CourseStudioChatSidebar({
   onAdjustComposerHeight,
   onError,
 }: CourseStudioChatSidebarProps) {
-  const limit = useSyncExternalStore(subscribeMultiNode, () => localStorage.getItem(limitKey) ?? "auto", () => "auto");
-  const multi = useSyncExternalStore(subscribeMultiNode, () => localStorage.getItem(multiKey) === "on", () => false);
   const courseBasis = useMemo(() => new Map(activeLesson.history_graph.commits.map(commit =>
     [commit.id, courseSources(commit.metadata?.course_context_sources)])), [activeLesson.history_graph.commits]);
   const api = useStudioApi();
@@ -638,39 +624,6 @@ export function CourseStudioChatSidebar({
             onSubmitChat={onSubmitChat}
             targetCommitId={targetCommitId}
           />
-          {!isPreviewMode && !readOnly && (
-            <div className="flex flex-col gap-2 [@media(max-height:640px)]:flex-row [@media(max-height:640px)]:flex-wrap [@media(max-height:640px)]:justify-between">
-              <label className="flex items-center justify-between gap-3 text-xs font-medium text-gray-800">
-                {typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")
-                  ? "并行任务数" : "Parallel tasks"}
-                <select className="rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-sm"
-                  value={limit} disabled={isChatBusy}
-                  onChange={event => {
-                    localStorage.setItem(limitKey, event.target.value);
-                    window.dispatchEvent(new Event(multiKey));
-                  }}>
-                  <option value="auto">{typeof document !== "undefined" && document.documentElement.lang.startsWith("zh") ? "自动" : "Auto"}</option>
-                  <option value="1">{typeof document !== "undefined" && document.documentElement.lang.startsWith("zh") ? "1（串行）" : "1 (serial)"}</option>
-                  {[2, 3, 4, 5, 6, 7, 8].map(n => <option key={n} value={n}>{n}</option>)}
-                </select>
-              </label>
-              <label className="flex items-center justify-between gap-3 text-xs font-medium text-gray-800">
-                {typeof document !== "undefined" && document.documentElement.lang.startsWith("zh")
-                  ? "允许 AI 一次编辑多个节点" : "Allow AI to edit multiple nodes on request"}
-                <input type="checkbox" role="switch" className="h-5 w-9 cursor-pointer appearance-none rounded-full bg-gray-300 p-0.5 before:block before:h-4 before:w-4 before:rounded-full before:bg-white checked:bg-emerald-700 checked:before:translate-x-4 focus-visible:outline-2 disabled:opacity-50"
-                  checked={multi} disabled={isChatBusy}
-                  onChange={event => {
-                    localStorage.setItem(multiKey, event.target.checked ? "on" : "off");
-                    window.dispatchEvent(new Event(multiKey));
-                  }} />
-              </label>
-            </div>
-          )}
-          {multi && !isPreviewMode && !readOnly && (
-            <LessonArrangement key={packageId+activeLesson.id} packageId={packageId} lesson={activeLesson.id}
-              busy={isChatBusy} disabled={voiceActive || !textModelReady}
-              onResume={id=>onSubmitChat({message:"/resume-lesson "+id, source_query_scope:null})} />
-          )}
           <div className="space-y-5">
             {previewCommit ? (
               <div className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-xs leading-6 text-violet-800">

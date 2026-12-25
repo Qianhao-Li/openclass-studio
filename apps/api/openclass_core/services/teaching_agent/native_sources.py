@@ -57,13 +57,6 @@ class Materials:
             "to the original pages. Never invent sources. When showing sources use the exact title and location. "
             "When hidden omit citations. Use paired Markdown footnotes for board citations.")
 
-    def run(self, work, evidence=()):
+    def run(self, work):
         self.check()
-        if self.batch and not getattr(work, "source_batch", None):
-            batch = self.batch
-            if evidence:
-                from openclass_core.services.original_delivery_group import _subset
-                selected = {batch.evidence_items[i-1].id for i in evidence}
-                batch = _subset(batch, selected)
-            self._attach(work, batch)
         return run(self.adapter, work)

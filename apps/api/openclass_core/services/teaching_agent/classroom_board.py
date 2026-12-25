@@ -1,5 +1,6 @@
 """Local document tools. Never flatten unaffected editor blocks or write to storage."""
 import re
+from copy import deepcopy
 from types import SimpleNamespace
 
 from pydantic import Field
@@ -8,10 +9,9 @@ from openclass_core.services.board_change_review import review_board_change
 from openclass_core.services.diagram_policy import FIGURE_ERROR, text_figure
 from openclass_core.services.existing_board.rich_patches import splice_document, UnmappedRichRange
 from openclass_core.services.rich_document import (
+    rebuild_document_from_content_json,
     build_document, document_changed, document_to_markdown, is_document_empty, looks_like_html_content,
 )
-from .arrange_intent import _KEEP_BOARD, _QUOTED
-from .arrange_store import _extend
 from .lesson_math import normalize_generated_math
 from .workspace import Input
 
@@ -27,6 +27,18 @@ class Edit(Input):
     before: str = Field(min_length=1, description="Exact unique excerpt from the current board.")
     after: str = Field(min_length=1, description="Replacement Markdown. Include the original to insert around it.")
     reply: str = Field(min_length=1)
+
+
+_DOCUMENT = r"(?:板书|黑板|白板|文档|讲义|正文)"
+_LEAVE = r"(?:不要|别|无需|不用|不必|禁止|请勿|不)(?:再|去|另外)?"
+_CHANGE = r"(?:动|改[动写]?|更改|修改|编辑|写|生成|更新|添加|加)"
+_KEEP_BOARD = re.compile(
+    rf"{_LEAVE}{_CHANGE}?(?:我的|这个|当前|这份)?{_DOCUMENT}|"
+    rf"{_DOCUMENT}{_LEAVE}{_CHANGE}|"
+    r"\b(?:without|do not|don['’]t)\s+(?:edit|chang|updat|touch|writ)\w*\s+(?:the )?(?:white)?board\b",
+    re.I,
+)
+_QUOTED = re.compile(r'“[^”]+”|「[^」]+」|『[^』]+』|"[^"]+"|\x60[^\x60]+\x60', re.S)
 
 
 def read_only(message):
@@ -55,6 +67,47 @@ def validate_text(text):
 
 def fragment(markdown):
     return build_document(title="", content_text=normalize_generated_math(markdown))
+
+
+def _footnotes(nodes):
+    for node in nodes:
+        if node.get("type") in {"citationRef", "citationReference"}:
+            yield node["attrs"]
+        yield from _footnotes(node.get("content", ()))
+
+
+def _with_fresh_labels(nodes, preceding):
+    """Labels are local to each generated fragment. Keep pre-existing anchors intact."""
+    from openclass_core.services.board_citations import citation_anchor_id
+
+    result = deepcopy(nodes)
+    notes = list(_footnotes(result))
+    if not notes:
+        return result
+    used = {str(attrs["label"]) for attrs in _footnotes(preceding)}
+    mapping = {}
+    label = 1
+    for attrs in notes:
+        old = attrs["label"]
+        if old not in mapping:
+            while str(label) in used:
+                label += 1
+            mapping[old] = str(label)
+            label += 1
+        current = mapping[old]
+        attrs.update(label=current, anchorId=citation_anchor_id(current))
+    return result
+
+
+def _extend(base, blocks):
+    if not blocks:
+        return base
+    tree = deepcopy(base.content_json)
+    if is_document_empty(base):
+        tree["content"] = []
+    content = tree.setdefault("content", [])
+    content.extend(_with_fresh_labels(blocks, content))
+    return rebuild_document_from_content_json(base, tree)
 
 
 def apply(work, changes):

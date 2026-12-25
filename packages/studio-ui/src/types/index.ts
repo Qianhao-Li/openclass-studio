@@ -1670,8 +1670,6 @@ export interface ChatRequestPayload {
   attachments?: ChatAttachmentRef[];
   source_query_scope?: SourceQueryScope | null;
   interaction_mode?: ChatInteractionMode;
-  allow_multi_node_edit?: boolean;
-  lesson_concurrency?: number;
   board_generation_action?: "start" | null;
   teaching_action?: "continue" | "restart" | null;
   board_task_confirmation?: "confirm" | "decline" | null;
@@ -1757,7 +1755,6 @@ export interface GuidedRequirementDiscovery {
 export interface ChatResponse {
   board_review_draft?: import("../lib/board-validation").BoardValidationFailure | null;
   chatbot_message: string;
-  lesson_arranged?: boolean;
   turn_decision?: TurnDecision | null;
   decision_trace?: DecisionTrace | null;
   source_citations?: SourceCitation[];

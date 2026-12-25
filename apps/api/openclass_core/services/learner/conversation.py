@@ -168,7 +168,6 @@ def retain_committed_answer(fn):
         response = fn(lesson_id, request, *args, **kwargs)
         if (
             not kwargs.get("_ridoc_scoped")
-            and not getattr(response, "lesson_arranged", False)
             and request.turn_id
             and not any(getattr(request,name,None) for name in ("selection","selections","attachments","formula_ink","source_query_scope"))
             and not workspace_state.current_ridoc_turn_workspace_scope()
