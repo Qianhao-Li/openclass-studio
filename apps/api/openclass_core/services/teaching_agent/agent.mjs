@@ -27,6 +27,8 @@ async function teach({ tools, model, task, instructions, turns }) {
       model,
       tools: tools.map(tool => ({
         ...tool,
+        // Pi can dispatch independent lookups together. One stateful tool orders the whole batch.
+        executionMode: /^(read_|find_|inspect_|calculate$)/.test(tool.name) ? "parallel" : "sequential",
         async execute(id, args) {
           if (finished || failure) throw new Error("closed");
           const reply = await request({ type: "tool", name: tool.name, args, id });
@@ -34,13 +36,13 @@ async function teach({ tools, model, task, instructions, turns }) {
           return {
             content: [{ type: "text", text: JSON.stringify(reply.observation) }],
             details: reply.observation,
-            terminate: finished || round >= turns,
+            // Pi stops when every result requests termination. Only the last call
+            // decides whether a further model turn is needed.
+            terminate: reply.more || finished || round >= turns,
           };
         },
       })),
     },
-    // Distinct assignments may overlap. Writes to one draft are ordered.
-    toolExecution: "sequential",
     streamFn: async (selected, context) => {
       if (finished || failure || round >= turns) throw new Error("turn_budget");
       const observations = [];

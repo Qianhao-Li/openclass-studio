@@ -61,7 +61,7 @@ def _run(pair, monkeypatch, actions, message, kind, tx, board="", cancel=None):
             assert schema.__name__ == "TeachingAction"
             self.payloads.append(opts["user_prompt"])
             name, args = next(self.actions)
-            return Obj(output_parsed=schema.model_validate({"call": {"tool": name, "arguments":args}}),
+            return Obj(output_parsed=schema.model_validate({"calls": [{"tool": name, "arguments":args}]}),
                        activity=[])
 
     # Supply the same final exchanges to Pi's combined tool in a single action.

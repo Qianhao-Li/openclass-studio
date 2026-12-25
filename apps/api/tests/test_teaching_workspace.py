@@ -22,7 +22,7 @@ class Script:
         assert options["schema"] is Step
         self.payloads.append(json.loads(options["user_prompt"]))
         tool, args = next(self.actions)
-        return SimpleNamespace(output_parsed=Step(tool=tool, arguments_json=json.dumps(args)))
+        return SimpleNamespace(output_parsed=Step(calls=[dict(tool=tool, arguments_json=json.dumps(args))]))
 
 
 def test_read_only_and_citations_are_verified():

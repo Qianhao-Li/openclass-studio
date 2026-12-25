@@ -57,36 +57,50 @@ def fragment(markdown):
     return build_document(title="", content_text=normalize_generated_math(markdown))
 
 
-def apply(work, name, data):
-    if not data.quote.strip() or data.quote not in work.request.message:
-        return "The current request does not authorize this edit. Answer in chat."
-    if not data.reply.strip() or text_figure(data.reply):
-        return "Give a short, complete chat answer without text figures."
+def apply(work, changes):
+    """Resolve edits against one original. No intermediate editor state is published."""
     before = work.document
-    if name == "edit":
-        source = document_to_markdown(before)
+    source = document_to_markdown(before) if any(name == "edit" for name, _ in changes) else ""
+    patches, additions = [], []
+    for name, data in changes:
+        if not data.quote.strip() or data.quote not in work.request.message:
+            return "The current request does not authorize this edit. Answer in chat."
+        if not data.reply.strip() or text_figure(data.reply):
+            return "Give a short, complete chat answer without text figures."
+        if error := validate_text(data.after if name == "edit" else data.markdown):
+            return error
+        if name != "edit":
+            additions.append((name, data))
+            continue
         if not data.before.strip() or source.count(data.before) != 1:
             return "Use a unique, exact original text range, or ask which one in chat."
-        if error := validate_text(data.after):
-            return error
         start = source.index(data.before)
-        if not source[:start].strip() and not source[start+len(data.before):].strip() and len(before.content_json["content"]) > 1:
+        end = start + len(data.before)
+        if not source[:start].strip() and not source[end:].strip() and len(before.content_json["content"]) > 1:
             return "Only edit a local range. Preserve the rest of the document."
         if data.before not in work.request.message and not any(
-                lo <= start and start + len(data.before) <= hi for lo, hi in work.read_ranges):
+                lo <= start and end <= hi and turn < work.provider_calls for lo, hi, turn in work.read_ranges):
             return "Read the target passage before changing it."
         replacement = normalize_generated_math(data.after)
-        patch = SimpleNamespace(start=start, end=start+len(data.before), replacement=replacement, action="replace")
+        patches.append(SimpleNamespace(start=start, end=end, replacement=replacement, action="replace"))
+
+    result = before
+    if patches:
+        patches.sort(key=lambda p: p.start)
+        expected, limit = source, len(source)
+        for patch in reversed(patches):
+            if patch.end > limit:
+                return "Use non-overlapping edits on the original document."
+            expected = expected[:patch.start] + patch.replacement + expected[patch.end:]
+            limit = patch.start
         try:
-            result, _ = splice_document(before, source, source.replace(data.before, replacement, 1), [patch],
+            result, _ = splice_document(before, source, expected, patches,
                                          lambda text: fragment(text).content_json["content"])
         except UnmappedRichRange:
             return "Select a smaller range that preserves existing structure and resources."
-    else:
-        if error := validate_text(data.markdown):
-            return error
+    for name, data in additions:
         addition = fragment(data.markdown)
-        result = _extend(before, addition.content_json["content"])
+        result = _extend(result, addition.content_json["content"])
     if not document_changed(before, result):
         return "The document is unchanged. Use chat."
     work.document = review_board_change(before, result, authored=True, recover_local=True)

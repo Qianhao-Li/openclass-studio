@@ -25,11 +25,11 @@ def classroom(pair, monkeypatch):
         def parse_structured(self, *, user_prompt, schema, system_prompt, **kwargs):
             obj = json.loads(user_prompt)
             calls.append((obj, system_prompt, schema))
-            tool, args = pending.pop(0)
-            if callable(args):
-                args = args(obj)
+            action = pending.pop(0)
+            batch = action if isinstance(action, list) else [action]
+            values = [dict(tool=tool, arguments=args(obj) if callable(args) else args) for tool, args in batch]
             assert schema.__name__ == "TeachingAction"
-            return SimpleNamespace(output_parsed=schema.model_validate(dict(call=dict(tool=tool, arguments=args))))
+            return SimpleNamespace(output_parsed=schema.model_validate(dict(calls=values)))
 
     monkeypatch.setattr(chat_turn_gate, "build_ai_execution_adapter", lambda *a, **kw: Provider())
     monkeypatch.setattr(chat_turn_gate, "resolve_text_model_selection", lambda *a, **kw: model)
@@ -202,3 +202,78 @@ def test_ambiguous_edit_keeps_original(classroom):
 def local_preferences(monkeypatch):
     from openclass_core.services.teaching_agent import native_sources
     monkeypatch.setattr(native_sources, "auto_source_retrieval_enabled", lambda owner: False)
+
+
+def test_pi_issues_distinct_tools_in_one_reply(classroom):
+    send, calls = classroom
+    msg = "Read the price and calculate 4+6. Answer only in chat."
+    reply, doc, nodes = send(msg, [
+        ("read_board", dict(quote=msg, query="price")),
+        ("calculate", dict(expression="4+6")),
+    ], chat("The price and the sum are both 10."))
+    assert len(calls) == 2
+    results = calls[1][0]["observations"]
+    assert [x["tool"] for x in results] == ["read_board", "calculate"]
+    assert "price 10" in results[0]["result"]["markdown"]
+    assert results[1]["expression"] == "4+6" and "10" in str(results[1]["result"])
+    assert "price 10" in doc.content_text and [n.kind for n in nodes] == ["C", "M"]
+
+
+def test_pi_commits_independent_edits_and_append_in_one_version(classroom):
+    send, calls = classroom
+    msg = "Change A to Case A and price 10 to price 12. Append a note."
+
+    def change(old, new):
+        return ("edit", dict(quote=msg, before=old, after=new, reply="Updated."))
+
+    reply, doc, nodes = send(msg, [
+        change("A", "Case A"), change("price 10", "price 12"),
+        ("write", dict(quote=msg, markdown="Note", reply="Updated.")),
+    ])
+    assert len(calls) == 1 and reply.chatbot_message == "Updated."
+    assert "Case A price 12." in doc.content_text and doc.content_text.endswith("Note")
+    assert [n.kind for n in nodes] == ["C", "M", "C"]
+    assert nodes[-1].transaction_id == nodes[-2].transaction_id
+
+
+def test_a_failed_batch_never_saves_an_earlier_edit(classroom):
+    send, calls = classroom
+    msg = "Replace price 10 and 10 with new values."
+    edits = [("edit", dict(quote=msg, before=old, after="new", reply="Updated.")) for old in ("price 10", "10")]
+    _, doc, nodes = send(msg, edits, chat("Which range should I change?", True))
+    assert len(calls) == 2 and calls[1][0]["observations"][-1]["result"].get("error")
+    assert "price 10" in doc.content_text and "new" not in doc.content_text
+    assert [n.kind for n in nodes] == ["C", "M"]
+
+
+def test_batch_cannot_overrun_remaining_tool_budget(classroom, monkeypatch):
+    send, calls = classroom
+    monkeypatch.setenv("OPENCLASS_TEACHING_TOOL_CALLS", "2")
+    msg = "Append two notes."
+    with pytest.raises((ValueError, RuntimeError), match="budget|too_long"):
+        send(msg, ("calculate", dict(expression="1+1")), [write(msg, "x"), write(msg, "y")])
+    assert len(calls) == 2
+
+
+def test_failed_read_still_returns_independent_results_and_skips_write(classroom):
+    send, calls = classroom
+    msg = "Check for a discount and add a note."
+    _, doc, nodes = send(msg, [
+        ("read_board", dict(quote=msg, query="missing")),
+        ("calculate", dict(expression="4+6")),
+        write(msg, "Never commit this"),
+    ], chat("The passage was missing."))
+    first, second, last = calls[1][0]["observations"]
+    assert first["query"] == "missing" and "error" in first["result"]
+    assert second["tool"] == "calculate" and "10" in str(second["result"])
+    assert last["result"]["error"] == "previous_call_failed"
+    assert "Never commit" not in doc.content_text and nodes[-1].kind == "M"
+
+
+def test_read_does_not_authorize_a_guessed_edit_in_the_same_response(classroom):
+    send, calls = classroom
+    msg = "Read the price and change it to 12."
+    edit = ("edit", dict(quote=msg, before="price 10", after="price 12", reply="Updated"))
+    _, doc, nodes = send(msg, [("read_board", dict(quote=msg, query="price")), edit], edit)
+    assert "Read the target" in calls[1][0]["observations"][-1]["result"]["error"]
+    assert "price 12" in doc.content_text and [n.kind for n in nodes] == ["C", "M", "C"]
