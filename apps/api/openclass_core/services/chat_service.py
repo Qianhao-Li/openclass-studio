@@ -298,6 +298,10 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
     initial_lesson = lesson_context.lesson
     initial_document = initial_lesson.board_document.model_copy(deep=True)
     gate = prepared_gate or route_chat_request(lesson_id, request, user_id=user_id, on_agent_activity=on_agent_activity)
+    if gate.use_pi:
+        from .teaching_agent.classroom import execute as pi_turn
+        return pi_turn(request, initial_lesson, lesson_context.package_id, user_id, gate=gate,
+                       activity=on_agent_activity, cancelled=is_cancelled, delta=on_delta)
     gate = continue_after_hint(gate,user_id,initial_lesson)
     active_interaction = gate.decision.continuation == 'interaction_session'
     if prepared_gate is not None and (not active_interaction):
@@ -330,11 +334,6 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
     from openclass_core.services.board_change_review import board_format_review
     with board_format_review(lambda: gate.adapter, cancelled=is_cancelled, authored=True), \
         bind_teaching_decision(gate.decision), learner_continuity.for_turn(user_id, lesson_id, effective_request, gate.decision, gate.envelope.selected_model), bind_teaching_attachments(attachment_context), bind_commit_metadata({**(commit_metadata or {}), **_chat_edit_metadata(effective_request), **pending_offer_metadata}):
-        from .teaching_agent.arrange import execute as arrange_lesson
-        arranged = arrange_lesson(effective_request, gate, active_interaction=active_interaction,
-                                  activity=on_agent_activity, cancelled=is_cancelled)
-        if arranged is not None:
-            return arranged
         from .teaching_agent.course_turn import execute as execute_course_assignment
         course_result = execute_course_assignment(effective_request, gate, active_interaction=active_interaction,
             activity=on_agent_activity, cancelled=is_cancelled)

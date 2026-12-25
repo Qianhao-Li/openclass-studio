@@ -1,4 +1,4 @@
-"""Run one board-side assignment, without inheriting chat or granting storage access."""
+"""Pi owns tool selection and termination. The host binds model, inputs and permissions."""
 from __future__ import annotations
 
 import json
@@ -39,7 +39,7 @@ def enabled(adapter, task):
 
 
 class Step(Input):
-    tool: Literal["plan_lesson", "review_lesson", "arrange_dialogue", "write_stages", "inspect_course","report_course","inspect_dependencies","propose_changes","create_outline", "create_section", "write_blocks", "move_blocks", "read_passages", "read_sources", "restore_draft", "apply_patches", "inspect_lesson", "find_passages", "read_passage", "find_sources", "read_source",
+    tool: Literal["inspect_course","report_course","inspect_dependencies","propose_changes","create_outline", "create_section", "write_blocks", "move_blocks", "read_passages", "read_sources", "restore_draft", "apply_patches", "inspect_lesson", "find_passages", "read_passage", "find_sources", "read_source",
                   "calculate", "inspect_draft", "apply_patch", "check_draft", "deliver_candidate"]
     arguments_json: str = Field(max_length=50000, description="A JSON object with only the chosen tool's arguments.")
 
@@ -67,29 +67,6 @@ a real table or an exact description of the given relationships. Preserve all gi
 """ + BOARD_SOURCE_CODE_CONTRACT
 
 
-def _lecture_contract(work, payload, instructions):
-    schema = work.source_schema
-    indexed = getattr(work, "indexed_lecture", False)
-    if indexed:
-        schema = work.indexed_schema
-        instructions = (instructions.replace(work.goal_rules, "\n")
-                        .replace(work.full_handoff, work.indexed_handoff)
-                        .replace("board_goals", "board_items").replace("board_goal", "board_items"))
-        # Earlier full handoffs can teach the model to copy whole pages. Keep all
-        # visible explanations and the original job untouched, including on resume.
-        payload["recent_steps"] = [
-            {k: v for k, v in step.items() if k != "board_goal"}
-            for step in payload.get("recent_steps", ())
-        ]
-    else:
-        instructions = instructions.replace(work.full_handoff, work.source_handoff)
-    instructions += """
-For arithmetic checks, submit calculations with no steps. Use decimal numbers, parentheses
-and + - * / only. After reading the results, submit the steps with no calculations."""
-
-    return schema, instructions
-
-
 def _tool_contract(work):
     """Expose just this assignment's choices. Arguments travel as structured data."""
     from typing import Union
@@ -108,7 +85,7 @@ def _execute(adapter, work: Workspace, *, original_input=None, images=None, sour
                "limits": {"model_calls": model_calls(), "tool_calls": tool_calls()}}
     payload.update(work.context)
     instructions = getattr(work, "assignment_rules", RULES) + "\n" + work.instruction
-    if "write_stages" in work.tools or "write_blocks" in work.tools:
+    if "write_blocks" in work.tools:
         instructions += "\n" + WRITING_RULES
     if original_input is not None:
         payload["verified_input"] = original_input
@@ -117,21 +94,7 @@ def _execute(adapter, work: Workspace, *, original_input=None, images=None, sour
         options.update(image_inputs=images, preserve_image_bytes=True)
     if source_delivery is not None:
         options["source_delivery"] = source_delivery
-    lecture = (original_input is not None and set(work.tools) == {"calculate", "arrange_dialogue"}
-               and getattr(work, "action", None) == "add" and hasattr(work, "source_schema"))
-    direct = None
-    if getattr(adapter, "native_teaching", False) is True and original_input is not None and lecture:
-        direct = "arrange_dialogue"
-        schema, instructions = _lecture_contract(work, payload, instructions)
-    elif (getattr(adapter, "native_teaching", False) is True and original_input is not None
-          and list(work.tools) == ["write_stages"]):
-        direct = "write_stages"
-        schema = work.tools[direct][0]
-    elif (getattr(adapter, "typed_tools", False) is True and "plan_lesson" in work.tools
-          and not work.passages):
-        direct = "plan_lesson"
-        schema = work.tools[direct][0]
-    elif getattr(adapter, "typed_tools", False) is True:
+    if getattr(adapter, "typed_tools", False) is True:
         schema = _tool_contract(work)
         instructions += "\nChoose one available tool with its typed arguments. Stop when accepted."
     else:
@@ -140,19 +103,19 @@ def _execute(adapter, work: Workspace, *, original_input=None, images=None, sour
         schema = Step
         payload["tools"] = work.definitions()
         instructions += "\nChoose one available tool. Encode its arguments in arguments_json. Use {} for no arguments."
-    if direct:
-        instructions += (f"\nReturn {direct} arguments directly as the specified object. "
-                         "Preserve all proofs, figures and references. Use normal Unicode.")
     observations = []
 
     def predict(events):
         observations.extend(events)
-        if events or not direct:
-            payload["observations"] = observations[-(tool_calls() if direct else 8):]
-        if not direct:
-            payload.update(work.context)
+        payload.update(work.context, observations=observations[-tool_calls():])
         if work.version != payload["version"]:
             payload.update(version=work.version, draft=work.text)
+        batch = getattr(work, "source_batch", None)
+        if batch is not None:
+            from openclass_core.services.original_source_delivery import original_context_for_model
+            batch.validate_current()
+            payload["verified_input"] = original_context_for_model(batch)
+            options.update(source_delivery=batch, image_inputs=batch.model_image_inputs, preserve_image_bytes=bool(batch.model_image_inputs))
         response = adapter.parse_structured(
             schema=schema, system_prompt=instructions,
             user_prompt=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
@@ -165,21 +128,7 @@ def _execute(adapter, work: Workspace, *, original_input=None, images=None, sour
             except (ValueError, RecursionError):
                 args = None
             return [dict(name=typed.tool, args=args)]
-        if not direct:
-            return [dict(name=typed.call.tool, args=typed.call.arguments.model_dump(mode="json"))]
-        if direct == "arrange_dialogue":
-            if typed.calculations:
-                return [dict(name="calculate", args=item.model_dump()) for item in typed.calculations]
-            if getattr(work, "planned_board", None):
-                args = {"steps": [{"kind": "lecture", "prompt": typed.prompt, "answer": typed.answer,
-                                   "board_goal": work.planned_board}]}
-            elif getattr(work, "indexed_lecture", False):
-                args = typed.arguments()
-            else:
-                args = typed.model_dump(mode="json", exclude={"calculations"})
-        else:
-            args = typed.model_dump(mode="json")
-        return [dict(name=direct, args=args)]
+        return [dict(name=typed.call.tool, args=typed.call.arguments.model_dump(mode="json"))]
 
     return execute(work, adapter, instructions, predict)
 

@@ -1,9 +1,43 @@
-import type { Node } from "@tiptap/pm/model";
+import { DOMSerializer, type Node } from "@tiptap/pm/model";
 import type { BoardDocument } from "../types";
 
 export function editorDocumentMatchesJson(document: Node, json: Record<string, unknown>) {
   try { return document.eq(document.type.schema.nodeFromJSON(json)); }
   catch { return false; }
+}
+
+/** ProseMirror shares untouched immutable blocks between versions. Serialize only the
+ * changed blocks, synchronously, so a save or navigation can always see the latest input. */
+export class BoardProjection {
+  private readonly blocks = new WeakMap<Node, string>();
+  private readonly emitted = new WeakMap<object, Node>();
+
+  html(doc: Node) {
+    const serializer = DOMSerializer.fromSchema(doc.type.schema);
+    const parts: string[] = [];
+    let container: HTMLDivElement | undefined;
+    doc.forEach((block) => {
+      let html = this.blocks.get(block);
+      if (html === undefined) {
+        container ??= document.createElement("div");
+        container.replaceChildren(serializer.serializeNode(block));
+        html = container.innerHTML;
+        this.blocks.set(block, html);
+      }
+      parts.push(html);
+    });
+    return parts.join("");
+  }
+
+  json(doc: Node) {
+    const value = doc.toJSON() as Record<string, unknown>;
+    this.emitted.set(value, doc);
+    return value;
+  }
+
+  matches(doc: Node, json: Record<string, unknown>) {
+    return this.emitted.get(json) === doc || editorDocumentMatchesJson(doc, json);
+  }
 }
 
 /** UI transactions and editor serialization are not learning-content edits. */

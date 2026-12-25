@@ -86,6 +86,10 @@ def _progress(row, state, draft_step=None):
     body = json.loads(row["body"])
     steps = body.get("steps", [])
     boards = body.get("boards", {})
+    if body.get("native") and body.get("stage") != "saving":
+        parts = body.get("parts", {})
+        steps = [parts[i] for i in sorted(parts, key=int)]
+        boards = {str(i): part["markdown"] for i, part in enumerate(steps) if part.get("markdown")}
     cache = body.get("section_drafts")
     if cache:
         from .lesson_sections import join_boards

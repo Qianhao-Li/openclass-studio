@@ -61,15 +61,8 @@ def test_a_partial_reference_never_widens_to_the_page(restriction):
     assert _page(item, {("a","hash"):ref}) is None
 
 def test_resume_old_plain_latex_without_regenerating_the_lesson():
-    from openclass_core.services.teaching_agent.arrange import Exchange, Script, stages
-    doc = build_document(title="Systems",content_text="")
-    archive = {}
-    turn = NS(request=NS(turn_id="system", allow_multi_node_edit=False), work_keys=set(),
-              save=archive.__setitem__,load=archive.__getitem__,check=lambda:None,
-              job=NS(data={"skill":False,"board":True}))
-    script = Script(steps=[Exchange(kind="lecture",answer="Subtract.",board_goal="Solve")])
+    from openclass_core.services.teaching_agent.classroom_board import fragment
     old = "## Two equations\n\n" + SYSTEM
-    result = stages(turn,script,None,doc,{},positions=[3],
-                    repair={"draft":old, "issues":[{"code":"visible_latex","excerpt":""}]})
-    assert result == {0: normalize_generated_math(old)}
-    assert len(document_formulas(build_document(title="", content_text=result[0])))==1
+    result = fragment(old)
+    assert result.content_text == normalize_generated_math(old)
+    assert len(document_formulas(result)) == 1

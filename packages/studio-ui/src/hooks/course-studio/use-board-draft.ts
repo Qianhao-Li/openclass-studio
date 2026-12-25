@@ -127,7 +127,20 @@ function looksLikeSameRenderedDocument(left: BoardDocument, right: BoardDocument
   return left.id === right.id && visibleDocumentText(left) === visibleDocumentText(right);
 }
 
+// The editor emits a fresh, immutable JSON snapshot for each actual edit. The
+// baseline, previous version and new version can be tested several times per key.
+const counted = new WeakMap<object, ReturnType<typeof countStructure>>();
 function richStructureCounts(document: BoardDocument) {
+  const json = document.content_json;
+  if (!json || typeof json !== "object") return countStructure(document);
+  const previous = counted.get(json);
+  if (previous) return previous;
+  const counts = countStructure(document);
+  counted.set(json, counts);
+  return counts;
+}
+
+function countStructure(document: BoardDocument) {
   const counts = {
     heading: 0,
     bold: 0,

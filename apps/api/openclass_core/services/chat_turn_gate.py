@@ -75,6 +75,7 @@ class TurnGateResult:
     trace: DecisionTrace
     adapter: AIExecutionAdapter
     activity: list[AgentActivityEvent] = field(default_factory=list)
+    use_pi: bool = False
 
 def build_turn_envelope(request: ChatRequest, *, lesson_id: str, selected_model: AIModelSelection) -> TurnEnvelope:
     references = request.selections or ([request.selection] if request.selection is not None else [])
@@ -94,6 +95,21 @@ def evaluate_turn_gate(request: ChatRequest, *, lesson_id: str, user_id: str, on
     adapter = build_ai_execution_adapter(selection, owner_user_id=user_id)
     prepare(request, selection, adapter, user_id)
     envelope = build_turn_envelope(request, lesson_id=lesson_id, selected_model=selection)
+    from .teaching_agent.checkpoints import current as bound_turn
+    if (bound_turn() and getattr(adapter, "native_teaching", False) is True
+            and getattr(adapter, "typed_tools", False) is True):
+        from .teaching_agent.classroom import eligible
+        if eligible(request):
+            # This binds the authorized model and input. Pi selects the action in
+            # the same call as the answer, without a separate routing request.
+            reason = "Scoped Pi classroom"
+            return TurnGateResult(
+                envelope=envelope, adapter=adapter, use_pi=True,
+                decision=TurnDecision(intent="unclear", reason=reason),
+                trace=DecisionTrace(selected_action="unclear", role_executed="Pi",
+                                    board_access="state_check_only", requirement_effect="preserved",
+                                    reason=reason),
+            )
     explicit_signals = _explicit_learning_signals(envelope)
     from openclass_core.services.existing_board.confirmation import standalone_confirmation, requests_followup_explanation
     from .teaching_agent.course_turn import explicit_confirmation
