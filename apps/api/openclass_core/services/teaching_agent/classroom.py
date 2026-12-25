@@ -33,6 +33,12 @@ class Chat(Input):
     clarify: bool = False
 
 
+class BoardRead(Input):
+    quote: str = Field(min_length=1, description="Words in this request requiring the current document.")
+    query: str = Field(default="", max_length=220, description="Optional passage to locate.")
+    offset: int = Field(default=0, ge=0)
+
+
 class Teacher(Workspace):
     assignment_rules = INSTRUCTIONS
 
@@ -49,7 +55,9 @@ class Teacher(Workspace):
             document_empty=is_document_empty(self.document), writable=writable,
         )
         if not self.context["document_empty"]:
-            self.context["board"] = document_to_markdown(self.document)
+            self.tools["read_board"] = (BoardRead, "Read the relevant part of the current document only when needed.")
+            self.instruction += "\nCall read_board for questions about the board or to locate an edit."
+        self.read_ranges = []
         if sources.searchable:
             self.tools["search_sources"] = (Input, "Look up relevant materials for this request in the authorized library.")
         if writable:
@@ -59,6 +67,19 @@ class Teacher(Workspace):
             offer(self)
 
     def execute(self, name, data):
+        if name == "read_board":
+            if not data.quote.strip() or data.quote not in self.request.message:
+                return {"error": "Use an exact reference from this request."}
+            text = document_to_markdown(self.document)
+            start = data.offset
+            if data.query:
+                match = text.find(data.query, start)
+                if match < 0:
+                    return {"error": "No exact passage found."}
+                start = max(start, match - 1200)
+            end = min(len(text), start + 12000)
+            self.read_ranges.append((start, end))
+            return {"markdown": text[start:end], "next_offset": end if end < len(text) else None}
         if name in ("inspect_lesson", "find_passages", "read_passages", "read_passage"):
             return self.reader.execute(name, data)
         if name == "search_sources":

@@ -72,6 +72,9 @@ def apply(work, name, data):
         start = source.index(data.before)
         if not source[:start].strip() and not source[start+len(data.before):].strip() and len(before.content_json["content"]) > 1:
             return "Only edit a local range. Preserve the rest of the document."
+        if data.before not in work.request.message and not any(
+                lo <= start and start + len(data.before) <= hi for lo, hi in work.read_ranges):
+            return "Read the target passage before changing it."
         replacement = normalize_generated_math(data.after)
         patch = SimpleNamespace(start=start, end=start+len(data.before), replacement=replacement, action="replace")
         try:
