@@ -135,6 +135,8 @@ class Workspace:
         self.turn_id = "teaching-" + uuid4().hex
         self.version = 0
         self.calls = []
+        self.board_changes = []
+        self.more_tools = False
         self.read = {}
         self.revisions = {0: draft}
         self.instruction = ""

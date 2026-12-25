@@ -85,6 +85,10 @@ def execute(work, adapter, instructions, predict):
                 work.provider_calls += 1
                 calls = predict(event["observations"])
                 work.guard()
+                if not calls or len(work.calls) + len(calls) > tool_calls():
+                    raise RuntimeError("Tool batch exceeds the remaining assignment budget.")
+                work.board_changes.clear()
+                failed = False
                 expected = {f"turn_{work.provider_calls}_{i}": c for i, c in enumerate(calls)}
                 _send(process.stdin, calls)
             elif event["type"] == "tool":
@@ -93,10 +97,20 @@ def execute(work, adapter, instructions, predict):
                     raise RuntimeError("Tool is outside the Pi assignment.")
                 # Revalidate the original arguments, never grant access via SDK coercion.
                 name, args = call["name"], call["args"]
-                observation = {"tool": name, "result": work.act(name, args)}
+                work.more_tools = bool(expected)
+                # Independent lookups can still return useful results. A failed action
+                # must never let a later write or submission commit only a suffix.
+                lookup = name.startswith(("read_", "find_", "inspect_")) or name == "calculate"
+                result = {"error": "previous_call_failed"} if failed and not lookup else work.act(name, args)
+                failed = failed or bool(result.get("error"))
+                if work.submission and expected:
+                    raise ValueError("A final submission must be last in the batch.")
+                observation = {"tool": name, "result": result}
+                if name == "read_board" and isinstance(args, dict):
+                    observation.update(query=args.get("query", ""), offset=args.get("offset", 0))
                 if name == "calculate" and isinstance(args, dict):
                     observation["expression"] = args.get("expression")
-                _send(process.stdin, {"observation": observation,
+                _send(process.stdin, {"observation": observation, "more": work.more_tools,
                     "closed": bool(work.submission or work.stalled or len(work.calls) >= tool_calls())})
             else:
                 raise RuntimeError("Pi could not execute this teaching task.")

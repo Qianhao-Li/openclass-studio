@@ -38,10 +38,14 @@ def enabled(adapter, task):
     return task in {s.strip() for s in configured.split(",")}
 
 
-class Step(Input):
+class FlatCall(Input):
     tool: Literal["inspect_course","report_course","inspect_dependencies","propose_changes","create_outline", "create_section", "write_blocks", "move_blocks", "read_passages", "read_sources", "restore_draft", "apply_patches", "inspect_lesson", "find_passages", "read_passage", "find_sources", "read_source",
                   "calculate", "inspect_draft", "apply_patch", "check_draft", "deliver_candidate"]
     arguments_json: str = Field(max_length=50000, description="A JSON object with only the chosen tool's arguments.")
+
+
+class Step(Input):
+    calls: list[FlatCall] = Field(min_length=1)
 
 
 RULES = """You are the board-side teacher working on one assignment. Use the provided tools as needed.
@@ -75,7 +79,8 @@ def _tool_contract(work):
         "Use_" + name, __base__=Input,
         tool=(Literal[name], ...), arguments=(schema, Field(description=description)),
     ) for name, (schema, description) in work.tools.items())
-    return create_model("TeachingAction", __base__=Input, call=(Union[choices], ...))
+    return create_model("TeachingAction", __base__=Input,
+                        calls=(list[Union[choices]], Field(min_length=1, max_length=tool_calls())))
 
 
 def _execute(adapter, work: Workspace, *, original_input=None, images=None, source_delivery=None):
@@ -96,13 +101,15 @@ def _execute(adapter, work: Workspace, *, original_input=None, images=None, sour
         options["source_delivery"] = source_delivery
     if getattr(adapter, "typed_tools", False) is True:
         schema = _tool_contract(work)
-        instructions += "\nChoose one available tool with its typed arguments. Stop when accepted."
     else:
         # A provider exposing only the flat structured-call wire format still
         # runs in the same Agent, with the same permissions and budgets.
         schema = Step
         payload["tools"] = work.definitions()
-        instructions += "\nChoose one available tool. Encode its arguments in arguments_json. Use {} for no arguments."
+        instructions += "\nEncode each tool's arguments in arguments_json. Use {} for no arguments."
+    instructions += """
+Return calls in execution order. Group independent tools in one response. Use a later response for actions
+that need the results. Do not repeat successful reads. Submit the final answer last."""
     observations = []
 
     def predict(events):
@@ -122,13 +129,17 @@ def _execute(adapter, work: Workspace, *, original_input=None, images=None, sour
             allow_live_web_search=False, **options,
         )
         typed = schema.model_validate(response.output_parsed)
-        if schema is Step:
-            try:
-                args = json.loads(typed.arguments_json)
-            except (ValueError, RecursionError):
-                args = None
-            return [dict(name=typed.tool, args=args)]
-        return [dict(name=typed.call.tool, args=typed.call.arguments.model_dump(mode="json"))]
+        calls = []
+        for call in typed.calls:
+            if schema is Step:
+                try:
+                    args = json.loads(call.arguments_json)
+                except (ValueError, RecursionError):
+                    args = None
+            else:
+                args = call.arguments.model_dump(mode="json")
+            calls.append(dict(name=call.tool, args=args))
+        return calls
 
     return execute(work, adapter, instructions, predict)
 

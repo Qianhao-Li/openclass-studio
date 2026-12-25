@@ -62,11 +62,17 @@ class Teacher(Workspace):
             self.tools["search_sources"] = (Input, "Look up relevant materials for this request in the authorized library.")
         if writable:
             board.offer(self)
+            self.instruction += """
+For an exact, unique replacement supplied by the user, edit directly. For independent board changes,
+group edits against the same original followed by additions. Each edit, write or illustration already
+includes a chat reply. Do not also call chat. Read or search before composing dependent content."""
         if request.allow_multi_node_edit:
             from .native_nodes import offer
             offer(self)
 
     def execute(self, name, data):
+        if self.board_changes and name not in ("write", "edit"):
+            return {"error": "Group board changes at the end of a response."}
         if name == "read_board":
             if not data.quote.strip() or data.quote not in self.request.message:
                 return {"error": "Use an exact reference from this request."}
@@ -78,7 +84,7 @@ class Teacher(Workspace):
                     return {"error": "No exact passage found."}
                 start = max(start, match - 1200)
             end = min(len(text), start + 12000)
-            self.read_ranges.append((start, end))
+            self.read_ranges.append((start, end, self.provider_calls))
             return {"markdown": text[start:end], "next_offset": end if end < len(text) else None}
         if name in ("inspect_lesson", "find_passages", "read_passages", "read_passage"):
             return self.reader.execute(name, data)
@@ -88,10 +94,14 @@ class Teacher(Workspace):
             if not data.reply.strip() or text_figure(data.reply):
                 return {"error": "A complete response without character drawings is required."}
         elif name in ("write", "edit"):
-            error = board.apply(self, name, data)
+            self.board_changes.append((name, data))
+            if self.more_tools:
+                return {"staged": True}
+            error = board.apply(self, self.board_changes)
             if error:
                 return {"error": error}
             self.changed = True
+            data = Chat(reply="\n\n".join(dict.fromkeys(item.reply.strip() for _, item in self.board_changes)))
         elif name == "nodes":
             from .native_nodes import submit
             return submit(self, data)
