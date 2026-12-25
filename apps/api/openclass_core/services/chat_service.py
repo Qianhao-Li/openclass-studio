@@ -332,7 +332,7 @@ def _process_chat_on_lesson_once_impl(lesson_id: str, request: ChatRequest, *, u
     if gate.decision.intent == 'learning_need':
         effective_request, attachment_context = prepare_teaching_attachments(effective_request, user_id=user_id, package_id=lesson_context.package_id, board_empty=not bool(initial_document.content_text.strip()), board_write_opt_out=gate.decision.board_write_opt_out)
     from openclass_core.services.board_change_review import board_format_review
-    with board_format_review(lambda: gate.adapter, cancelled=is_cancelled, authored=True), \
+    with board_format_review(authored=True), \
         bind_teaching_decision(gate.decision), learner_continuity.for_turn(user_id, lesson_id, effective_request, gate.decision, gate.envelope.selected_model), bind_teaching_attachments(attachment_context), bind_commit_metadata({**(commit_metadata or {}), **_chat_edit_metadata(effective_request), **pending_offer_metadata}):
         from .teaching_agent.course_turn import execute as execute_course_assignment
         course_result = execute_course_assignment(effective_request, gate, active_interaction=active_interaction,

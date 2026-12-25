@@ -32,12 +32,17 @@ class Item(NodeContent):
     evidence: list[int] = Field(default_factory=list, description="1-based relevant original items, empty uses all.")
 
 
+class Move(Input):
+    move: int = Field(ge=1)
+    after: int = Field(ge=0, description="Original node number, or 0 for the beginning.")
+
+
 class Nodes(Input):
     operation: Literal["add", "revise", "mixed", "order"]
     quote: str = Field(min_length=1, max_length=600)
     board_quote: str = Field(default="", max_length=300)
     items: list[Item] = Field(default_factory=list)
-    order: list[int] = Field(default_factory=list)
+    order: Move | list[int] = Field(default_factory=list)
 
 
 def offer(work):
@@ -55,11 +60,10 @@ def offer(work):
         if name in work.reader.tools:
             work.tools[name] = work.reader.tools[name]
     work.instruction += """
-Only for explicit multi-turn authoring or a whole lesson use nodes. Copy the current directive into quote,
+Use nodes only for explicit node edits, authored exchanges or a whole lesson. Copy the current directive into quote,
 and any explicit instruction to write the board into board_quote. Supply prompt, answer and optional board
 markdown together per node, or set task to delegate an independent node with its exact scope, sources and goals.
-Use replace for existing message numbers after reading them; after only for insertion. For order give the
-entire permutation. Never invent student questions. Use exactly the requested count, grouping and sequence."""
+Use replace for existing message numbers after reading them; after only for insertion. For order give {move, after} or a complete permutation. Never invent student questions. Use exactly the requested count, grouping and sequence."""
 
 
 class Worker(Workspace):
@@ -94,11 +98,20 @@ def _invalid(item, board):
 def submit(work, data):
     decision = TurnDecision(intent="learning_need", reason="Pi node tool", arrangement=data.operation,
                             arrangement_quote=data.quote, arrangement_board_quote=data.board_quote)
-    action = authorization(work.request, decision)
+    target = data.items[0].replace if len(data.items) == 1 else None
+    action = authorization(work.request, decision, single_target=target)
     if not action:
-        return {"error": "Only an explicit multi-node instruction permits this operation. Use chat otherwise."}
+        return {"error": "Use an explicit instruction for the requested node operation. Use chat otherwise."}
     board = board_allowed(work.request, decision) and work.context["writable"]
     reader = work.reader
+    if isinstance(data.order, Move):
+        move, anchor = data.order.move, data.order.after
+        if action != "order" or max(move, anchor) > len(reader.rows) or move == anchor:
+            return {"error": "Use distinct existing node numbers for move and after."}
+        order = list(range(1, len(reader.rows) + 1))
+        order.remove(move)
+        order.insert(order.index(anchor) + 1 if anchor else 0, move)
+        data = data.model_copy(update={"order": order})
     reader.action, reader.board = action, board
     if getattr(work.turn, "job", None):
         prior = work.turn.job.data

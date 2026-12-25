@@ -33,7 +33,7 @@ MATH_PUNCTUATION = re.compile(r"(?<!\\)(?:\\[][()]|\$\$|[_^]\{[^{}\n]+})")
 OPENING_DOLLAR = re.compile(r"(?<![\\$\w])\$(?![\s$\d])(?=[A-Za-z\\({])")
 CLOSING_DOLLAR = re.compile(r"(?<=[\w)}\]])\$(?![\w$])")
 FILE_PATH = re.compile(r"(?:[A-Za-z]:\\|\\\\[A-Za-z]+\\)[^\s]+")
-DELIMITERS = (r"\[", r"\]", r"\(", r"\)", "$$", "$")
+
 
 
 def keep_literal(node: Node) -> bool:
@@ -133,25 +133,24 @@ def raw_candidates(document: BoardDocument) -> list[TextCandidate]:
     ]
 
 
-def invalid_math_candidates(document: BoardDocument, rendered: list[dict]) -> list[TextCandidate]:
-    formulas = [(path, node) for path, node in walk(document.content_json) if node.get("type") in MATH_TYPES]
-    if len(formulas) != len(rendered):
-        return []
-    return [
-        TextCandidate(path, item["latex"])
-        for (path, node), item in zip(formulas, rendered, strict=True)
-        if item["error"] and node.get("attrs", {}).get("latex") == item["latex"]
-    ]
-
-
 def certain_spans(text: str, *, standalone: bool) -> tuple[FormulaSpan, ...]:
     spans = tuple(
         FormulaSpan(match.start(), match.end(), latex, bool(match["display"] or match["bracket"]))
         for match in DELIMITED.finditer(text)
         if (latex := _formula_match(match)) and _is_likely_delimited_math(latex, explicit=True)
     )
-    if spans or not standalone:
+    if spans:
         return spans
+    # A single unmatched opening dollar immediately followed by a complete
+    # TeX expression has exact local bounds. Never guess the missing text.
+    if text.count("$") == 1 and "\\" in text:
+        pos = text.index("$")
+        if not pos or text[pos-1].isspace():
+            for start, end, latex in _raw_latex_fragments(text):
+                if start == pos + 1 and latex == text[start:end] and CONTROL_WORD.search(latex):
+                    return (FormulaSpan(pos, end, latex, False),)
+    if not standalone:
+        return ()
     stripped = text.strip()
     start = len(text) - len(text.lstrip())
     fragments = _raw_latex_fragments(stripped)
@@ -168,35 +167,6 @@ def is_standalone(document: BoardDocument, item: TextCandidate) -> bool:
     block = node_at(document.content_json, item.path[:-1])
     leaf = node_at(document.content_json, item.path)
     return block.get("type") == "paragraph" and len(block["content"]) == 1 and not leaf.get("marks")
-
-
-def proposed_spans(text: str, excerpts: list[str], *, display: bool) -> tuple[FormulaSpan, ...]:
-    spans = []
-    for excerpt in excerpts:
-        if not excerpt.strip() or text.count(excerpt) != 1:
-            return ()
-        start = text.index(excerpt)
-        end = start + len(excerpt)
-        source = excerpt.strip()
-        # The reviewer supplies verbatim bounds. Only enclosing math delimiters
-        # may be consumed, including a single incomplete pair.
-        if delimiter := next((value for value in DELIMITERS if source.startswith(value)), ""):
-            source = source[len(delimiter):].lstrip()
-        if delimiter := next((value for value in DELIMITERS if source.endswith(value) and not (
-            value == "$" and source.endswith(r"\$")
-        )), ""):
-            source = source[:-len(delimiter)].rstrip()
-        if not _is_likely_delimited_math(source, explicit=True) or not likely_visible_latex(excerpt):
-            return ()
-        # Prevent a proposal from leaving a coefficient or operator just outside
-        # the retyped range. Adjacent prose and punctuation stay where written.
-        if re.search(r"(?:[A-Za-z0-9]|\})$", text[:start]) or re.match(r"[A-Za-z0-9_^]", text[end:]):
-            return ()
-        if re.search(r"[=+*/^_−]\s*$", text[:start]) or re.match(r"\s*[=+*/^_−]", text[end:]):
-            return ()
-        spans.append(FormulaSpan(start, end, source, display))
-    result = tuple(sorted(spans, key=lambda span: span.start))
-    return result if all(a.end <= b.start for a, b in zip(result, result[1:])) else ()
 
 
 def apply_spans(document: BoardDocument, replacements: dict[Path, tuple[FormulaSpan, ...]]) -> BoardDocument:

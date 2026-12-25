@@ -277,3 +277,40 @@ def test_read_does_not_authorize_a_guessed_edit_in_the_same_response(classroom):
     _, doc, nodes = send(msg, [("read_board", dict(quote=msg, query="price")), edit], edit)
     assert "Read the target" in calls[1][0]["observations"][-1]["result"]["error"]
     assert "price 12" in doc.content_text and [n.kind for n in nodes] == ["C", "M", "C"]
+
+
+def test_one_explicit_exchange_and_a_local_move(classroom):
+    send, _ = classroom
+    msg = "请新增一个问答节点"
+    add = dict(operation="add", quote=msg, items=[dict(prompt="A", answer="a")])
+    _, _, nodes = send(msg, ("nodes", add), allow_multi_node_edit=True)
+    assert [n.user_message for n in nodes if n.kind == "M"] == ["A"]
+    msg = "请新增两个问答节点"
+    add.update(quote=msg, items=[dict(prompt=p, answer=p.lower()) for p in ("B", "C")])
+    send(msg, ("nodes", add), allow_multi_node_edit=True)
+    msg = "把第3个节点移动到第1个节点之后"
+    move = dict(operation="order", quote=msg, order=dict(move=3, after=1))
+    _, _, nodes = send(msg, ("nodes", move), allow_multi_node_edit=True)
+    assert [n.user_message for n in nodes if n.kind == "M"] == ["A", "C", "B"]
+
+
+@pytest.mark.parametrize("msg", ["不要新增一个问答节点", "请解释「新增一个问答节点」是什么意思"])
+def test_one_node_still_needs_a_real_command(classroom, msg):
+    send, calls = classroom
+    add = dict(operation="add", quote="新增一个问答节点", items=[dict(prompt="A", answer="a")])
+    answer, _, nodes = send(msg, ("nodes", add), chat("仅讨论。"), allow_multi_node_edit=True)
+    assert calls[1][0]["observations"][-1]["result"].get("error")
+    assert not answer.lesson_arranged and [node.kind for node in nodes] == ["C", "M"]
+
+def test_one_position_cannot_authorize_changing_a_different_reply(classroom):
+    send, calls = classroom
+    msg = "请新增两个问答节点"
+    items = [dict(prompt=p, answer=p.lower()) for p in ("A", "B")]
+    send(msg, ("nodes", dict(operation="add", quote=msg, items=items)), allow_multi_node_edit=True)
+    msg = "请改写第2个回答"
+    request = dict(operation="revise", quote=msg, items=[dict(replace=1, answer="wrong target")])
+    _, _, path = send(msg, ("read_passages", dict(items=[dict(number=1), dict(number=2)])),
+                      ("nodes", request), ("nodes", dict(request, items=[dict(replace=2, answer="edited")])),
+                      allow_multi_node_edit=True)
+    assert calls[-1][0]["observations"][-1]["result"].get("error")
+    assert [n.assistant_message for n in path if n.kind == "M"] == ["a", "edited"]

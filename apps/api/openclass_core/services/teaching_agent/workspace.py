@@ -137,6 +137,7 @@ class Workspace:
         self.calls = []
         self.board_changes = []
         self.more_tools = False
+        self.batch_failed = False
         self.read = {}
         self.revisions = {0: draft}
         self.instruction = ""
@@ -192,6 +193,23 @@ class Workspace:
                 turn_id=self.turn_id, stage="execute_role", role="BoardEditor" if self.base is not None else "BoardManager",
                 label=name, metadata={"kind": "teaching_tool", "tool": name, "draft_version": self.version,
                                       "step": len(self.calls), "duration_ms": elapsed_ms, "ok": success}))
+
+    def begin_batch(self, size):
+        if not 0 < size <= tool_calls() - len(self.calls):
+            raise RuntimeError("Tool batch exceeds the remaining assignment budget.")
+        self.board_changes.clear()
+        self.batch_failed = False
+
+    def invoke(self, name, args, more):
+        self.more_tools = more
+        # A rejected lookup still permits independent reads, never a partial write.
+        if self.batch_failed and not (name.startswith(("read_", "find_", "inspect_")) or name == "calculate"):
+            return {"error": "previous_call_failed"}
+        value = self.act(name, args)
+        if self.submission and more:
+            raise ValueError("A final submission must be last in the batch.")
+        self.batch_failed |= bool(value.get("error"))
+        return value
 
     def act(self, name, args):
         with self.lock:

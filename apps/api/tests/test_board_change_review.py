@@ -22,7 +22,7 @@ def board_with_text(text):
 def test_checks_and_repairs_valid_source_without_a_model():
     original = r"\begin{aligned}\mathrm{2Na+Cl_2}&\rightarrow\mathrm{2NaCl}\\ x&=2\end{aligned}"
     draft = board_with_text(original)
-    with board_format_review(lambda: pytest.fail("No model is needed for complete TeX.")):
+    with board_format_review():
         saved = review_board_change(BoardDocument(title="Board"), draft)
     assert document_formulas(saved) == ((original, True),)
     assert saved.content_json["content"][0]["attrs"]["blockId"] == "equation"
@@ -50,7 +50,7 @@ def test_fenced_and_inline_source_examples_remain_literal():
 ])
 def test_repairs_complete_formulas_with_localized_arrow_labels(latex):
     draft = board_with_text(latex)
-    with board_format_review(lambda: pytest.fail("The original formula can render")):
+    with board_format_review():
         saved = review_board_change(BoardDocument(title="Board"), draft, authored=True)
     assert document_formulas(saved) == ((latex, True),)
     assert document_formulas(restore_board_math(draft)) == ((latex, True),)
@@ -60,7 +60,7 @@ def test_repairs_complete_formulas_with_localized_arrow_labels(latex):
 def test_localized_annotations_inside_roman_math_remain_in_the_formula():
     source = r"\mathrm{a_1+b\,(少量)\longrightarrow c_{\text{终态}}}"
     draft = build_document(title="Board", content_text="前文。\n\n$$\n" + source + "\n$$\n\n后文。")
-    with board_format_review(lambda: pytest.fail("This complete equation needs no model repair")):
+    with board_format_review():
         saved = review_board_change(BoardDocument(title="Board"), draft, authored=True)
     assert document_formulas(saved) == ((source.replace(r"\,", " "), True),)
     assert inspect_board(saved)["math"][0]["error"] == ""
@@ -75,35 +75,19 @@ def test_raw_roman_math_ends_before_the_surrounding_prose():
     assert [piece.get("text") for piece in pieces] == ["读数为", None, "，请作比较。"]
 
 
-class ReviewAdapter:
-    def __init__(self, excerpt):
-        self.excerpt = excerpt
-        self.calls = []
-
-    def parse_structured(self, *, user_prompt, **kwargs):
-        self.calls.append(json.loads(user_prompt))
-        return SimpleNamespace(output_parsed={"edits": [{"index": 0, "excerpts": [self.excerpt]}]})
-
-
-def test_mixed_text_reviewer_gets_browser_evidence_and_selects_original_spans():
-    source = r"$2x-\frac{3}{4}"
-    draft = board_with_text("Use " + source + " 中文解释。")
-    adapter = ReviewAdapter(source)
-    with board_format_review(lambda: adapter):
-        saved = review_board_change(BoardDocument(title="Board"), draft)
-    assert adapter.calls[0][0]["displayed"] == draft.content_json["content"][0]["content"][0]["text"]
-    assert adapter.calls[0][0]["block"] == 1
+def test_local_recognition_preserves_coefficients_and_the_surrounding_text():
+    draft = board_with_text(r"Use $2x-\frac{3}{4} 中文解释。")
+    saved = review_board_change(BoardDocument(title="Board"), draft)
     assert document_formulas(saved) == ((r"2x-\frac{3}{4}", False),)
     assert [node.get("text", "") for node in saved.content_json["content"][0]["content"]] == ["Use ", "", " 中文解释。"]
 
 
-def test_reviewer_cannot_change_coefficients_or_submit_a_partial_history_action(tmp_path):
+def test_unknown_formula_remains_recoverable_without_a_partial_history_action(tmp_path):
     course = Course(tmp_path)
-    draft = board_with_text(r"Use $2x-\frac{3}{4} 中文解释。")
-    adapter = ReviewAdapter(r"$9x-\frac{3}{4}")
+    draft = board_with_text(r"Use $2x-\unknowncommand{3}{4} 中文解释。")
     archive = course.store.package_path("owner", course.package.id)
     before = archive.read_bytes()
-    with board_format_review(lambda: adapter), pytest.raises(BoardValidationError) as caught:
+    with pytest.raises(BoardValidationError) as caught:
         course.write("commit_turn", transaction_id="bad-board", user_message="Generate",
                      assistant_message="Done", document=draft)
     assert caught.value.detail()["draft"]["content_json"] == draft.content_json
@@ -146,7 +130,7 @@ def test_review_preserves_projected_table_math_and_recognizes_explicit_ratios():
     ]}
     draft = rebuild_document_from_content_json(BoardDocument(title="Board"), {"type": "doc", "content": [
         {"type":"paragraph","content":[{"type":"text","text":r"Read \(2:5\) at 12:30."}]}, table]})
-    with board_format_review(lambda: pytest.fail("These complete formulas need no model")):
+    with board_format_review():
         saved = review_board_change(BoardDocument(title="Board"), draft, authored=True)
     formulas = document_formulas(saved)
     assert formulas.count((r"\mathrm{X}_2", False)) == 2
@@ -222,7 +206,7 @@ def test_generated_symbolic_ratios_survive_review_save_and_replay(tmp_path):
     draft = build_document(title="Board", document_id=course.lesson.board_document.id, content_text=body)
     expected = tuple((term, False) for term in ("a:b", "(ka):(kb)", "ka:kb", "m:2", "x:y:z", "α : β"))
     assert document_formulas(draft) == expected
-    with board_format_review(lambda: pytest.fail("Explicit ratios need no model repair")):
+    with board_format_review():
         saved = review_board_change(course.lesson.board_document, draft, authored=True)
     assert document_formulas(saved) == expected
     course.chat("scale", saved)
@@ -259,3 +243,34 @@ def test_restore_delimited_ratio_between_adjacent_words():
     assert projected.content_text == old.content_text
     assert old.model_dump() == original
     assert restore_board_math(projected) is projected
+
+
+def test_plain_edit_preserves_formula_blocks_without_launching_a_browser(monkeypatch):
+    from openclass_core.services import board_change_review as review
+    text = "交付周期为七天。\n\n函数 $x^2+1$"
+    before = build_document(title="Notes", content_text=text)
+    after = build_document(title="Notes", document_id=before.id, content_text=text.replace("七", "五"))
+    monkeypatch.setattr(review, "inspect_board", lambda *_: pytest.fail("No layout change"))
+    assert review_board_change(before, after, authored=True) is after
+    assert document_formulas(before) == document_formulas(after)
+
+
+def test_a_text_edit_cannot_hide_a_formula_or_figure():
+    original = board_with_text("value")
+    for bad in ("x ───── y", r"Use $2x-\unknowncommand{3}{4} 中文解释。"):
+        target = board_with_text(bad).model_copy(update={"id": original.id})
+        with pytest.raises(BoardValidationError):
+            review_board_change(original, target, authored=True)
+
+
+def test_manual_save_does_not_select_or_request_a_model(monkeypatch):
+    from openclass_core.routers import documents
+    from openclass_core.services import ai_model_catalog
+    monkeypatch.setattr(ai_model_catalog, "resolve_text_model_selection",
+                        lambda *a, **kw: pytest.fail("Manual edits must stay local"))
+    def save(*args, **kwargs):
+        return review_board_change(BoardDocument(title="Board"), board_with_text(r"Use $2x-\unknowncommand{3}{4} 中文解释。"))
+    monkeypatch.setattr(documents, "_commit_document_request", save)
+    with pytest.raises(documents.HTTPException) as problem:
+        documents._save_document_request("demo", SimpleNamespace(format_review_model=object()), "owner")
+    assert problem.value.status_code == 422

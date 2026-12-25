@@ -32,9 +32,9 @@ _MANY = re.compile(
     re.I,
 )
 _ACTION = re.compile(
-    r"写|改|创|加|增|添|生成|补|插|编|扩|拆|分成|分为|排|调整|换|重做|做成|重构|优化|润色|完善|续|纠正|修订|修复|设计|构建|整理|"
+    r"写|改|创|加|增|添|生成|补|插|编|扩|拆|分成|分为|排|调整|换|移动|移到|移至|重做|做成|重构|优化|润色|完善|续|纠正|修订|修复|设计|构建|整理|"
     r"\b(?:add|append|prepare|build|make|generate|revise|insert|write|rewrite|correct|fix|edit|update|"
-    r"change|reorder|arrange|compose|create|split|replace|move|rework|improve|modify|"
+    r"change|move|reorder|arrange|compose|create|split|replace|move|rework|improve|modify|"
     r"ajout\w*|génèr\w*|crée\w*|rédig\w*|insèr\w*|corrig\w*|modifi\w*|réécri\w*|réorganis\w*)\b",
     re.I,
 )
@@ -54,7 +54,7 @@ _WRITE = re.compile(
 
 
 # A lone ordinal identifies one exchange regardless of its number.
-_POSITION = re.compile(r"(?:第|[Mm]|(?:answer|message|turn|node)\s*#?)\s*[\d一二三四五六七八九十百]+", re.I)
+_POSITION = re.compile(r"(?:第|[Mm]|(?:answer|message|turn|node)\s*#?)\s*([\d一二三四五六七八九十百]+)", re.I)
 _PAIR = re.compile(
     r"[\d一二三四五六七八九十百]+.{0,8}(?:[和与及到至、,\-]|and|et).{0,8}[\d一二三四五六七八九十百]+", re.I
 )
@@ -129,9 +129,21 @@ def resume_code(request):
     return (match[1] or "latest") if match and eligible(request) else None
 
 
-def authorization(request, decision):
+def authorization(request, decision, *, single_target=None):
     quote = decision.arrangement_quote.strip()
     msg = request.message.strip()
+    # A single explicitly named exchange authorizes only that operation and position.
+    def requested(text):
+        if single_target is None:
+            return _multiple(text)
+        from .long_plan import counts, number
+        if decision.arrangement == "add" and single_target == 0:
+            return counts(text)[0] == 1
+        if decision.arrangement == "revise" and single_target:
+            positions = _POSITION.findall(text)
+            return len(positions) == 1 and number(positions[0]) == single_target
+        return False
+
     if (
         request.allow_multi_node_edit
         and whole_lesson(msg)
@@ -169,7 +181,7 @@ def authorization(request, decision):
         or request.board_task_confirmation
         or request.board_generation_action
         or msg.startswith("/")
-        or not _multiple(quote)
+        or not requested(quote)
         or not _OBJECT.search(quote)
         or not _ACTION.search(quote)
     ):
@@ -186,7 +198,7 @@ def authorization(request, decision):
     directive = _KEEP_BOARD.sub("", _QUOTED.sub("", msg))
     if _VETO.search(directive) or not _ACTION.search(directive) or not _OBJECT.search(directive):
         return None
-    if not _multiple(directive) or decision.answers_practice or decision.asks_practice_hint:
+    if not requested(directive) or decision.answers_practice or decision.asks_practice_hint:
         return None
     return decision.arrangement
 
