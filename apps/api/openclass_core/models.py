@@ -1786,8 +1786,6 @@ class ExternalSourceReference(BaseModel):
         return self
 
 class ChatRequest(BaseModel):
-    lesson_concurrency: int | None = Field(default=None, strict=True, ge=1, le=8, exclude_if=lambda v: v is None)
-    allow_multi_node_edit: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
     _course_inputs: Any = PrivateAttr(default=None)
     board_visual_mode: Literal["proactive", "on_request"] | None = None
     learner_timezone: str | None = Field(default=None, max_length=100, exclude_if=lambda v: not v)
@@ -1864,9 +1862,6 @@ class TurnDecision(BaseModel):
     document_format_quote: str = Field(default="", max_length=512, exclude=True, description=(
         "Verbatim current user words requesting application of typography, page layout or a style template "
         "to the current document. Leave empty for questions, examples, quoted text and no-write requests."))
-    arrangement: Literal["none", "add", "revise", "mixed", "order"] = Field(default="none", exclude=True)
-    arrangement_quote: str = Field(default="", max_length=600, exclude=True)
-    arrangement_board_quote: str = Field(default="", max_length=300, exclude=True)
     study_memory: LearningSignal | None = Field(default=None,exclude=True)
     initial_scope: Literal["unspecified", "background", "broad", "concrete", "choice", "study_plan"] = Field(
         default="unspecified", exclude=True, description="Current user contribution to a new learning or authoring task.")
@@ -2537,7 +2532,6 @@ class AdminOverview(BaseModel):
     users: list[UserView] = Field(default_factory=list)
 
 class ChatResponse(BaseModel):
-    lesson_arranged: bool = Field(default=False, exclude_if=lambda v: not v)
     board_review_draft: dict[str, Any] | None = None
     chatbot_message: str
     turn_decision: TurnDecision | None = None

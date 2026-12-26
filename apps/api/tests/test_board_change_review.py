@@ -274,3 +274,25 @@ def test_manual_save_does_not_select_or_request_a_model(monkeypatch):
     with pytest.raises(documents.HTTPException) as problem:
         documents._save_document_request("demo", SimpleNamespace(format_review_model=object()), "owner")
     assert problem.value.status_code == 422
+
+
+@pytest.mark.parametrize("text", [r"Before $x=2$ then $\unknowncommand{7}$ after.", r"$$\unknowncommand{7}$$"])
+def test_one_failed_formula_preserves_its_source_in_saved_document(tmp_path, text):
+    from openclass_core.services.board_generation_feedback import capture_board_repairs, current_board_repairs
+    course = Course(tmp_path)
+    draft = build_document(title="Board", content_text=text)
+
+    @capture_board_repairs
+    def save():
+        with board_format_review(authored=True):
+            result = review_board_change(BoardDocument(title="Board"), draft, authored=True, recover_local=True)
+        assert current_board_repairs()
+        course.write("commit_turn", transaction_id="literal", user_message="Generate",
+                     assistant_message="Check the expression.", document=result)
+
+    save()
+    saved = course.store.load_package("owner", package_id=course.package.id).lessons[0].board_document
+    assert r"\unknowncommand{7}" in saved.content_text
+    if "Before" in text:
+        assert "Before" in saved.content_text and "after." in saved.content_text
+        assert ("x=2", False) in document_formulas(saved)

@@ -26,11 +26,7 @@ def bind_turn(context, archive, request):
     try:
         yield _turn.get()
     finally:
-        try:
-            if _turn.get().job:
-                _turn.get().job.close()
-        finally:
-            _turn.reset(token)
+        _turn.reset(token)
 
 
 def current():
@@ -42,8 +38,6 @@ class Turn:
     context: object
     archive: object
     request: object
-    arrangement: object | None = None
-    job: object | None = None
     additional: dict = field(default_factory=dict)
     pending: str = ""
     consumed: str = ""
@@ -99,8 +93,6 @@ class Turn:
     def saved(self, revision):
         # A checkpoint write failure after durable CAS must not report a failed save.
         try:
-            if self.job:
-                self.job.complete(revision)
             self._finish(revision)
         except sqlite3.Error:
             import logging
@@ -164,3 +156,34 @@ def prepare_related(store, owner, package, lesson, transaction, revision):
     if len(appenders)!=len(turn.additional):
         raise RidocV3ConflictError("The course edit no longer matches the preview")
     return appenders
+
+
+def paused_text(owner, lesson):
+    """Read only unexpired pre-retirement text. Old jobs cannot run or write a course."""
+    from openclass_core.services import workspace_state
+    from openclass_core.services.lesson_access import authorize_lesson
+
+    package = authorize_lesson(owner, lesson)
+    if not package:
+        return None
+    store = workspace_state.get_ridoc_workspace_store()
+    scope = digest([type(store).__name__, owner, getattr(store, "actor_user_id", owner),
+                    getattr(store, "repository_id", ""), package, lesson])
+    path = Path(store.database_path).with_suffix(".teaching-drafts.sqlite3")
+    if not path.is_file():
+        return None
+    from contextlib import closing
+    with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lesson_arrangement'").fetchone():
+            return None
+        row = db.execute("SELECT body FROM lesson_arrangement WHERE scope=? AND status='paused' AND expires>?",
+                         (scope, time.time())).fetchone()
+    if not row:
+        return None
+    data = json.loads(row[0])
+    steps, boards = data.get("steps", []), data.get("boards", {})
+    drafts = []
+    for i, step in enumerate(steps):
+        drafts.append(dict(number=i+1, prompt=step.get("prompt", ""), answer=step.get("answer", ""),
+                           board=boards.get(str(i), "")))
+    return {"drafts": drafts} if drafts else None

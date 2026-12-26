@@ -217,7 +217,6 @@ def strategy():
 def finish(turn, request, response):
     if (
         turn.denied
-        or getattr(response, "lesson_arranged", False)
         or not request.turn_id
         or not getattr(response, "turn_decision", None)
     ):

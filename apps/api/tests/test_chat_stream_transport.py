@@ -34,7 +34,6 @@ def lesson_result():
                             storage_kind="ridoc", ridoc_revision="a" * 64)
     return ChatResponse(
         chatbot_message="已保存。",
-        lesson_arranged=True,
         board_decision=BoardDecision(action="no_change", reason="test"),
         learning_requirement_sheet=build_requirements("长课"),
         learning_clarification=LearningClarificationStatus(progress=100, label="完成", reason="test"),

@@ -1084,23 +1084,17 @@ test("indented excerpts preserve literal content and leave fenced code alone", a
   await expect(page.locator("pre code")).toContainText("const value = 42;");
 });
 
-test("the multi-node switch is opt in and remembers the local choice",async ({page})=>{
+test("retired settings cannot bring back node authoring",async ({page})=>{
   await page.goto("/studio");
   await openLocalCourses(page);
   await createLocalCourse(page);
+  await page.evaluate(() => localStorage.setItem("openclass.studio.multiNodeEditing", "on"));
+  await page.reload();
   const toggle=page.getByRole("switch",{name:"Allow AI to edit multiple nodes on request"});
   const limit=page.getByRole("combobox",{name:"Parallel tasks"});
-  await expect(limit).toHaveValue("auto");
-  await limit.selectOption("3");
-  await expect(toggle).not.toBeChecked();
-  await toggle.press("Space");
-  await expect(toggle).toBeChecked();
-  await page.reload();
-  await expect(limit).toHaveValue("3");
-  await limit.selectOption("auto");
-  await expect(toggle).toBeChecked();
-  await toggle.click();
-  await expect(toggle).not.toBeChecked();
+  await expect(page.getByPlaceholder("Send a message to OpenClass...")).toBeVisible();
+  await expect(limit).toHaveCount(0);
+  await expect(toggle).toHaveCount(0);
 });
 
 test("a compact chat final restores every snapshot before dispatch and preserves the saved revision", async () => {
@@ -1109,7 +1103,7 @@ test("a compact chat final restores every snapshot before dispatch and preserves
   const board = { id: "page", title: "原理", content_text: "📐", content_html: "<p>📐</p>", content_json: {}, page_settings: {} };
   const ref = { $history_document_ref: key };
   const wire = {
-    ridoc_revision: "v2", lesson_arranged: true, chatbot_message: "已保存",
+    ridoc_revision: "v2", chatbot_message: "已保存",
     course_view: {
       document_order: [key], document_table: { [key]: board },
       course_package: { ridoc_revision: "v2", lessons: [{ board_document: ref, history_graph: {
@@ -1137,7 +1131,7 @@ test("a compact chat final restores every snapshot before dispatch and preserves
     const final = await receive();
     expect(requestView).toBe("chat-v1");
     expect(delivered).toEqual([final]);
-    expect(final.lesson_arranged).toBe(true);
+    expect(final.chatbot_message).toBe("已保存");
     expect(final.ridoc_revision).toBe("v2");
     expect(final.course_package.ridoc_revision).toBe("v2");
     const lesson = final.course_package.lessons[0];

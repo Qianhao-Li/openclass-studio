@@ -14,7 +14,6 @@ from openclass_core.services.lesson_access import authorize_lesson
 from openclass_core.models import AgentActivityEvent, ChatCancellationRequest, ChatRequest, ChatResponse, UserView, new_id, now_iso
 from openclass_core.studio_dependencies import current_user
 from openclass_core.services import workspace_state
-from openclass_core.services.teaching_agent import lesson_jobs
 from openclass_core.services.ai_logging import ai_log_context, ai_usage_logger
 from openclass_core.services.chat_service import process_chat_on_lesson
 from openclass_core.services.chat_stream_cancellation import chat_stream_cancellation_registry
@@ -293,11 +292,7 @@ def stream_chat_status_on_lesson(lesson_id: str, session_id: str=Query(min_lengt
     return {"status": "finished"}
 
 
-@router.get("/api/lessons/{lesson_id}/lesson-arrangement")
-def lesson_arrangement(lesson_id: str, user: UserView=Depends(current_user), draft_step: int | None = None):
-    return lesson_jobs.status(user.id, lesson_id, draft_step=draft_step)
-
-
-@router.post("/api/lessons/{lesson_id}/lesson-arrangement")
-def control_lesson_arrangement(lesson_id: str, payload: lesson_jobs.Control,user: UserView=Depends(current_user)):
-    return lesson_jobs.status(user.id,lesson_id,payload)
+@router.get("/api/lessons/{lesson_id}/paused-lesson-text")
+def paused_lesson_text(lesson_id: str, user: UserView = Depends(current_user)):
+    from openclass_core.services.teaching_agent.checkpoints import paused_text
+    return paused_text(user.id, lesson_id)

@@ -99,15 +99,24 @@ def test_direct_local_edit(classroom):
     assert "price 12" in doc.content_text
 
 
-def test_add_nodes_in_one_pi_call(classroom):
+def test_result_only_history_even_for_an_old_client(classroom):
     send, calls = classroom
-    message = "新增两个问答节点并同步写板书"
-    result, doc, nodes = send(message, ("nodes", dict(operation="add", quote=message, board_quote="同步写板书",
-        items=[dict(prompt="第一问", answer="从条件看", markdown="第一段"),
-               dict(prompt="第二问", answer="由此计算", markdown="第二段")])), allow_multi_node_edit=True)
-    assert result.lesson_arranged
-    assert len(calls) == 1 and [n.kind for n in nodes] == ["C", "M", "C", "M", "C"]
-    assert doc.content_text.index("第一段") < doc.content_text.index("第二段")
+    legacy = dict(allow_multi_node_edit=True, lesson_concurrency=8)
+    question = "先聊，先不改板书。一次加两个节点有什么用？"
+    answer = "可以在同一条回复里解释两个问题。"
+    _, doc, path = send(question, chat(answer), **legacy)
+    assert [n.kind for n in path] == ["C", "M"] and "price 10" in doc.content_text
+    assert (path[-1].user_message, path[-1].assistant_message) == (question, answer)
+    assert "Use_write" not in str(calls[0][2].model_json_schema())
+    msg = "新增两个问答节点，板书上写两道例题。"
+    reply, doc, updated = send(msg, write(msg, "## 例题一\n\n第一题\n\n## 例题二\n\n第二题"), **legacy)
+    assert "第一题" in doc.content_text and "第二题" in doc.content_text
+    assert [n.kind for n in updated] == ["C", "M", "M", "C"]
+    assert (updated[1].user_message, updated[1].assistant_message) == (question, answer)
+    assert (updated[-2].user_message, updated[-2].assistant_message) == (msg, reply.chatbot_message)
+    assert updated[-2].transaction_id == updated[-1].transaction_id
+    for _, _, schema in calls:
+        assert "Use_nodes" not in str(schema.model_json_schema())
 
 
 def test_empty_board_clarifies_in_chat_then_writes_only_the_requested_work(classroom, pair):
@@ -123,64 +132,12 @@ def test_empty_board_clarifies_in_chat_then_writes_only_the_requested_work(class
     store.create_from_package("owner", package)
     existing.id, existing.lessons = package.id, package.lessons
     question = "这份合同要约定什么服务？"
-    _, doc, path = send("帮我拟份合同", chat(question, True),allow_multi_node_edit=True)
+    _, doc, path = send("帮我拟份合同", chat(question, True))
     assert is_document_empty(doc) and [node.kind for node in path] == ["C","M"]
     message = "摄影服务，按天结算，双方姓名留空"
-    _, doc, path = send(message,write(message, "# 摄影服务协议\n\n双方按天结算。"),allow_multi_node_edit=True)
+    _, doc, path = send(message,write(message, "# 摄影服务协议\n\n双方按天结算。"))
     assert "摄影服务协议" in doc.content_text and question not in doc.content_text
     assert [node.kind for node in path] == ["C","M","M","C"] and len(calls)==2
-
-
-def test_private_work_continues_only_for_the_interrupted_node(classroom, pair, monkeypatch):
-    from openclass_core.services.teaching_agent.lesson_jobs import status
-    from openclass_core.services.teaching_agent import lesson_pool
-    from openclass_core.services.ridoc_v3 import validate_ridoc_v3
-    send, calls = classroom
-    ctx, original, _ = _scope(pair)
-    msg = "请新增三个问答节点并同步写板书"
-    effective = []
-    def result(payload):
-        effective.append(payload["goal"])
-        assert "conversation" not in payload
-        if len(effective) == 2:
-            raise RuntimeError("synthetic provider interruption")
-        return dict(prompt="Topic " + payload["goal"],answer="Explanation",markdown="Item " + payload["goal"])
-    with pytest.raises(RuntimeError,match="synthetic provider"):
-        send(msg, ("nodes",dict(quote=msg,operation="add",board_quote="同步写板书",
-                               items=[dict(task=str(i)) for i in range(3)])),
-             *[("deliver",result)]*3,allow_multi_node_edit=True,lesson_concurrency=1)
-    assert _scope(pair)[1].revision == original.revision and not lesson_pool._active
-    progress = status("owner", ctx.lesson_id)
-    assert progress["status"] == "paused" and progress["done"] == 2
-    _,doc,nodes = send("/resume-lesson "+progress["id"], ("deliver",result),
-                       allow_multi_node_edit=True,lesson_concurrency=1)
-    assert effective == ["0","1","2","1"]
-    assert doc.content_text.index("Item 0") < doc.content_text.index("Item 1") < doc.content_text.index("Item 2")
-    assert len([n for n in nodes if n.kind=="M"]) == 3
-    validate_ridoc_v3(_scope(pair)[1])
-
-
-@pytest.mark.parametrize("limit", [1,3,8])
-def test_parallel_results_are_written_once_in_author_order(classroom, limit, monkeypatch):
-    import threading
-    send, calls = classroom
-    rendezvous = threading.Barrier(limit,timeout=20)
-    observed = []
-    monkeypatch.setenv("OPENCLASS_LESSON_CONCURRENCY","8")
-    def complete(payload):
-        index = int(payload["goal"])
-        observed.append(index)
-        if index < limit:
-            rendezvous.wait()
-        return dict(prompt=f"Item {index}", answer=f"Answer {index}", markdown=f"Solution {index}.")
-    message = "新增21个问答节点并同步写板书"
-    reply,doc,path = send(message,("nodes",dict(quote=message, operation="add",board_quote="同步写板书",
-                   items=[dict(task=str(i)) for i in range(21)])),
-                   *[("deliver",complete)]*21, allow_multi_node_edit=True,lesson_concurrency=limit)
-    assert sorted(observed)==list(range(21))
-    assert len(calls)==22 and reply.lesson_arranged
-    assert [n.assistant_message for n in path if n.kind=="M"]==[f"Answer {i}" for i in range(21)]
-    assert all(doc.content_text.count(f"Solution {i}.")==1 for i in range(21))
 
 
 def test_unverified_tool_request_cannot_grant_itself_write_access(classroom):
@@ -201,7 +158,7 @@ def test_ambiguous_edit_keeps_original(classroom):
 @pytest.fixture(autouse=True)
 def local_preferences(monkeypatch):
     from openclass_core.services.teaching_agent import native_sources
-    monkeypatch.setattr(native_sources, "auto_source_retrieval_enabled", lambda owner: False)
+    monkeypatch.setattr(native_sources, "auto_source_retrieval_enabled", lambda owner, database_path=None: False)
 
 
 def test_pi_issues_distinct_tools_in_one_reply(classroom):
@@ -279,38 +236,58 @@ def test_read_does_not_authorize_a_guessed_edit_in_the_same_response(classroom):
     assert "price 12" in doc.content_text and [n.kind for n in nodes] == ["C", "M", "C"]
 
 
-def test_one_explicit_exchange_and_a_local_move(classroom):
+@pytest.mark.parametrize("message", ["先聊，先不改板书。", "这一轮板书维持原样，我们聊聊。", "只聊一下，不用做任何改动。"])
+def test_discussion_without_mutations(message):
+    from openclass_core.services.teaching_agent.classroom_board import read_only
+    assert read_only(message)
+
+
+def test_protected_first_paragraph_and_append(classroom):
+    send, calls = classroom
+    msg = "不要改板书的第一段，只在最后加一句总结。"
+    _, doc, nodes = send(msg, ("write", dict(markdown="总结。", reply="已追加。")))
+    assert "price 10" in doc.content_text and doc.content_text.endswith("总结。")
+    assert [n.kind for n in nodes] == ["C", "M", "C"]
+
+
+def test_insert_after_heading_then_edit_styled_text(classroom):
+    send, calls = classroom
+    send("在板书上加入条款", ("write", dict(markdown="## 付款期限\n\n尾段",reply="已写。")))
+    _, doc, nodes = send("在付款期限后插入一段", ("write", dict(anchor="付款期限",markdown="期限七天。",reply="已插入。")))
+    assert doc.content_text.index("付款期限") < doc.content_text.index("期限七天") < doc.content_text.index("尾段")
+    _, doc, nodes = send("请突出七天", ("format_text",dict(before="七天", mark="bold", reply="已突出。")))
+    _, doc, nodes = send("把七天改成五天", ("edit", dict(before="七天",after="五天", reply="已改。")))
+    assert any(t.get("text") == "五天" and any(mark["type"]=="bold" for mark in t.get("marks",[]))
+               for n in doc.content_json["content"] for t in n.get("content", []))
+    assert len(calls)==4 and [n.kind for n in nodes] == ["C"]+["M","C"]*4
+
+
+def test_direct_cell_edit_keeps_table_and_unrelated_formula(classroom):
     send, _ = classroom
-    msg = "请新增一个问答节点"
-    add = dict(operation="add", quote=msg, items=[dict(prompt="A", answer="a")])
-    _, _, nodes = send(msg, ("nodes", add), allow_multi_node_edit=True)
-    assert [n.user_message for n in nodes if n.kind == "M"] == ["A"]
-    msg = "请新增两个问答节点"
-    add.update(quote=msg, items=[dict(prompt=p, answer=p.lower()) for p in ("B", "C")])
-    send(msg, ("nodes", add), allow_multi_node_edit=True)
-    msg = "把第3个节点移动到第1个节点之后"
-    move = dict(operation="order", quote=msg, order=dict(move=3, after=1))
-    _, _, nodes = send(msg, ("nodes", move), allow_multi_node_edit=True)
-    assert [n.user_message for n in nodes if n.kind == "M"] == ["A", "C", "B"]
+    send("加入表格", ("write", dict(markdown="|期限|数量|\n|---|---|\n|七天|15|\n\n$x=2$",reply="已加。")))
+    _, doc, path = send("把七天改成五天", ("edit", dict(before="七天",after="五天",reply="已改。")))
+    assert any(n["type"] == "table" for n in doc.content_json["content"])
+    assert "五天" in doc.content_text and "七天" not in doc.content_text and "x=2" in doc.content_text
+    assert [n.kind for n in path] == ["C","M","C","M","C"]
 
 
-@pytest.mark.parametrize("msg", ["不要新增一个问答节点", "请解释「新增一个问答节点」是什么意思"])
-def test_one_node_still_needs_a_real_command(classroom, msg):
-    send, calls = classroom
-    add = dict(operation="add", quote="新增一个问答节点", items=[dict(prompt="A", answer="a")])
-    answer, _, nodes = send(msg, ("nodes", add), chat("仅讨论。"), allow_multi_node_edit=True)
-    assert calls[1][0]["observations"][-1]["result"].get("error")
-    assert not answer.lesson_arranged and [node.kind for node in nodes] == ["C", "M"]
-
-def test_one_position_cannot_authorize_changing_a_different_reply(classroom):
-    send, calls = classroom
-    msg = "请新增两个问答节点"
-    items = [dict(prompt=p, answer=p.lower()) for p in ("A", "B")]
-    send(msg, ("nodes", dict(operation="add", quote=msg, items=items)), allow_multi_node_edit=True)
-    msg = "请改写第2个回答"
-    request = dict(operation="revise", quote=msg, items=[dict(replace=1, answer="wrong target")])
-    _, _, path = send(msg, ("read_passages", dict(items=[dict(number=1), dict(number=2)])),
-                      ("nodes", request), ("nodes", dict(request, items=[dict(replace=2, answer="edited")])),
-                      allow_multi_node_edit=True)
-    assert calls[-1][0]["observations"][-1]["result"].get("error")
-    assert [n.assistant_message for n in path if n.kind == "M"] == ["a", "edited"]
+def test_paused_text_reads_only_authorized_legacy_contents(pair, monkeypatch):
+    import sqlite3
+    import time
+    from pathlib import Path
+    from openclass_core.services import lesson_access
+    from openclass_core.services.teaching_agent.checkpoints import digest, paused_text
+    store, course = pair
+    lid = course.lessons[0].id
+    monkeypatch.setattr(lesson_access, "authorize_lesson", lambda owner, lesson: course.id)
+    key = digest([type(store).__name__, "owner", "owner", "", course.id, lid])
+    file = Path(store.database_path).with_suffix(".teaching-drafts.sqlite3")
+    with sqlite3.connect(file) as db:
+        db.execute("CREATE TABLE lesson_arrangement (scope, status, expires, body)")
+        body = dict(steps=[dict(prompt="Q",answer="A",private="secret")],boards={"0":"text"})
+        db.execute("INSERT INTO lesson_arrangement VALUES(?,?,?,?)", (key,"paused",time.time()+60,json.dumps(body)))
+    db.close()
+    original = file.read_bytes()
+    assert paused_text("owner",lid) == {"drafts":[dict(number=1,prompt="Q",answer="A",board="text")]}
+    assert paused_text("other", lid) is None
+    assert file.read_bytes()==original

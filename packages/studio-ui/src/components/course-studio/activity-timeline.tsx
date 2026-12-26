@@ -76,13 +76,13 @@ function register(action: Action, ...types: string[]) {
 register("thought", "reasoning", "model_runtime", "structured_model_step", "contextCompaction");
 register("question", "turn_router");
 register("reply", "model_output", "chatbot", "chat", "deliver", "deliver_candidate", "commentary", "report_course");
-register("board", "board_generation", "fileChange", "board_writer", "board_manager", "write", "edit", "apply_patch", "apply_patches", "nodes");
+register("board", "board_generation", "fileChange", "board_writer", "board_manager", "write", "edit", "format_text", "apply_patch", "apply_patches", "nodes");
 register("readingBoard", "read_board", "inspect_draft");
 register("lesson", "inspect_lesson", "inspect_course", "read_passage", "read_passages");
 register("context", "study_context");
 register("web", "web_search", "webSearch");
-register("sources", "find_sources", "search_sources", "find_passages", "inspect_dependencies");
-register("read", "read_source", "read_sources", "read_source_content", "pdf_text", "google_read", "catalog_original");
+register("sources", "find_sources", "list_sources", "search_sources", "find_passages", "inspect_dependencies");
+register("read", "read_source", "read_pages", "read_sources", "read_source_content", "pdf_text", "google_read", "catalog_original");
 register("image", "pdf_page_image", "imageView");
 register("illustrate", "imageGeneration", "illustrate");
 register("calculate", "calculate");
