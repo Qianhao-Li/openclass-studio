@@ -65,3 +65,27 @@ def test_pdf_navigation_without_destination_preserves_pages_and_valid_children()
     assert len(adapted.parts) == 1 and adapted.parts[0].content == raw and adapted.parts[0].page_count == 3
     assert [(x["title"],x["page_start"],x["level"]) for x in adapted.catalog] == [
         ("intro",1,1), ("method",2,1), ("example",3,2)]
+
+
+def test_basic_pdf_scan_identifies_graphics_without_decoding_images(tmp_path, monkeypatch):
+    from reportlab.lib.utils import ImageReader
+    from openclass_core.services.source_basic_pdf import extract_pdf_units
+
+    path = tmp_path / "mixed.pdf"
+    canvas = Canvas(str(path), pagesize=(300, 200))
+    canvas.drawString(20, 150, "Text only")
+    canvas.showPage()
+    canvas.drawImage(ImageReader(Image.new("RGB", (16, 16), "red")), 48, 30)
+    canvas.showPage()
+    canvas.line(30, 40, 140, 120)
+    canvas.showPage()
+    canvas.showPage()
+    canvas.save()
+
+    def no_decode(*args, **kwargs):
+        pytest.fail("The page object list already carries image and drawing flags")
+
+    monkeypatch.setattr(pdf.Page, "get_images", no_decode)
+    units, _, _ = extract_pdf_units(path, lambda: False)
+    flags = {r["start"]: r["metadata"]["requires_original_image"] for _, r in units}
+    assert flags == {1: False, 2: True, 3: True, 4: False}
