@@ -126,7 +126,15 @@ def source_access_context(plan, *, owner_user_id, package_id, lesson_id, query, 
     if plan.clarification:
         return 'Source scope needs clarification; do not read another scope: ' + plan.clarification
     local_refs = list(plan.refs)
-    scope = SourceQueryScope(mode='chapter' if all((ref.source_chapter_id for ref in local_refs)) else 'page_range' if all((ref.page_start is not None for ref in local_refs)) else 'source' if len(local_refs) == 1 and local_refs[0].source_range is None else 'sources', refs=local_refs) if local_refs else SourceQueryScope(mode='all_ready_sources')
+    if local_refs:
+        modes = {"chapter" if r.source_chapter_id else "page_range" if r.page_start is not None else "sources"
+                 for r in local_refs}
+        mode = modes.pop() if len(modes) == 1 else "references"
+        if mode == "sources" and len(local_refs) == 1 and local_refs[0].source_range is None:
+            mode = "source"
+        scope = SourceQueryScope(mode=mode, refs=local_refs)
+    else:
+        scope = SourceQueryScope(mode="all_ready_sources")
     try:
         result = service.retrieve(owner_user_id=owner_user_id, package_id=package_id, lesson_id=lesson_id, query=plan.decision.query or query, scope=scope, authorization=plan.mode, is_cancelled=is_cancelled, read_complete=plan.decision.action == 'read', **{'calculation_adapter': plan.adapter, 'calculation_query': query, 'require_calculation': plan.decision.action == 'calculate'} if plan.adapter is not None or plan.decision.action == 'calculate' else {})
     except SourceRetrievalError as exc:

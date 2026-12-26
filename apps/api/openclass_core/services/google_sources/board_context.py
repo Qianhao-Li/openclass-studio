@@ -55,6 +55,6 @@ def request_source_scope(request):
     selections = [item for item in [request.selection, *request.selections] if item is not None and item.kind == 'source']
     if not selections:
         return None
-    refs = [SourceQueryRef(source_ingestion_id=item.source_ingestion_id or '', source_content_hash=item.source_content_hash or '', source_chapter_id=item.source_chapter_id, catalog_version=item.catalog_version, page_start=item.source_page_start, page_end=item.source_page_end, source_range=item.source_range) for item in selections]
+    refs = [SourceQueryRef(source_ingestion_id=item.source_ingestion_id or '', source_content_hash=item.source_content_hash or '', source_chapter_id=item.source_chapter_id, catalog_version=item.catalog_version, page_start=item.source_page_start, page_end=item.source_page_end, pdf_context=item.pdf_context, source_range=item.source_range) for item in selections]
     mode = 'chapter' if all((ref.source_chapter_id for ref in refs)) else 'page_range' if all((ref.page_start is not None for ref in refs)) else 'source' if len(refs) == 1 else 'sources'
     return SourceQueryScope(mode=mode, refs=refs)

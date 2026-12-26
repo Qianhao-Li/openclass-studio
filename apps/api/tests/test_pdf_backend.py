@@ -46,3 +46,22 @@ def test_oversized_pdf_page_fails_before_native_bitmap_allocation(monkeypatch):
     with pdf.open(stream=output.getvalue(),filetype='pdf') as document:
         monkeypatch.setattr(document[0]._page,'render',lambda **_:pytest.fail('The oversized page must not allocate a native bitmap'))
         with pytest.raises(ValueError,match='rendering budget'):document[0].get_pixmap()
+
+
+def test_pdf_navigation_without_destination_preserves_pages_and_valid_children():
+    from pypdf import PdfWriter
+    from openclass_core.services.google_sources.adapters import adapt_source
+    writer = PdfWriter()
+    for _ in range(3):
+        writer.add_blank_page(220, 310)
+    parent = writer.add_outline_item("group", None)
+    writer.add_outline_item("intro", 0, parent=parent)
+    part = writer.add_outline_item("method", 1)
+    writer.add_outline_item("example", 2, parent=part)
+    stream = io.BytesIO()
+    writer.write(stream)
+    raw = stream.getvalue()
+    adapted = adapt_source(raw, "book.pdf", "application/pdf")
+    assert len(adapted.parts) == 1 and adapted.parts[0].content == raw and adapted.parts[0].page_count == 3
+    assert [(x["title"],x["page_start"],x["level"]) for x in adapted.catalog] == [
+        ("intro",1,1), ("method",2,1), ("example",3,2)]

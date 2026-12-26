@@ -32,6 +32,8 @@ class SourceRetrievalService:
     def retrieve(self, *, owner_user_id: str, package_id: str, lesson_id: str, query: str, scope: SourceQueryScope, is_cancelled: Callable[[], bool] | None=None, authorization: str='explicit', read_complete: bool=False, calculation_adapter: Any | None=None, calculation_query: str | None=None, require_calculation: bool=False) -> SourceRetrievalResult:
         if authorization not in {'explicit', 'automatic'}:
             raise SourceRetrievalError('The source access authorization type is invalid.')
+        if scope.mode == "references" and authorization != "explicit":
+            raise SourceRetrievalError("Mixed source references require a current explicit selection.")
         used_google_rag = False
 
         def ensure_access_allowed():
@@ -130,7 +132,7 @@ class SourceRetrievalService:
                     raise SourceRetrievalError('The PDF has no verifiable catalog information. Rebuild its catalog first.')
                 source_range = chapter.range if chapter is not None else None
                 source_scope_kind = 'chapter' if chapter is not None else 'source'
-                if scope.mode == 'page_range' or ref.source_range is not None:
+                if ref.page_start is not None or ref.source_range is not None:
                     requested_range = ref.source_range or SourceRange(kind='pdf_pages', start=ref.page_start, end=ref.page_end)
                     if requested_range.kind != 'pdf_pages' or requested_range.start_anchor or requested_range.end_anchor:
                         raise SourceRetrievalError('This legacy PDF range needs original boundary revalidation before it can be read.')

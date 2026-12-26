@@ -42,16 +42,18 @@ class FormatText(BoardAction):
 # Only a standalone opt-out removes the tools. Pi interprets quotes and scoped instructions.
 _NO_WRITE = re.compile(
     r"(?:(?:我们|请|这轮|这一轮|先|暂时|现在|本次|这次|这回|就|还是|你|咱们|本轮)\s*)*"
-    r"(?:(?:只|仅)(?:在)?(?:聊天|讨论|回答|聊聊|聊一下|聊|解释|在左侧)(?:回答|一下)?|"
+    r"(?:先聊(?:聊|一下)?|(?:只|仅)(?:在)?(?:聊天|讨论|回答|聊聊|聊一下|聊|解释|在左侧)(?:回答|一下)?|"
     r"(?:先|暂)?(?:不要|别|不|不用|禁止|请勿|不许|无需|不必)(?:再|去|直接|做任何|做)?"
     r"(?:写入?|生成|动|修改|改|改动|更改|改变|编辑|更新|起草|开发)(?:右侧|我的|这个|当前|这份)?(?:文档|板书|讲义|正文|内容|代码|工作)?|"
-    r"(?:板书|文档|讲义|正文)(?:保持不变|维持原样|不动|不要改|不用修改)|"
+    r"(?:板书|文档|讲义|正文)(?:暂时|先)?(?:保持不变|保持原样|维持原样|不动|不要改|不用修改)|"
     r"(?:chat only|only (?:answer|discuss)|read.only|(?:do not|don't|never) (?:draft|write|edit|modify|change|touch)(?: (?:the )?(?:board|document))?))",
     re.I,
 )
 
 
 def read_only(message):
+    # Examples may contain complete commands, including punctuation.
+    message = re.sub(r'「[^」]*」|『[^』]*』|“[^”]*”|«[^»]*»|"[^"\n]*"|`[^`]*`', "…", message)
     return any(_NO_WRITE.fullmatch(part.strip()) for part in re.split(r"[，。！？；,;.!?\n]", message))
 
 
@@ -62,18 +64,40 @@ def offer(work):
         work.tools["edit"] = (Edit, "Replace one unique region of the existing document, preserving other blocks.")
 
 
-def validate_text(text):
+def validate_text(text, *, bound=False):
     if not text.strip() or looks_like_html_content(text):
         return "Use nonempty Markdown, not HTML."
     if text_figure(text):
         return FIGURE_ERROR
     from openclass_core.services.board_citations import validate_board_citation_pairs
-    if validate_board_citation_pairs(text):
+    if not bound and validate_board_citation_pairs(text):
         return "Use matching citation references and definitions."
 
 
 def fragment(markdown):
-    return build_document(title="", content_text=normalize_generated_math(markdown))
+    # A supplied source number already identifies evidence in this turn.
+    return build_document(title="", content_text=normalize_generated_math(markdown), normalize_citations=False)
+
+
+def _bound_changes(work, changes):
+    """Reuse the editor's citation binder. A displayed label is never a new grant."""
+    from openclass_core.services.google_sources.citation_labels import bind_operation_list_citations
+    from openclass_core.services.google_sources.turn_evidence import current_citation_binding, current_pdf_evidence_ids
+
+    batch = getattr(work, "source_batch", None)
+    if not batch:
+        return changes, None
+    citations, reserved = current_citation_binding()
+    delivered = {item.id for item in batch.evidence_items}
+    citations = [c for c in citations if c.evidence_id in delivered]
+    fields = ["markdown" if isinstance(d, Write) else "after" if isinstance(d, Edit) else None for _, d in changes]
+    notes = []
+    texts = bind_operation_list_citations(
+        [getattr(d, key) if key else "" for (_, d), key in zip(changes, fields)], citations,
+        reserved_labels=reserved, pdf_evidence_ids=current_pdf_evidence_ids(), document_notes=notes,
+    )
+    return [(name, d.model_copy(update={key: text}) if key else d)
+            for (name, d), key, text in zip(changes, fields, texts)], notes
 
 
 def _footnotes(nodes):
@@ -83,117 +107,187 @@ def _footnotes(nodes):
         yield from _footnotes(node.get("content", ()))
 
 
-def _with_fresh_labels(nodes, preceding):
-    """Labels are local to each generated fragment. Keep pre-existing anchors intact."""
+def _fresh_labels(nodes, used):
+    """Independent, unsourced fragments can each start numbering at 1."""
     from openclass_core.services.board_citations import citation_anchor_id
-
-    result = deepcopy(nodes)
-    notes = list(_footnotes(result))
-    if not notes:
-        return result
-    used = {str(attrs["label"]) for attrs in _footnotes(preceding)}
-    mapping = {}
-    label = 1
-    for attrs in notes:
+    labels = {}
+    n = 1
+    for attrs in _footnotes(nodes):
         old = attrs["label"]
-        if old not in mapping:
-            while str(label) in used:
-                label += 1
-            mapping[old] = str(label)
-            label += 1
-        current = mapping[old]
-        attrs.update(label=current, anchorId=citation_anchor_id(current))
+        if old not in labels:
+            while str(n) in used:
+                n += 1
+            labels[old] = str(n)
+            used.add(str(n))
+        label = labels[old]
+        attrs.update(label=label, anchorId=citation_anchor_id(label))
+
+
+def _insertions(doc, additions, bound):
+    """Resolve all destinations before inserting. Equal positions retain request order."""
+    tree = deepcopy(doc.content_json)
+    blocks = [] if is_document_empty(doc) else tree["content"]
+    used = {str(a["label"]) for a in _footnotes(blocks)}
+    slots, notes = {}, []
+    last = len(blocks)
+    while last and blocks[last - 1]["type"] == "citationReference":
+        last -= 1
+    for anchor, incoming in additions:
+        pos = last
+        if anchor:
+            hits = [i+1 for i, b in enumerate(blocks) if b["type"] in ("paragraph", "heading")
+                    and anchor in "".join(c.get("text", "\ufffc") for c in b.get("content", ()))]
+            if len(hits) != 1 or not anchor.strip():
+                return None
+            pos, = hits
+        if not bound:
+            _fresh_labels(incoming, used)
+        for node in incoming:
+            (notes if node["type"] == "citationReference" else slots.setdefault(pos, [])).append(node)
+    for pos in sorted(slots, reverse=True):
+        blocks[pos:pos] = slots[pos]
+    tree["content"] = blocks + notes
+    return rebuild_document_from_content_json(doc, tree)
+
+
+def _paragraphs(node):
+    if node["type"] in ("paragraph", "heading"):
+        yield node
+    elif node["type"] not in ("codeBlock", "interactiveVisualBlock", "citationReference"):
+        for child in node.get("content", ()):
+            yield from _paragraphs(child)
+
+
+def _unique(text, value):
+    pos = text.find(value)
+    return pos if pos >= 0 and text.find(value, pos + 1) < 0 else -1
+
+
+def _target(tree, text):
+    """Match visible text across adjacent marks, without crossing protected objects."""
+    found = None
+    for block in _paragraphs(tree):
+        line = "".join(c.get("text", "\ufffc") for c in block.get("content", ()))
+        if text not in line:
+            continue
+        start = _unique(line, text)
+        if found or start < 0 or "\ufffc" in text:
+            return None
+        found = block, start, start + len(text)
+    return found
+
+
+def _set_mark(leaf, action):
+    key = "textStyle" if action.mark == "color" else action.mark
+    marks = leaf.get("marks", [])
+    rest = [m for m in marks if m["type"] != key]
+    if key == "textStyle":
+        attrs = next((dict(m.get("attrs") or {}) for m in marks if m["type"] == key), {})
+        if action.enabled:
+            attrs["color"] = action.color
+        else:
+            attrs.pop("color", None)
+        if attrs:
+            rest.append({"type": key, "attrs": attrs})
+    elif action.enabled:
+        rest.append({"type": key})
+    result = dict(leaf)
+    result.pop("marks", None)
+    if rest:
+        result["marks"] = rest
     return result
 
 
-def _extend(base, blocks):
-    if not blocks:
-        return base
-    tree = deepcopy(base.content_json)
-    if is_document_empty(base):
-        tree["content"] = []
-    content = tree.setdefault("content", [])
-    content.extend(_with_fresh_labels(blocks, content))
-    return rebuild_document_from_content_json(base, tree)
-
-
-def _text_nodes(node):
-    """Only editable text runs. Never search object attributes, URLs or formula internals."""
-    if node["type"] in ("codeBlock", "inlineMath", "blockMath", "interactiveVisualBlock"):
-        return
-    for i, child in enumerate(node.get("content", ())):
-        if child["type"] == "text":
-            yield node["content"], i, child
+def _inline(block, start, end, action):
+    offset, output = 0, []
+    for leaf in block["content"]:
+        text = leaf.get("text", "\ufffc")
+        lo, hi = max(0, start - offset), min(len(text), end - offset)
+        offset += len(text)
+        if lo >= hi:
+            output.append(leaf)
+            continue
+        if leaf["type"] != "text" or any(m["type"] in ("link", "code") for m in leaf.get("marks", [])):
+            return False
+        if isinstance(action, Edit):
+            if hi-lo != len(action.before) or re.search(r"[\n\r$\\*_~\x60\[\]<>|]|^#{1,6} ", action.after):
+                return False
+            value = text[:lo] + action.after + text[hi:]
+            if not value.strip():
+                return False
+            output.append({**leaf, "text": value})
         else:
-            yield from _text_nodes(child)
+            marked = _set_mark(leaf, action)
+            if marked == leaf:
+                output.append(leaf)
+                continue
+            if lo:
+                output.append({**leaf, "text": text[:lo]})
+            output.append({**marked, "text": text[lo:hi]})
+            if hi < len(text):
+                output.append({**leaf, "text": text[hi:]})
+    block["content"] = output
+    return True
 
 
-def _literal(document, action):
-    """Apply a small user-supplied edit directly to the editor tree, preserving marks and table cells."""
-    target = action.before
-    if not target.strip():
-        return None
-    tree = deepcopy(document.content_json)
-    found = [(siblings, index, leaf) for siblings, index, leaf in _text_nodes(tree) if target in leaf["text"]]
-    if len(found) != 1:
-        return None
-    siblings, index, leaf = found[0]
-    original = leaf["text"]
-    start = original.index(target)
-    if original.find(target, start+1) >= 0 or any(m["type"] in ("link", "code") for m in leaf.get("marks", [])):
-        return None
-    if isinstance(action, Edit):
-        if re.search(r"[\n\r$\\*_~\x60\[\]<>|]|^#{1,6} ", action.after):
+def _local_changes(doc, actions):
+    tree = deepcopy(doc.content_json)
+    groups = {}
+    for data in actions:
+        found = _target(tree, data.before)
+        if not found:
             return None
-        text = original.replace(target, action.after, 1)
-        if not text.strip():
+        block, start, end = found
+        groups.setdefault(id(block), []).append((start, end, block, data))
+    for rows in groups.values():
+        # Styles may overlap each other. Only replacements move the underlying text.
+        next_action = next_edit = float("inf")
+        for start, end, block, data in sorted(rows, reverse=True, key=lambda row: row[0]):
+            if end > (next_action if isinstance(data, Edit) else next_edit):
+                return None
+            if not _inline(block, start, end, data):
+                return None
+            next_action = start
+            if isinstance(data, Edit):
+                next_edit = start
+    return rebuild_document_from_content_json(doc, tree)
+
+
+def _markdown_changes(before, source, edits):
+    patches = []
+    for data in edits:
+        start = _unique(source, data.before)
+        if start < 0:
             return None
-        leaf["text"] = text
-    else:
-        key = "textStyle" if action.mark == "color" else action.mark
-        marks = leaf.get("marks", [])
-        attrs = next((dict(m.get("attrs") or {}) for m in marks if m["type"] == key), {})
-        marks = [m for m in marks if m["type"] != key]
-        if key == "textStyle":
-            if action.enabled:
-                attrs["color"] = action.color
-            else:
-                attrs.pop("color", None)
-            if attrs:
-                marks.append({"type": key, "attrs": attrs})
-        elif action.enabled:
-            marks.append({"type": key})
-        middle = {**leaf, "text": target}
-        if marks:
-            middle["marks"] = marks
-        else:
-            middle.pop("marks", None)
-        if middle.get("marks", []) == leaf.get("marks", []):
-            return document
-        prefix, suffix = original[:start], original[start+len(target):]
-        siblings[index:index+1] = [*([{**leaf, "text": prefix}] if prefix else []), middle,
-                                   *([{**leaf, "text": suffix}] if suffix else [])]
-    return rebuild_document_from_content_json(document, tree)
-
-
-def _insert_after(document, anchor, blocks):
-    tree = deepcopy(document.content_json)
-    content = tree["content"]
-    targets = [i for i, block in enumerate(content) if block["type"] in ("paragraph", "heading")
-               and anchor in "".join(child.get("text", "\ufffc") for child in block.get("content", ()))]
-    if not anchor.strip() or len(targets) != 1:
+        replacement = normalize_generated_math(data.after)
+        patches.append(SimpleNamespace(start=start, end=start+len(data.before), replacement=replacement,
+                                       action="replace" if replacement else "delete"))
+    patches.sort(key=lambda p: p.start)
+    expected, limit = source, len(source)
+    for patch in reversed(patches):
+        if patch.end > limit:
+            return None
+        expected = expected[:patch.start] + patch.replacement + expected[patch.end:]
+        limit = patch.start
+    try:
+        return splice_document(before, source, expected, patches, lambda t: fragment(t).content_json["content"])[0]
+    except UnmappedRichRange:
         return None
-    pos = targets[0] + 1
-    content[pos:pos] = _with_fresh_labels(blocks, content)
-    return rebuild_document_from_content_json(document, tree)
 
 
 def apply(work, changes):
     """Resolve edits against one original. No intermediate editor state is published."""
+    from openclass_core.services.google_sources.citation_labels import CitationLabelError
+    from openclass_core.services.google_sources.turn_evidence import remember_document_numbering
+
     before = work.document
-    source = None
-    result = before
-    patches, additions = [], []
+    source = document_to_markdown(before)
+    try:
+        changes, notes = _bound_changes(work, changes)
+        bound = notes is not None
+    except CitationLabelError as exc:
+        return str(exc)
+    actions, additions = [], []
     for name, data in changes:
         if data.quote and (not data.quote.strip() or data.quote not in work.request.message):
             return "The current request does not authorize this edit. Answer in chat."
@@ -203,72 +297,42 @@ def apply(work, changes):
             if data.mark == "color" and data.enabled and not re.fullmatch(r"#[0-9a-fA-F]{6}", data.color):
                 return "Use a six-digit hex color."
         elif isinstance(data, Write) or data.after:
-            if error := validate_text(data.markdown if isinstance(data, Write) else data.after):
+            if error := validate_text(data.markdown if isinstance(data, Write) else data.after, bound=bound):
                 return error
-        if isinstance(data, Write):
-            additions.append((name, data))
-            continue
-        if (len(changes) == 1 and data.before in work.request.message and
-                before.content_text.count(data.before) == 1 and before.content_text.strip() != data.before.strip()):
-            direct = _literal(before, data)
-            if direct is not None:
-                result = direct
-                continue
-        if source is None:
-            source = document_to_markdown(before)
-        start = source.find(data.before)
-        if not data.before.strip() or start < 0 or source.find(data.before, start + 1) >= 0:
-            return "Use a unique, exact original text range, or ask which one in chat."
-        end = start + len(data.before)
-        if isinstance(data, Edit) and not source[:start].strip() and not source[end:].strip() and len(before.content_json["content"]) > 1:
-            return "Only edit a local range. Preserve the rest of the document."
-        if data.before not in work.request.message and not any(
-                lo <= start and end <= hi and turn < work.provider_calls for lo, hi, turn in work.read_ranges):
+        target = data.anchor if isinstance(data, Write) else data.before
+        if target and target not in work.request.message and not any(
+                turn < work.provider_calls and ((lo == 0 and hi == len(source)) or target in source[lo:hi])
+                for lo, hi, turn in work.read_ranges):
             return "Read the target passage before changing it."
-        if isinstance(data, FormatText):
-            if patches:
-                return "Use independent formatting or text replacements in one group."
-            formatted = _literal(result, data)
-            if formatted is None:
-                return "Select a unique plain text range within a single style."
-            result = formatted
+        if isinstance(data, Write):
+            addition = fragment(data.markdown)
+            additions.append((data.anchor, addition.content_json["content"]))
             continue
-        if result is not before:
-            return "Use independent formatting or text replacements in one group."
-        if not data.after and source.strip() == data.before.strip():
-            return "Use the editor to clear the entire document."
-        replacement = normalize_generated_math(data.after)
-        patches.append(SimpleNamespace(start=start, end=end, replacement=replacement, action="replace" if replacement else "delete"))
+        if not target.strip():
+            return "Select a nonempty target."
+        if isinstance(data, Edit) and source.strip() == target.strip() and (
+                len(before.content_json["content"]) > 1 or not data.after):
+            return "Only edit a local range. Preserve the rest of the document."
+        actions.append(data)
 
-    if patches:
-        patches.sort(key=lambda p: p.start)
-        expected, limit = source, len(source)
-        for patch in reversed(patches):
-            if patch.end > limit:
-                return "Use non-overlapping edits on the original document."
-            expected = expected[:patch.start] + patch.replacement + expected[patch.end:]
-            limit = patch.start
-        try:
-            result, _ = splice_document(before, source, expected, patches,
-                                         lambda text: fragment(text).content_json["content"])
-        except UnmappedRichRange:
-            return "Select a smaller range that preserves existing structure and resources."
-    for name, data in additions:
-        addition = fragment(data.markdown)
-        blocks = addition.content_json["content"]
-        if data.anchor:
-            if data.anchor not in work.request.message and not any(
-                    data.anchor in document_to_markdown(before)[lo:hi] and turn < work.provider_calls
-                    for lo, hi, turn in work.read_ranges):
-                return "Read the insertion point first."
-            result = _insert_after(result, data.anchor, blocks)
-            if result is None:
-                return "Choose one unique heading or paragraph as the anchor."
-        else:
-            result = _extend(result, blocks)
+    result = before
+    if actions:
+        result = _local_changes(before, actions)
+        if result is None and all(isinstance(a, Edit) for a in actions):
+            result = _markdown_changes(before, source, actions)
+        if result is None:
+            return "Use unique, non-overlapping text ranges. Preserve protected objects."
+    if notes:
+        additions.append(("", fragment("\n".join(notes)).content_json["content"]))
+    if additions:
+        result = _insertions(result, additions, bound)
+        if result is None:
+            return "Choose one unique heading or paragraph as the anchor."
     if not document_changed(before, result):
         return "The document is unchanged. Use chat."
     checked = review_board_change(before, result, authored=True, recover_local=True)
     if not document_changed(before, checked):
         return "Nothing was applied. State the unresolved problem in chat."
+    if bound:
+        remember_document_numbering(document_to_markdown(checked), normalize=False)
     work.document = checked

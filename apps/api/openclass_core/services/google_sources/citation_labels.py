@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable, Sequence
 from markdown_it import MarkdownIt
 from openclass_core.models import SourceCitation
+from openclass_core.services.interface_locale import current_interface_locale
 
 class CitationLabelError(ValueError):
     pass
@@ -30,7 +31,7 @@ def _escaped(text: str, offset: int) -> bool:
 
 def _plain_label(text: str) -> str:
     text = ' '.join(str(text or '').split())
-    return re.sub('([\\\\`*_{}\\[\\]()<>#+.!|])', '\\\\\\1', text)
+    return re.sub('([\\\\`*_{}\\[\\]()<>#+!|])', '\\\\\\1', text)
 
 def _definition(citation: SourceCitation, pdf_evidence_ids: set[str]) -> str:
     if not citation.source_id or not re.fullmatch('[a-fA-F0-9]{64}', citation.source_content_hash):
@@ -43,7 +44,12 @@ def _definition(citation: SourceCitation, pdf_evidence_ids: set[str]) -> str:
         return title
     span = str(start) if start == end else f'{start}–{end}'
     pdf = citation.evidence_id in pdf_evidence_ids
-    return f"{title}; {('PDF pages' if pdf else 'source pages')} {span}."
+    locale = current_interface_locale()
+    if locale == "zh-CN":
+        return f"{title}，{'PDF ' if pdf else ''}第 {span} 页。"
+    if locale == "fr":
+        return f"{title}, {'PDF, ' if pdf else ''}p. {span}."
+    return f"{title}, {('PDF pages' if pdf else 'source pages')} {span}."
 
 def _strip_definitions(markdown: str, labels: dict[str, SourceCitation], reserved: set[str]) -> str:
     lines = markdown.splitlines(keepends=True)
@@ -79,12 +85,20 @@ def _strip_definitions(markdown: str, labels: dict[str, SourceCitation], reserve
 def bind_operation_citations(markdown: str, citations: Sequence[SourceCitation], *, reserved_labels: Iterable[str | int] | None=None, pdf_evidence_ids: Iterable[str] | None=None) -> str:
     return bind_operation_list_citations([markdown], citations, reserved_labels=reserved_labels, pdf_evidence_ids=pdf_evidence_ids)[0]
 
-def bind_operation_list_citations(fragments: Sequence[str], citations: Sequence[SourceCitation], *, reserved_labels: Iterable[str | int] | None=None, pdf_evidence_ids: Iterable[str] | None=None) -> list[str]:
+def bind_operation_list_citations(
+    fragments: Sequence[str],
+    citations: Sequence[SourceCitation],
+    *,
+    reserved_labels: Iterable[str | int] | None = None,
+    pdf_evidence_ids: Iterable[str] | None = None,
+    document_notes: list[str] | None = None,
+) -> list[str]:
     """Replace this turn's ID markers and definitions; preserve other body text.
 
     Old reserved markers stay intact. Their definitions cannot be supplied or
     changed here. Definitions for new citations appear once, in the operation
-    containing their first use. Unknown citations fail before anything persists.
+    containing their first use, or in document_notes for inline editor operations.
+    Unknown citations fail before anything persists.
     PDF identities must come from verified page-coordinate metadata, not titles.
     """
     reserved = {str(label) for label in reserved_labels or ()}
@@ -139,7 +153,9 @@ def bind_operation_list_citations(fragments: Sequence[str], citations: Sequence[
             return f'[^{label}]'
         rewritten = _MARKER.sub(replace, body)
         definitions = [f'[^{label}]: {_definition(labels[label], pdf_ids)}' for label in used if label not in defined]
-        if definitions:
+        if document_notes is not None:
+            document_notes.extend(definitions)
+        elif definitions:
             rewritten += ('' if rewritten.endswith('\n\n') else '\n' if rewritten.endswith('\n') else '\n\n') + '\n'.join(definitions)
         if fragment.strip() and (not rewritten.strip()):
             raise CitationLabelError('Footnote definitions alone do not constitute a document change.')
