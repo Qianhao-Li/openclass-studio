@@ -1,3 +1,5 @@
+import { Schema } from "@tiptap/pm/model";
+import { BoardProjection } from "../../../packages/studio-ui/src/lib/editor-document-change-gate";
 import { decodeCourseView } from "../../../packages/studio-ui/src/lib/course-view-transport";
 import { streamRequest } from "../../../packages/studio-ui/src/lib/api";
 import { markdownToChatHtml } from "../../../packages/studio-ui/src/lib/markdown";
@@ -2157,4 +2159,18 @@ test("chat and file activity expand to public steps without raw tool output", as
   await chat.locator("summary").click();
   await expect(chat.getByRole("listitem")).toBeVisible();
   await expect(chat).not.toContainText(/324 tokens|read_board/);
+});
+
+test("an older keystroke returned by React never replaces newer typing", () => {
+  const schema = new Schema({ nodes: { doc: { content: "text*" }, text: {} } });
+  const paragraph = (text: string) => schema.node("doc", null, schema.text(text));
+  const projection = new BoardProjection();
+  const earlier = projection.json(paragraph("S"));
+  const current = paragraph("Second paragraph");
+  const latest = projection.json(current);
+  expect(projection.matches(current, earlier)).toBe(true);
+  expect(projection.matches(current, latest)).toBe(true);
+  // A restored snapshot (including an object reused by undo) must still be applied.
+  expect(projection.matches(current, earlier)).toBe(false);
+  expect(projection.matches(current, paragraph("S").toJSON())).toBe(false);
 });

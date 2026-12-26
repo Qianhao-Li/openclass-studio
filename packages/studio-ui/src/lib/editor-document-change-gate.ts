@@ -10,7 +10,7 @@ export function editorDocumentMatchesJson(document: Node, json: Record<string, u
  * changed blocks, synchronously, so a save or navigation can always see the latest input. */
 export class BoardProjection {
   private readonly blocks = new WeakMap<Node, string>();
-  private readonly emitted = new WeakMap<object, Node>();
+  private readonly pending = new WeakSet<object>();
 
   html(doc: Node) {
     const serializer = DOMSerializer.fromSchema(doc.type.schema);
@@ -31,12 +31,14 @@ export class BoardProjection {
 
   json(doc: Node) {
     const value = doc.toJSON() as Record<string, unknown>;
-    this.emitted.set(value, doc);
+    this.pending.add(value);
     return value;
   }
 
   matches(doc: Node, json: Record<string, unknown>) {
-    return this.emitted.get(json) === doc || editorDocumentMatchesJson(doc, json);
+    // React can return an earlier keystroke after the editor has already applied the next one.
+    // Consume that local echo once. New external snapshots still go through the document comparison.
+    return this.pending.delete(json) || editorDocumentMatchesJson(doc, json);
   }
 }
 
