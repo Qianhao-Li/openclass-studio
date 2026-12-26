@@ -8,9 +8,11 @@ def extract_pdf_units(path, is_cancelled):
         for index, page in enumerate(pdf, 1):
             if is_cancelled():
                 raise BasicContentError('Source parsing was cancelled.')
-            graphical = bool(page.get_images() or page.get_drawings())
+            # PDFium already lists the painted objects. Extracting image bytes here re-encodes scans.
+            objects = page.get_bboxlog()
+            graphical = any(kind in {'fill-image', 'fill-path', 'stroke-path', 'fill-shade'} for kind, _ in objects)
             traces = page.get_texttrace()
-            covers = [(order, fitz.Rect(box)) for order, (kind, box) in enumerate(page.get_bboxlog()) if kind == 'fill-image']
+            covers = [(order, fitz.Rect(box)) for order, (kind, box) in enumerate(objects) if kind == 'fill-image']
             visible = bool(traces) and all((span.get('type') in (0, 1) and span.get('opacity', 1) >= 0.99 and all((char[0] != 65533 and char[0] >= 0 and (char[1] >= 0) for char in span.get('chars', ()))) and (not any((order > span['seqno'] and box.intersects(fitz.Rect(span['bbox'])) for order, box in covers))) for span in traces))
             blocks = page.get_text('blocks', sort=True, flags=fitz.TEXTFLAGS_BLOCKS & ~fitz.TEXT_PRESERVE_IMAGES)
             text_blocks = [block for block in blocks if len(block) > 6 and block[6] == 0]

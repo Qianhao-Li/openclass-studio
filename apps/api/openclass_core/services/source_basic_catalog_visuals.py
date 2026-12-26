@@ -10,15 +10,16 @@ def verify_catalog_visuals(service, source, data, adapter, *, checkpoint, save, 
     from openclass_core.services.source_content_reader import _pdf_parts
     from openclass_core.services.source_basic_catalog import BasicCatalogObservation, PROMPT
     from openclass_core.services.source_ingestion_jobs import source_task_cancel_requested
-    from openclass_core.services import pdf_backend as fitz
     from openclass_core.services.source_processing_metrics import model_call, phase
     path = original_path(source)
     if hashlib.sha256(path.read_bytes()).hexdigest() != data['content_hash']:
         raise GoogleSourceError('The original PDF changed during catalog verification.')
-    with fitz.open(path) as pdf:
-        text_pages = {unit['locator']['start'] for unit in data['units'] if unit['text'].strip()}
-        destinations = {entry['range']['start'] for entry in data.get('native_entries', []) if entry['range'].get('kind') == 'pdf_pages'}
-        units = [unit for unit in data['units'] if not unit['text'].strip() and unit['locator']['start'] not in text_pages and (not destinations or unit['locator']['start'] in destinations) and (pdf[unit['locator']['start'] - 1].get_images() or pdf[unit['locator']['start'] - 1].get_drawings())]
+    text_pages = {unit['locator']['start'] for unit in data['units'] if unit['text'].strip()}
+    destinations = {entry['range']['start'] for entry in data.get('native_entries', []) if entry['range'].get('kind') == 'pdf_pages'}
+    units = [unit for unit in data['units'] if not unit['text'].strip()
+             and unit['locator']['start'] not in text_pages
+             and (not destinations or unit['locator']['start'] in destinations)
+             and unit['locator']['metadata']['requires_original_image']]
     verified = list(checkpoint.get('visual_verified_units', []))
     rows = []
     calls = 0

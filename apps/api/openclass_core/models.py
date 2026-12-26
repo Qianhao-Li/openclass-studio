@@ -843,7 +843,7 @@ SourceVisualIndexStatus = Literal['pending', 'ready', 'partial', 'failed', 'unsu
 SourceVisualAnchorStatus = Literal['verified', 'unverified']
 SourceVisualKind = Literal['image', 'chart', 'table', 'diagram', 'page_snapshot']
 SourceScopeKind = Literal['source', 'chapter', 'page_range', 'repository_node']
-SourceQueryScopeMode = Literal['chapter', 'page_range', 'source', 'sources', 'all_ready_sources']
+SourceQueryScopeMode = Literal['chapter', 'page_range', 'source', 'sources', 'references', 'all_ready_sources']
 PostGenerationAction = Literal['auto_explain', 'stop_after_generation']
 AutoTeachingOperationStatus = Literal['none', 'succeeded', 'failed']
 

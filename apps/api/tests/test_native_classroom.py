@@ -291,3 +291,162 @@ def test_paused_text_reads_only_authorized_legacy_contents(pair, monkeypatch):
     assert paused_text("owner",lid) == {"drafts":[dict(number=1,prompt="Q",answer="A",board="text")]}
     assert paused_text("other", lid) is None
     assert file.read_bytes()==original
+
+
+def test_insertions_follow_model_order_after_same_heading_and_do_not_retarget(classroom):
+    send, calls = classroom
+    send("写题目", ("write", dict(markdown="## 例题\n\n原段落", reply="已写。")))
+    msg = "在例题后依次加入第一步、第二步，再追加小结"
+    _, doc, nodes = send(msg, [
+        ("write", dict(anchor="例题", markdown="第一步，重读例题。", reply="已加。")),
+        ("write", dict(anchor="例题", markdown="第二步，计算。", reply="已加。")),
+        ("write", dict(markdown="小结。", reply="已加。")),
+    ])
+    assert doc.content_text.endswith("## 例题\n\n第一步，重读例题。\n\n第二步，计算。\n\n原段落\n\n小结。")
+    assert len(calls) == 2 and [n.kind for n in nodes] == ["C", "M", "C", "M", "C"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_independent_edit_and_format_keep_one_saved_change(classroom, reverse):
+    send, calls = classroom
+    send("写两段", ("write", dict(markdown="周期为**七天**。\n\n每天记录一次。", reply="已写。")))
+    work = [("edit", dict(before="七天", after="五天", reply="已修改。")),
+            ("format_text", dict(before="每天记录一次", mark="bold", reply="已修改。"))]
+    msg = "把七天改成五天，并加粗每天记录一次。"
+    reply, doc, path = send(msg, work[::-1] if reverse else work)
+    assert reply.chatbot_message == "已修改。"
+    assert "周期为**五天**" in doc.content_text and "**每天记录一次**" in doc.content_text
+    assert len(calls) == 2 and [n.kind for n in path] == ["C", "M", "C", "M", "C"]
+    assert path[-1].transaction_id == path[-2].transaction_id
+
+
+def test_format_across_styles_preserves_marks_and_does_not_cross_objects(classroom):
+    send, _ = classroom
+    send("写两段", ("write", dict(markdown="周期为**七天**。\n\n速度 $v$ 变化。", reply="已写。")))
+    _, doc, _ = send("给周期为七天加下划线", ("format_text", dict(before="周期为七天", mark="underline", reply="已改。")))
+    runs = doc.content_json["content"][1]["content"]
+    assert "".join(t["text"] for t in runs if {"type":"underline"} in t.get("marks",[])) == "周期为七天"
+    assert any({"type":"bold"} in t.get("marks",[]) and t["text"]=="七天" for t in runs)
+    _, same, path = send("给速度  变化加粗", ("format_text",dict(before="速度  变化",mark="bold",reply="不应写入")),
+                         chat("请选中需要修改的文字。"))
+    assert same.content_json == doc.content_json and path[-1].kind == "M"
+
+
+def test_ambiguous_and_overlapping_edits_preserve_original(classroom):
+    send, _ = classroom
+    _, doc, path = send("把price 10改成price 12，同时加粗10", [
+        ("edit",dict(before="price 10",after="price 12",reply="已改。")),
+        ("format_text",dict(before="10",mark="bold",reply="已改。")),
+    ], chat("请说明加粗的范围。"))
+    assert "price 10" in doc.content_text and [n.kind for n in path] == ["C","M"]
+
+
+@pytest.mark.parametrize("msg,locked", [
+    ("我刚才说“先聊，不改板书。”，现在请在末尾追加一句。", False),
+    ('把“只讨论，不要改板书，先看原文”写入讲义。', False),
+    ("先聊，先不改板书。", True),
+    ("不要改板书的第一段，只在最后加一句。", False),
+    ("请勿修改板书。先回答“能否续写”？", True),
+    ("只讨论这个问题，板书暂时保持原样。", True),
+    ("我们先聊", True),
+])
+def test_current_opt_out_does_not_apply_inside_examples(msg, locked):
+    from openclass_core.services.teaching_agent.classroom_board import read_only
+    assert read_only(msg) is locked
+
+
+def test_combined_edits_use_original_offsets_preserve_table_and_case(classroom):
+    send, calls = classroom
+    send("加入数据表", ("write", dict(markdown="|数据|状态|\n|---|---|\n|期限七天到期|保留|", reply="已加。")))
+    _, doc, _ = send("将七天改成十五天，给到期加下划线。", [
+        ("edit", dict(before="七天",after="十五天",reply="完成")),
+        ("format_text",dict(before="到期",mark="underline",reply="完成")),
+    ])
+    assert "期限十五天" in doc.content_text and "保留" in doc.content_text
+    assert "到期" in doc.content_html and "underline" in str(doc.content_json)
+    single = doc.content_json
+    _, original, _ = send("给一次加粗，另外把十五天改成十天", [
+        ("edit", dict(before="十五天",after="十天",reply="已改")),
+        ("format_text",dict(before="一次",mark="bold",reply="未找到")),
+    ],chat("没有找到“一次”。"))
+    assert original.content_json == single
+
+
+def test_multi_anchor_and_repeated_insertions_do_not_copy_or_reverse_notes(classroom):
+    send, _ = classroom
+    send("先写两节", ("write",dict(markdown="# 甲节\n\n# 乙节",reply="已写")))
+    a = [("write",dict(anchor=h,markdown=t,reply="已加")) for h,t in
+         [("甲节","第一步"),("乙节","第三步"),("甲节","第二步"),("乙节","第四步")]]
+    _, doc, _ = send("分别在甲节和乙节下插入两步",a)
+    assert doc.content_text.endswith("# 甲节\n\n第一步\n\n第二步\n\n# 乙节\n\n第三步\n\n第四步")
+
+
+def test_read_only_english_quoted_and_plain():
+    from openclass_core.services.teaching_agent.classroom_board import read_only
+    assert not read_only('I said "in English, do not write, wait" before. Please append a paragraph.')
+    assert read_only("Do not write. Explain the paragraph.")
+    assert read_only("先别动板书。")
+
+
+def test_failed_tool_cannot_report_success_and_a_repaired_edit_is_not_failed(classroom):
+    send, _ = classroom
+    result, doc, nodes = send("替换没有的段落",
+        ("edit", dict(before="没有的段落", after="不该写入",reply="已改。")), chat("没有匹配到。"))
+    assert result.board_document_operation_status == "failed"
+    assert result.board_document_operation_failure_reason
+    assert [n.kind for n in nodes]==["C","M"] and "price 10" in doc.content_text
+    result, doc, nodes=send("将price 10改为price 12",
+        ("edit",dict(before="price 100",after="price 12",reply="已改。")),
+        ("edit",dict(before="price 10",after="price 12",reply="已改。")))
+    assert result.board_document_operation_status=="succeeded" and "price 12" in doc.content_text
+
+
+def test_mixed_attachment_keeps_selected_page_grant_and_file_hash(tmp_path,monkeypatch):
+    from openclass_core.models import ChatRequest,ChatAttachmentRef,SourceIngestionRecord,SourceQueryScope,SourceQueryRef
+    from openclass_core.services import teaching_attachments as ta
+    from hashlib import sha256
+    raw=b"demo";pdf=tmp_path/"sample.pdf";pdf.write_bytes(raw)
+    title="sample.pdf"
+    source=SourceIngestionRecord(id="p",package_id="demo",title=title,file_name=title,mime_type="application/pdf",
+                                 metadata={"content_hash":sha256(raw).hexdigest()},status="ready")
+    monkeypatch.setattr(ta,"verify_chat_attachments",lambda **kw:[SimpleNamespace(source=source,path=pdf)])
+    q=ChatRequest(message="请结合指定页和试题解释",attachments=[ChatAttachmentRef(
+        source_ingestion_id="p",name=title,mime_type=source.mime_type,status="ready")],source_query_scope=SourceQueryScope(
+        mode="page_range",refs=[SourceQueryRef(source_ingestion_id="book",source_content_hash="a"*64,
+                                                page_start=3,page_end=4,pdf_context="strict")]))
+    for readonly in (True,False):
+        scoped,_=ta.prepare_teaching_attachments(q,user_id="owner",package_id="demo",board_write_opt_out=readonly)
+        ref,attachment=scoped.source_query_scope.refs
+        assert (ref.source_ingestion_id,ref.page_start,ref.page_end,ref.pdf_context)==("book",3,4,"strict")
+        assert attachment.source_content_hash==source.metadata["content_hash"]
+        assert len(q.source_query_scope.refs)==1
+
+def test_mark_styled_passage_twice_after_reading_it(classroom):
+    send, _ = classroom
+    send("写复习计划", ("write", dict(markdown="周期为**七天**。", reply="已写。")))
+    _, doc, _ = send("请把复习周期整句加下划线，并将天数设为斜体。", ("read_board", {}), [
+        ("format_text", dict(before="周期为七天", mark="underline", reply="已改。")),
+        ("format_text", dict(before="七天", mark="italic", reply="已改。")),
+    ])
+    runs = doc.content_json["content"][-1]["content"]
+    word = next(leaf for leaf in runs if leaf["text"] == "七天")
+    assert {m["type"] for m in word["marks"]} == {"bold", "italic", "underline"}
+
+
+def test_source_note_keeps_sentence_and_uses_verified_local_page(monkeypatch):
+    from openclass_core.models import SourceCitation
+    from openclass_core.services.google_sources import turn_evidence
+    from openclass_core.services.interface_locale import interface_locale_context
+    from openclass_core.services.teaching_agent.classroom_board import Edit, apply
+
+    item = SourceCitation(evidence_id="evidence_page", citation_number=1, source_id="s", source_title="原题.pdf",
+                          source_document_id="d", source_content_hash="f"*64, block_ids=["b"], page_start=3, page_end=3)
+    monkeypatch.setattr(turn_evidence, "current_citation_binding", lambda: ([item], set()))
+    monkeypatch.setattr(turn_evidence, "current_pdf_evidence_ids", lambda: {item.evidence_id})
+    work = SimpleNamespace(document=build_document(title="例题", content_text="此处内容待修改。"),
+        source_batch=SimpleNamespace(evidence_items=[SimpleNamespace(id=item.evidence_id)]),
+        request=SimpleNamespace(message="将内容改成原文并标出处"))
+    with interface_locale_context("zh-CN"):
+        assert not apply(work, [("edit", Edit(before="内容", after="原文[^1]", reply="已改。"))])
+    assert "此处原文[^1]待修改。" in work.document.content_text
+    assert "原题.pdf，PDF 第 3 页。" in work.document.content_text

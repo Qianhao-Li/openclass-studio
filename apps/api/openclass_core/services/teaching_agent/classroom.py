@@ -1,6 +1,7 @@
 """One Pi conversation. The existing transaction owns user-visible changes."""
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
 from pydantic import Field
@@ -13,7 +14,7 @@ from openclass_core.services.rich_document import document_to_markdown, is_docum
 from openclass_core.services.teaching_attachments import bind_teaching_attachments, prepare_teaching_attachments
 from . import classroom_board as board
 from .checkpoints import current
-from .course_turn import _respond
+from .course_turn import _label, _respond
 from .workspace import Input, Workspace
 
 
@@ -45,6 +46,9 @@ class BoardRead(Input):
     offset: int = Field(default=0, ge=0)
 
 
+BOARD_TOOLS = ("write", "edit", "format_text", "illustrate")
+
+
 class Teacher(Workspace):
     assignment_rules = INSTRUCTIONS
 
@@ -70,7 +74,7 @@ class Teacher(Workspace):
             board.offer(self)
             self.instruction += """
 For an exact, unique replacement supplied by the user, edit directly. For independent board changes,
-group edits against the same original followed by additions. Each edit, write, format or illustration already
+group disjoint text and style changes on the original followed by additions in reading order. Each edit, write, format or illustration already
 includes a chat reply. Do not also call chat. Read or search before composing dependent content."""
 
     def execute(self, name, data):
@@ -123,7 +127,9 @@ def eligible(request):
     policy = resolve_directives(request.board_visual_mode or "on_request", directives(request.message))
     if policy.explicit:
         return False
-    return not formatting_request(request.message)
+    # Simple marks are supported by Pi alongside text edits. Leave page layout to the editor.
+    layout = re.sub(r"加粗|粗体|斜体|下划线|删除线|\b(?:bold|italic|underline|strikethrough)\b", " ", request.message, flags=re.I)
+    return not formatting_request(layout)
 
 
 def execute(request, lesson, package_id, user_id, *, gate, activity, cancelled, delta):
@@ -163,6 +169,11 @@ def execute(request, lesson, package_id, user_id, *, gate, activity, cancelled, 
     response.decision_trace = DecisionTrace(selected_action=intent, role_executed="Pi",
         matched_rules=["native_pi"], board_access="bounded_board_role", requirement_effect="preserved",
         document_changed=teacher.changed, reason=decision.reason)
+    if not teacher.changed and any(name in BOARD_TOOLS for name in teacher.calls):
+        response.board_document_operation_status = "failed"
+        response.board_document_operation_failure_reason = _label(
+            "本次修改未生效，板书保持原样。", "The edit was not applied. The board is unchanged.",
+            "La modification n’a pas été appliquée. Le document reste inchangé.")
     response.needs_clarification = clarify
     if delta:
         delta(result.reply)

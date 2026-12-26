@@ -32,14 +32,19 @@ def prepare_teaching_attachments(request, *, user_id, package_id, board_empty=Fa
     refs = [SourceQueryRef(source_ingestion_id=item.source.id, source_content_hash=expected_hashes[item.source.id]) for item in verified if board_empty or not item.source.mime_type.startswith('image/')]
     if refs and scope is None:
         request = request.model_copy(update={'source_query_scope': SourceQueryScope(mode='source' if len(refs) == 1 else 'sources', refs=refs)})
-    elif refs and scope is not None and (not board_write_opt_out):
+    elif refs and scope is not None:
+        # An explicit attachment and a selected page range are both current-turn inputs.
+        # A repeated file never widens a restricted selection to the entire file.
         known = {ref.source_ingestion_id for ref in scope.refs}
         extra = [ref for ref in refs if ref.source_ingestion_id not in known]
         if extra:
-            if scope.mode in {'source', 'sources'}:
-                request = request.model_copy(update={'source_query_scope': SourceQueryScope(mode='sources', refs=[*scope.refs, *extra])})
+            if scope.mode in {"source", "sources"}:
+                combined = SourceQueryScope(mode="sources", refs=[*scope.refs, *extra])
+            elif not scope.refs:
+                raise ValueError("Choose the source files or pages to combine with attachments.")
             else:
-                raise ValueError('Choose one chapter/page scope or whole-file attachments for board teaching; these mixed ranges cannot be frozen together yet.')
+                combined = SourceQueryScope(mode="references", refs=[*scope.refs, *extra])
+            request = request.model_copy(update={"source_query_scope": combined})
     from openclass_core.services.original_attachment_delivery import original_attachment_batch
     batch = original_attachment_batch(verified, prepared, owner_user_id=user_id, package_id=package_id)
     return (request, SourceRoleContext(prepared.prompt_context, image_inputs=prepared.image_inputs, image_manifest=batch.image_manifest if batch is not None else [], original_delivery=batch))

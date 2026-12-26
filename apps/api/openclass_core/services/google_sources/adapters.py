@@ -140,13 +140,17 @@ def adapt_source(content: bytes, file_name: str, mime_type: str, pdf_batch_pages
             catalog = []
 
             def visit(outline, level=1):
+                child_level = level
                 for item in outline:
                     if isinstance(item, list):
-                        visit(item, level + 1)
-                    else:
-                        page = reader.get_destination_page_number(item) + 1
-                        if page > 0:
-                            catalog.append({'title': str(item.title), 'level': level, 'page_start': page, 'origin': 'native_outline'})
+                        visit(item, child_level)
+                        continue
+                    # A bookmark may group other bookmarks without pointing to a page.
+                    index = reader.get_destination_page_number(item)
+                    child_level = level
+                    if index is not None and 0 <= index < count:
+                        catalog.append({"title": str(item.title), "level": level, "page_start": index+1, "origin": "native_outline"})
+                        child_level = level+1
             visit(reader.outline)
             return AdaptedSource(parts, 'pdf', catalog)
         except GoogleSourceError:

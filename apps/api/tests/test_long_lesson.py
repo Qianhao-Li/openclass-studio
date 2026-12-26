@@ -5,7 +5,7 @@ import pytest
 def test_repeated_citation_labels_preserve_each_distinct_source_and_old_document():
     from copy import deepcopy
     from openclass_core.services.rich_document import build_document
-    from openclass_core.services.teaching_agent.classroom_board import _extend
+    from openclass_core.services.teaching_agent.classroom_board import _insertions
     from openclass_core.services.board_citations import validate_board_citation_pairs
 
     base = build_document(title="Reference",content_text="Old.[^1]\n\n[^1]: Old, p. 3")
@@ -13,14 +13,18 @@ def test_repeated_citation_labels_preserve_each_distinct_source_and_old_document
     saved = base
     for i in [1,2]:
         part = build_document(title="Read",content_text=f"Part {i}.[^1]\n\n[^1]: Journal, p. {i}")
-        saved = _extend(saved, part.content_json["content"])
+        saved = _insertions(saved, [("", part.content_json["content"])], bound=False)
         assert validate_board_citation_pairs(saved.content_text) is None
         assert all(saved.content_html.count('id="openclass-ref-'+str(k)+'"')==1 for k in range(1,i+2))
         for k in range(1,i+1):
             assert f"Part {k}.[^{k+1}]" in saved.content_text
             assert f"[^{k+1}]: Journal, p. {k}" in saved.content_text
     assert base.content_json == original
-    assert saved.content_json['content'][:len(original['content'])] == original['content']
+    # New body paragraphs precede the existing endnotes. Both old nodes survive intact.
+    blocks = saved.content_json["content"]
+    assert [b["type"] for b in blocks] == ["paragraph"] * 3 + ["citationReference"] * 3
+    assert [blocks[0], blocks[3]] == original["content"]
+    assert saved.content_text.index("Part 1.") < saved.content_text.index("Part 2.") < saved.content_text.index("[^1]:")
 
 
 @pytest.mark.parametrize("graphic", [

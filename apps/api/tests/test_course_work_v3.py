@@ -144,3 +144,47 @@ def test_full_course_proposal_and_confirmation(pair,monkeypatch):
     after=_scope(pair)[1]
     assert all("12" in current_branch_document(after,k).content_text for k in after.package.lesson_order)
     assert [len(after.package.lessons[k].node_order) for k in after.package.lesson_order]==[4,2]
+
+
+def test_receipt_cleanup_skips_bodies_at_capacity_and_keeps_newest_completions(monkeypatch):
+    from contextlib import closing
+    import sqlite3
+    from openclass_core.services import course_store as store
+
+    monkeypatch.setattr(store, "_CHAT_INPUT_EVENT_RETENTION_PER_USER", 2)
+    prefix = store._chat_input_event_user_prefix("one")
+    other = store._chat_input_event_user_prefix("two")
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("CREATE TABLE workspace_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+
+        def insert(key, stamp):
+            value = json.dumps(dict(version=1, state="completed", completed_at=stamp, response={"body": "text"}))
+            db.execute("INSERT INTO workspace_settings VALUES (?, ?)", (key, value))
+
+        insert(prefix+"c", "2026-12-26")
+        insert(prefix+"b", "2026-12-26")
+        insert(other+"z", "2026-12-01")
+        reads = []
+
+        def trace(action, table, column, *_):
+            if action == sqlite3.SQLITE_READ and table == "workspace_settings":
+                reads.append(column)
+            return sqlite3.SQLITE_OK
+
+        db.set_authorizer(trace)
+        store._prune_completed_chat_input_events(db, owner_user_id="one")
+        db.set_authorizer(None)
+        assert "value" not in reads
+
+        insert(prefix+"a", "2026-12-27")
+        insert(prefix+"d", "2026-12-01")
+        db.executemany("INSERT INTO workspace_settings VALUES (?, ?)", [
+            (prefix+"e", '{"version":1,"state":"running"}'),
+            (prefix+"f", '{'),
+            (prefix+"g", '{"version":2,"state":"completed"}'),
+        ])
+        store._prune_completed_chat_input_events(db, owner_user_id="one")
+        assert {row["key"] for row in db.execute("SELECT key FROM workspace_settings")} == {
+            other+"z", prefix+"a", prefix+"c", prefix+"e", prefix+"f", prefix+"g",
+        }

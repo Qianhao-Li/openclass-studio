@@ -46,3 +46,46 @@ def test_oversized_pdf_page_fails_before_native_bitmap_allocation(monkeypatch):
     with pdf.open(stream=output.getvalue(),filetype='pdf') as document:
         monkeypatch.setattr(document[0]._page,'render',lambda **_:pytest.fail('The oversized page must not allocate a native bitmap'))
         with pytest.raises(ValueError,match='rendering budget'):document[0].get_pixmap()
+
+
+def test_pdf_navigation_without_destination_preserves_pages_and_valid_children():
+    from pypdf import PdfWriter
+    from openclass_core.services.google_sources.adapters import adapt_source
+    writer = PdfWriter()
+    for _ in range(3):
+        writer.add_blank_page(220, 310)
+    parent = writer.add_outline_item("group", None)
+    writer.add_outline_item("intro", 0, parent=parent)
+    part = writer.add_outline_item("method", 1)
+    writer.add_outline_item("example", 2, parent=part)
+    stream = io.BytesIO()
+    writer.write(stream)
+    raw = stream.getvalue()
+    adapted = adapt_source(raw, "book.pdf", "application/pdf")
+    assert len(adapted.parts) == 1 and adapted.parts[0].content == raw and adapted.parts[0].page_count == 3
+    assert [(x["title"],x["page_start"],x["level"]) for x in adapted.catalog] == [
+        ("intro",1,1), ("method",2,1), ("example",3,2)]
+
+
+def test_basic_pdf_scan_identifies_graphics_without_decoding_images(tmp_path, monkeypatch):
+    from reportlab.lib.utils import ImageReader
+    from openclass_core.services.source_basic_pdf import extract_pdf_units
+
+    path = tmp_path / "mixed.pdf"
+    canvas = Canvas(str(path), pagesize=(300, 200))
+    canvas.drawString(20, 150, "Text only")
+    canvas.showPage()
+    canvas.drawImage(ImageReader(Image.new("RGB", (16, 16), "red")), 48, 30)
+    canvas.showPage()
+    canvas.line(30, 40, 140, 120)
+    canvas.showPage()
+    canvas.showPage()
+    canvas.save()
+
+    def no_decode(*args, **kwargs):
+        pytest.fail("The page object list already carries image and drawing flags")
+
+    monkeypatch.setattr(pdf.Page, "get_images", no_decode)
+    units, _, _ = extract_pdf_units(path, lambda: False)
+    flags = {r["start"]: r["metadata"]["requires_original_image"] for _, r in units}
+    assert flags == {1: False, 2: True, 3: True, 4: False}

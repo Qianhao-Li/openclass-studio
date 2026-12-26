@@ -2,6 +2,10 @@
 
 Keep the local launcher, course storage, and optional model authorization working in fresh and existing Studio installations. Use a separate data directory when testing persistence.
 
+## Expected outcomes and redesign
+
+Before implementation, state what users should gain, the baseline, what must survive, the cost and how to undo the change. Compare keeping, removing, reusing and building. For each capability and meaningful stage, give evidence from the same scenario, including save and reopen, recovery and maintenance costs. Score 0 for failure or regression, 1 for partial delivery, 2 for a demonstrated result. Label missing evidence unverified. Never average away a critical failure. Identify the failed assumption, keep what works, remove or redesign the rest and retest the original case and counterexamples until the goal is met. Stop when further complexity has no proportionate benefit. Keep this review in development, outside teaching requests.
+
 ## Version history and workspace cleanup
 
 Use GitHub commits, pull requests and tags for OpenClass and Studio history, including source, lockfiles, build scripts and developer instructions. Restore by verified commit. Keep only the main checkout and active workspaces locally. Never archive old releases as project copies, worktrees, build folders or zip files on developer machines or servers.
