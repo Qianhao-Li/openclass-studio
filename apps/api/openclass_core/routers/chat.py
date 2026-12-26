@@ -290,3 +290,9 @@ def stream_chat_status_on_lesson(lesson_id: str, session_id: str=Query(min_lengt
                     and payload.get("board_validation")):
                 return {"status": "failed", "message": row["error"], "board_validation": payload["board_validation"]}
     return {"status": "finished"}
+
+
+@router.get("/api/lessons/{lesson_id}/paused-lesson-text")
+def paused_lesson_text(lesson_id: str, user: UserView = Depends(current_user)):
+    from openclass_core.services.teaching_agent.checkpoints import paused_text
+    return paused_text(user.id, lesson_id)

@@ -44,6 +44,39 @@ class BoardValidationError(RidocV3Error):
                 "draft": self.draft.model_dump(mode="json"), "issues": [asdict(issue) for issue in self.issues]}
 
 
+def _literal_math(block, problems, note):
+    """Preserve the source of a failed formula, including its valid neighbours."""
+    from copy import deepcopy
+    from openclass_core.services.board_formula_review import walk
+
+    invalid = {p.excerpt for p in problems if p.code == "formula_render" and p.excerpt}
+    raw = any(p.code == "visible_latex" for p in problems)
+    if not (invalid or raw):
+        return None
+    result = deepcopy(block)
+    changed = False
+    for _, node in list(walk(result)):
+        kind = node.get("type")
+        attrs = node.get("attrs") or {}
+        if kind in ("inlineMath", "blockMath") and (attrs.get("latex") or "")[:320] in invalid:
+            literal = {"type": "text", "marks": [{"type": "code"}], "text": attrs["latex"]}
+            node.clear()
+            if kind == "blockMath":
+                node.update(type="paragraph", attrs={k:v for k,v in attrs.items() if k!="latex"}, content=[literal])
+            else:
+                node.update(literal)
+        elif raw and kind == "text" and likely_visible_latex(node["text"]) and not node.get("marks"):
+            node["marks"] = [{"type":"code"}]
+        else:
+            continue
+        changed = True
+    if not changed:
+        return None
+    if result["type"] in ("paragraph", "heading"):
+        result["content"].append({"type": "text", "text": " (" + note + ")"})
+    return result
+
+
 def _recover_generated_blocks(before, draft, issues):
     from openclass_core.services.board_generation_feedback import current_board_repairs
     from openclass_core.services.interface_locale import current_interface_locale
@@ -59,13 +92,18 @@ def _recover_generated_blocks(before, draft, issues):
     if not targets or any(issue.block not in targets and issue.code != "missing_projection" for issue in issues):
         return None
     roots = _roots(draft)
-    if len(targets) == len(roots):
-        return None
     prior = {_block_id(block): block for block in _roots(before) if _block_id(block)}
     note = {"zh-CN": "此处内容待核对。", "fr": "Passage à vérifier."}.get(
         current_interface_locale(), "This passage is awaiting review.")
     nodes = list(roots)
     for index in targets:
+        local = [i for i in issues if i.block == index]
+        literal = _literal_math(roots[index], local, note)
+        if literal is not None:
+            nodes[index] = literal
+            continue
+        if len(targets) == len(roots):
+            return None
         identity = _block_id(roots[index])
         # Older unlabelled blocks may also have an unambiguous predecessor.
         original = prior.get(identity)

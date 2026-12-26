@@ -113,6 +113,8 @@ that need the results. Do not repeat successful reads. Submit the final answer l
     observations = []
 
     def predict(events):
+        if getattr(work, "sources", None):
+            work.sources.check()
         observations.extend(events)
         payload.update(work.context, observations=observations[-tool_calls():])
         if work.version != payload["version"]:
