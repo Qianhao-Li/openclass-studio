@@ -1194,19 +1194,22 @@ def _store_timestamp() -> str:
     return datetime.now().astimezone().isoformat()
 
 def _prune_completed_chat_input_events(conn: sqlite3.Connection, *, owner_user_id: str) -> None:
-    prefix = _chat_input_event_user_prefix(owner_user_id)
-    rows = conn.execute('SELECT key, value FROM workspace_settings WHERE key LIKE ?', (f'{prefix}%',)).fetchall()
-    completed: list[tuple[str, str]] = []
-    for row in rows:
-        try:
-            record = _chat_input_event_record(row['value'])
-        except (RuntimeError, json.JSONDecodeError, TypeError):
-            continue
-        if record.get('state') == 'completed':
-            completed.append((str(record.get('completed_at') or ''), str(row['key'])))
-    completed.sort(reverse=True)
-    for _completed_at, setting_key in completed[_CHAT_INPUT_EVENT_RETENTION_PER_USER:]:
-        conn.execute('DELETE FROM workspace_settings WHERE key = ?', (setting_key,))
+    # The existing key index can prove there's nothing to prune without reading any replies.
+    scope = (_chat_input_event_user_prefix(owner_user_id) + "*", _CHAT_INPUT_EVENT_RETENTION_PER_USER)
+    if conn.execute("SELECT 1 FROM workspace_settings WHERE key GLOB ? LIMIT 1 OFFSET ?", scope).fetchone() is None:
+        return
+    conn.execute(
+        """DELETE FROM workspace_settings WHERE key IN (
+               SELECT key FROM workspace_settings
+               WHERE key GLOB ? AND CASE WHEN json_valid(value) THEN
+                   json_extract(value, '$.version') = 1 AND json_extract(value, '$.state') = 'completed'
+               END
+               ORDER BY COALESCE(json_extract(value, '$.completed_at'), '') DESC, key DESC
+               LIMIT -1 OFFSET ?
+           )""",
+        scope,
+    )
+
 
 def _table_exists(conn: sqlite3.Connection, table: str) -> bool:
     row = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
