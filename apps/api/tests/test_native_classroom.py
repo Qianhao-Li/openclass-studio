@@ -158,7 +158,7 @@ def test_ambiguous_edit_keeps_original(classroom):
 @pytest.fixture(autouse=True)
 def local_preferences(monkeypatch):
     from openclass_core.services.teaching_agent import native_sources
-    monkeypatch.setattr(native_sources, "auto_source_retrieval_enabled", lambda owner: False)
+    monkeypatch.setattr(native_sources, "auto_source_retrieval_enabled", lambda owner, database_path=None: False)
 
 
 def test_pi_issues_distinct_tools_in_one_reply(classroom):
