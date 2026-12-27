@@ -1,0 +1,124 @@
+# OpenClass Studio
+
+OpenClass Studio is a local workspace for learning and teaching. Discuss a lesson with an AI, edit the board and reopen earlier versions of your work. Keep your courses on your computer or share them as RIDOC files.
+
+This repository contains the public source release. [Download the source](https://github.com/Qianhao-Li/openclass-studio/archive/refs/heads/main.zip) or clone the repository, then follow the [local setup instructions](#run-locally).
+
+Studio reads RIDOC 3.8 courses with independent History changes, named chart series and cross-table calculations. Editing a source cell updates its declared dependents in calculation order. Pending reviews show the affected explanation or question and the current readings; each confirmation binds to those readings. Earlier RIDOC courses remain readable.
+
+## Learning memory
+
+Open the account menu and choose **Learning memory**. Cross-lesson teaching and collecting
+statements from new conversations are independent opt-ins. You can pause this lesson,
+check the recent references, edit or forget a note, and review your earlier messages before
+submitting them to the selected model. Memory is stored on this device, separately from
+RIDOC. Check the visible lesson and answers before sharing. Forgetting a note keeps its
+original conversation. Practice history has separate controls.
+
+## Course references and branches
+
+In the chat composer, a selected passage or History node can be a quotation, a premise or a replacement. Expand **Course references** under a reply to see its sources and board versions. A missing or changed source is marked unavailable. Saved pointers use the original text version and Unicode range, so they continue to identify the selected passage after reordering and transfer.
+
+Studio restores the selected Lesson path, keeps original question context and the current board distinct, and reads relevant passages from that path. Long conversations are summarized with the selected model connection. Verified prefix summaries stay in local runtime storage. Reading and inspecting an imported course works offline.
+
+## Run locally
+
+Follow a review-course link to practise from saved passages, assess an answer, search earlier learning or open a new review course for the same goals. Practice is private to this local profile. Saved-passage recall works offline; new AI questions use the selected model connection.
+
+For local semantic history search, install `npm ci --prefix integrations/anythingllm` and set `OPENCLASS_STUDIO_LEARNER_EMBEDDING_DIR` to an absolute directory containing the tokenizer and quantized ONNX weights from [multilingual E5 small](https://huggingface.co/MintplexLabs/multilingual-e5-small/tree/4fd851a90ba06323d9428739c08ff91b09a1bfbe). The local search worker makes no network inference calls.
+
+Install Node.js 22.19+ and Python 3.13+. On Windows, run the backend in WSL2 and
+open the local Studio URL in your Windows browser.
+
+```sh
+npm run studio:setup
+npm run studio
+```
+
+After updating a checkout, run `npm run studio:setup` to refresh its dependencies.
+Setup installs Chromium for layout checks. The editor preserves formula source even when an expression cannot be displayed.
+For development, run `npm run studio -- --dev`.
+The launcher opens http://127.0.0.1:3510/studio. It never registers a platform
+account or reads a platform `.env`. Data persists outside the source checkout:
+`~/Library/Application Support/OpenClass Studio` on macOS and
+`~/.local/share/openclass-studio` on Linux/WSL2. Set
+`OPENCLASS_STUDIO_DATA_DIR` to choose another persistent directory.
+
+Editing, saving, importing, exporting and replaying complete RIDOC courses work
+without a platform account or internet connection after installation. Cloud AI
+requires an internet connection and a supported personal model account or API key.
+Personal credentials stay on the device. Platform connection is optional and does
+not change ownership of local courses or authorize automatic uploads.
+
+To restore a deleted course, open the avatar menu and choose **Courses on this
+device** → **Recently deleted**. Studio keeps deleted courses locally for 30 days.
+Check the title and deletion date, then select **Restore and open**. Studio saves
+the current board first. If the file changed since the list was loaded, refresh
+the list and review the entry before trying again.
+
+Studio opens RIDOC 3.0–3.8 courses, including Board visualizations and the
+resources needed to replay them offline. The Board can copy the current reading
+from an interactive figure, plot supported selected equations locally, and
+export a self-contained HTML view. Select an equation and choose **Plot formula**
+in the Board toolbar. See the
+[public course specification](https://github.com/Qianhao-Li/agent-package-spec/blob/main/profiles/openclass.lesson/ridoc-v3-mapping.md).
+
+When creating a Board from reference pages, Studio can reproduce a verified figure as a flowchart,
+mind map, spatial diagram, data chart or editable table. The selected model checks the proposed
+labels, values and relationships against the original pixels. Pictures that require the original
+appearance remain as verified crops. Both representations travel with the local course.
+
+To use your OpenClass account credits, open the avatar menu and choose **Sign in
+to OpenClass**. The official site opens in another tab. Sign in with a login method
+already linked to your account, compare the device code, and approve the connection.
+Return to Studio and choose a model marked **Platform quota**. The account and
+available credits appear in the connection panel. Available quota models come from
+the official service and require verifiable usage for wallet settlement.
+
+**Disconnect platform** revokes this device's authorization. You can also revoke
+authorized devices on the official `/studio-connect` page. Local courses remain
+saved on the device after signing out.
+
+To enable the preserved AnythingLLM source adapter, install its pinned optional
+dependencies with `npm ci --prefix integrations/anythingllm`, then launch with
+`OPENCLASS_STUDIO_SOURCE_PROCESSOR=anythingllm npm run studio`. Originals and
+derived objects remain in this profile's local source storage. Native ordinary
+reading does not require this adapter. Cloud enhancement is a separate capability.
+
+Bounded source tools cannot run general shell commands. Native source shell
+inspection requires an isolated runner supplied and verified by its host; this
+release fails explicitly when that runner is unavailable. It never falls back
+to running those commands on the host.
+
+## Shared packages
+
+`@openclass/studio` exports the Studio React components, host contracts and styles.
+It ships TypeScript sources for a Next.js host using `transpilePackages`.
+`openclass-core` provides the Python course engine and local ASGI entrypoint.
+Platform accounts, billing, repository permissions and distribution services are
+provided by the host through explicit interfaces.
+
+## License and course content
+
+OpenClass-authored code is MIT licensed. Dependencies retain their own licenses;
+see THIRD_PARTY_NOTICES.md. The code license does not determine the license of
+users' courses, sources or other content. Names and logos do not grant permission
+to impersonate the official OpenClass service.
+
+## Check your installation
+
+Run `npm run verify` to check package boundaries, the launcher, frontend and course engine. Run `npm run test:e2e` for the browser scenarios.
+
+## Course investigation and revision
+
+In a saved multi-lesson course, ask for a comparison across lessons or send `/course` followed by the question. Use `/course-edit` followed by the requested corrections for a reviewable preview of supported text and formula changes. Confirm with the displayed `/apply` command or use `/discard`. If the course changes, request a fresh preview. Batch edits never span separate course packages. Local operation uses the selected model with structured decisions and the existing RIDOC save boundary. Model access remains optional. Temporary draft checkpoints are scoped to the course and expire after 24 hours.
+
+## 课程节点记忆与前提复核
+
+重新生成按所选问答在当前学习路径上的位置截取前文，旧答案和后面的问答留在原路径。回读会区分生成时的前文、当前顺序及文档版本。打开回答下的「课程依据」可以查看出处、定位本路径上的原文。选择聊天片段时可以指定「引用」「作为前提」或「替代原结论」。替代关系涉及已使用的同一范围时，使用该前提的结论及间接依赖它的推导会提示复核。原答案会保留。单纯引用或检索不会建立推导依赖。
+
+回读仅在获准的课节和路径内按编号、轮次、记录日期和用词查找。已准备本地向量模型 multilingual-e5-small 时可以补充语义候选，模型不可用时沿用文字检索。跨分支只交付本轮明确选择的片段。历史板书交给获准的板书角色。本课的历史和学习目标分开保存。继承的其他作者发言标成课程材料，未知来源不作为当前学生的自述。在已有课节绑定的复习目标按分支隔离，单独创建的复习课程保留原有共享大纲。旧课程无需迁移。
+
+### 课堂记录
+
+工作台在一次对话结束时保存真实问题和最终回答。一次回复可以讲多道题、改动板书多处，只有板书实际改变时才追加一次文档记录。中途的工具结果不会生成问答。现有课程的历史、分支和手动编辑继续可用。

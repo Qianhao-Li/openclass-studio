@@ -1,0 +1,11 @@
+:root{font-family:system-ui,sans-serif;color:#172b3a;background:#fff;color-scheme:light}
+*{box-sizing:border-box}body{margin:0}main{padding:16px;max-width:1100px;margin:auto}h2{font-size:18px;margin:0 0 12px}
+#oc-scene{min-height:220px;position:relative;overflow:hidden;border:1px solid #dce4e9;border-radius:10px}
+#oc-scene canvas,#oc-scene svg{display:block;max-width:100%}#oc-controls{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
+label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}button,select,input{font:inherit}
+button,select{padding:6px 10px;background:#f2f6fa;border:1px solid #bccbd8;border-radius:6px}
+button{cursor:pointer}input[type=range]{accent-color:#2466ce;min-width:130px}
+#oc-timeline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#oc-timeline input{flex:1}
+#oc-status,details{font-size:12px;color:#52687b}#oc-status[data-error]{color:#b42318}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #2466ce;outline-offset:3px}
+@media(max-width:480px){main{padding:10px}#oc-scene{min-height:180px}label{width:100%}}

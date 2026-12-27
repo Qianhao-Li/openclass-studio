@@ -1,0 +1,86 @@
+.timeline {
+  scroll-margin-block: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.summary, .step {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.summary {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 32px;
+  padding-block: 6px;
+  border-radius: 5px;
+  list-style: none;
+}
+.summary::-webkit-details-marker { display: none; }
+summary.summary { cursor: pointer; }
+summary.summary:hover { color: color-mix(in srgb, var(--muted) 70%, var(--foreground)); }
+summary.summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.summary svg, .step svg {
+  flex: none;
+  align-self: flex-start;
+  margin-top: .22em;
+  stroke-width: 1.65;
+}
+
+.summary .arrow { margin-inline-start: -3px; }
+.timeline[open] > .summary .arrow { transform: rotate(90deg); }
+
+.body {
+  margin: 5px 0 4px 7px;
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--border);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.steps {
+  max-height: min(44dvh, 25rem);
+  overflow-y: auto;
+  display: grid;
+  gap: 10px;
+  padding-block: 2px;
+}
+.problem { color: light-dark(#a15308, #fbbf75); }
+.current { color: var(--foreground); }
+.note { font-size: 11px; line-height: 1.65; margin-block-start: 6px; }
+.aux { margin-inline-start: auto; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.compact { font-size: 12px; }
+.compact .summary { width: 100%; }
+.compact .body { padding-inline-start: 12px; }
+
+@media (pointer: coarse) {
+  summary.summary { min-height: 44px; padding-block: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arrow { transition: transform 160ms ease; }
+  .timeline[open] > .body { animation: reveal 150ms ease-out; }
+  @supports (background-clip: text) {
+    @media (forced-colors: none) {
+      .shimmer {
+        background: linear-gradient(105deg, currentColor 38%, var(--foreground) 50%, currentColor 62%) 100% 50% / 250% 100%;
+        background-clip: text;
+        -webkit-text-fill-color: transparent;
+        animation: sweep 2.1s linear infinite;
+      }
+    }
+  }
+}
+@keyframes reveal {
+  from { opacity: 0; transform: translateY(-3px); }
+}
+@keyframes sweep {
+  to { background-position: 0% 50%; }
+}
