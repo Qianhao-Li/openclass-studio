@@ -1,0 +1,286 @@
+.lab {
+  min-height: 100dvh;
+  color: #21303c;
+  background: #f5f7f8;
+  font:
+    15px/1.6 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    sans-serif;
+  color-scheme: light;
+  overflow-wrap: anywhere;
+}
+.lab header,
+.lab main {
+  max-width: 1210px;
+  margin: auto;
+  padding: 0 36px;
+}
+.lab header {
+  display: flex;
+  gap: 19px;
+  align-items: center;
+  height: 78px;
+  border-block-end: 1px solid #dbe3e7;
+}
+.lab a,
+.lab button,
+.editor summary,
+.toolbar span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+  font: inherit;
+}
+.lab button {
+  border: none;
+  background: none;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 14px;
+}
+.lab button:not(:disabled):hover,
+.lab summary:hover {
+  background: #ecf3f2;
+}
+.lab button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.lab :is(a, button, summary, textarea):focus-visible {
+  outline: 2px solid #096f67;
+  outline-offset: 1px;
+}
+.lab .brand {
+  font-size: 20px;
+  letter-spacing: -0.5px;
+  font-weight: 730;
+}
+.brand svg {
+  color: #0e7964;
+}
+.lab header > span {
+  border-inline-start: 1px solid #ccd7da;
+  padding-inline-start: 19px;
+  color: #54636b;
+}
+.lab .studio {
+  color: #0a6c5b;
+  margin-inline-start: auto;
+  font-size: 14px;
+  font-weight: 600;
+}
+.lab main {
+  display: grid;
+  grid-template-columns: minmax(226px, 260px) minmax(0, 1fr);
+  gap: clamp(24px, 5vw, 68px);
+  padding-block: 34px 64px;
+}
+.lab aside h1 {
+  font-size: 23px;
+  letter-spacing: -0.4px;
+  font-weight: 660;
+  margin: 0 0 18px 6px;
+}
+.lab nav {
+  display: grid;
+  gap: 4px;
+}
+.lab nav button {
+  padding: 10px 14px;
+  text-align: left;
+  font-weight: 540;
+  font-size: 15px;
+  gap: 14px;
+  line-height: 1.5;
+}
+.lab nav button span {
+  font:
+    12px ui-monospace,
+    monospace;
+  color: #667681;
+}
+.lab nav button svg {
+  margin-inline-start: auto;
+  opacity: 0;
+}
+.lab nav button[aria-pressed="true"] {
+  background: #e1efeb;
+  color: #096650;
+  font-weight: 650;
+}
+.lab nav button[aria-pressed="true"] svg {
+  opacity: 1;
+}
+.lab aside p,
+.editor p {
+  font-size: 13px;
+  color: #586977;
+  margin: 19px 8px 0;
+  line-height: 1.8;
+}
+.lab aside p {
+  padding-top: 18px;
+  border-top: 1px solid #dce5e8;
+}
+.work {
+  min-width: 0;
+}
+.paper,
+.editor {
+  background: #fff;
+  border: 1px solid #dce4e7;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px #21383304;
+}
+.toolbar,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.toolbar {
+  border-bottom: 1px solid #e8edee;
+  padding: 11px 19px;
+  color: #516271;
+}
+.toolbar span {
+  margin-inline-end: auto;
+  color: #176654;
+  font-size: 13px;
+  cursor: default;
+}
+.toolbar i {
+  background: #198269;
+  border-radius: 50%;
+  width: 7px;
+  height: 7px;
+}
+.preview {
+  padding: clamp(18px, 3.3vw, 44px);
+  min-height: 300px;
+}
+.preview :global(.bp) {
+  font-size: 16px;
+}
+.preview :global(.bp-heading) {
+  font-size: 1.25em;
+}
+.editor {
+  margin-top: 18px;
+}
+.editor summary {
+  padding: 15px 21px;
+  font-weight: 600;
+}
+.editor summary svg:last-child {
+  margin-inline-start: auto;
+}
+.editor[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.editor p {
+  margin: 0 21px 12px;
+}
+.editor textarea {
+  width: calc(100% - 40px);
+  margin: 0 20px;
+  min-height: 350px;
+  background: #f7f9fa;
+  color: #243a4b;
+  border: 1px solid #cedce2;
+  border-radius: 9px;
+  padding: 14px 16px;
+  font:
+    13px/1.55 ui-monospace,
+    monospace;
+  tab-size: 2;
+  resize: vertical;
+}
+.error {
+  color: #a52b31;
+  margin: 10px 20px;
+  font-size: 13px;
+  white-space: pre-line;
+}
+.actions {
+  justify-content: end;
+  padding: 10px 20px 18px;
+}
+.actions button {
+  border: 1px solid #d5dfe2;
+}
+.actions button:last-child:not(:disabled) {
+  color: white;
+  background: #0a735f;
+  border-color: transparent;
+}
+@media (max-width: 760px) {
+  .lab header,
+  .lab main {
+    padding-inline: 15px;
+  }
+  .lab header {
+    height: 62px;
+  }
+  .lab header > span {
+    display: none;
+  }
+  .lab .brand {
+    font-size: 18px;
+  }
+  .lab main {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    padding-top: 16px;
+  }
+  .lab nav {
+    display: flex;
+    overflow: auto;
+    padding-bottom: 5px;
+  }
+  .lab nav button {
+    white-space: nowrap;
+    flex: none;
+    padding: 7px 11px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .lab nav button svg {
+    display: none;
+  }
+  .lab aside h1 {
+    font-size: 20px;
+    margin-bottom: 8px;
+  }
+  .lab aside p {
+    border: 0;
+    margin: 5px 4px;
+    padding: 0;
+  }
+  .toolbar {
+    padding: 8px;
+    gap: 1px;
+    justify-content: space-between;
+  }
+  .toolbar button {
+    font-size: 13px;
+    padding: 7px 6px;
+  }
+  .toolbar span {
+    margin-inline-start: 6px;
+  }
+  .preview {
+    padding: 13px;
+    min-height: 230px;
+  }
+  .preview :global(.bp) {
+    font-size: 14px;
+  }
+}
