@@ -202,6 +202,7 @@ export function LocalStudioControls({ onNavigate, prepareRestore, lesson, model 
             <button type="button" disabled={busy} className="rounded-lg bg-stone-900 px-4 py-2 text-white" onClick={() => void run(async () => openCourse(await api.generateLesson({ startBlank: true })))}>{zh ? "新建课程" : "New course"}</button>
             <button type="button" disabled={busy} className="rounded-lg border px-4 py-2" onClick={() => upload.current?.click()}>{zh ? "导入 RIDOC" : "Import RIDOC"}</button>
             <button type="button" disabled={busy} className="rounded-lg border px-4 py-2" onClick={() => showPanel("deleted")}>{zh ? "最近删除" : "Recently deleted"}</button>
+            <a href="/visual-lab" target="_blank" rel="noopener" className="rounded-lg border px-4 py-2">{zh ? "交互板书示例 ↗" : "Interactive examples ↗"}</a>
             <input ref={upload} type="file" accept=".ridoc" className="hidden" aria-label="Import RIDOC file" onChange={event => { const file = event.target.files?.[0]; if (file) void run(async () => openCourse(await api.importRidoc(file))); event.target.value = ""; }} />
           </div>
           <div className="space-y-2">{workspace?.packages.flatMap(course => course.lessons.map(lesson => <button key={`${course.id}:${lesson.id}`} disabled={busy} className="block w-full rounded-xl border p-3 text-left hover:bg-stone-50" onClick={() => void run(() => openCourse({ active_lesson_id: lesson.id }))}>{lesson.title}</button>))}</div>

@@ -1,0 +1,59 @@
+.oc-composition {
+  background: var(--bp-card);
+  text-align: start;
+  padding: 4px;
+  line-height: 1.55;
+  font-weight: 400;
+}
+.oc-composition .bp-heading {
+  color: var(--bp-ink);
+}
+.oc-composition .bp-formula .katex {
+  font-size: 1.13em;
+}
+.oc-composition .bp-rail {
+  max-width: 100%;
+}
+.oc-composition .bp-track:has(.bp-tick > span:not(:empty)) {
+  margin: 0 14px 22px;
+}
+.oc-composition .bp-plane {
+  margin-inline: auto;
+  max-height: 540px;
+}
+.oc-composition .bp-box {
+  max-width: 100%;
+}
+.oc-composition .bp-choice label {
+  min-width: min-content;
+}
+.oc-composition .bp-choice label span {
+  line-height: 1.5;
+}
+.oc-composition .bp-spacer {
+  flex-shrink: 1;
+}
+.oc-composition .bp-flex:has(> .bp-plane) {
+  align-items: stretch;
+}
+.oc-composition .bp-grid > .bp-flex {
+  min-width: 0;
+}
+.oc-composition .bp-arc {
+  justify-self: center;
+}
+.oc-composition .bp-number {
+  white-space: normal;
+}
+.oc-composition .bp-note {
+  line-height: 1.5;
+}
+.oc-composition .bp-stripe {
+  padding-block: 5px;
+}
+.oc-composition .bp-matrix table {
+  min-width: max-content;
+}
+.oc-composition .bp-text {
+  line-height: 1.6;
+}

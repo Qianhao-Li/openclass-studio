@@ -2176,3 +2176,34 @@ test("marked derivatives and explicit code are displayed independently", async (
   await expect(page.locator("code")).toHaveText("$$x^2$$");
   await expect(page.locator("body")).toContainText("Price $14 or $20.");
 });
+test("interactive board examples keep live controls while appending content", async ({page}) => {
+  await page.goto("/visual-lab?example=curve");
+  const plot = page.locator("[data-composition=curve]");
+  const slider = plot.getByRole("slider");
+  await expect(slider).toHaveValue("1");
+  await slider.press("Home");
+  await page.getByRole("button", {name: "Append note"}).click();
+  await expect(plot).toContainText("Note added");
+  await expect(slider).toHaveValue("-2");
+  await page.locator("[data-example=routes]").click();
+  await page.getByText("Normal", {exact: true}).click();
+  await expect(page.locator("[data-composition=routes] svg text").filter({hasText:"×"})).toHaveCount(0);
+});
+
+test("import a web energy composition and replay it offline after reopening", async ({page, context}) => {
+  const file = process.env.OPENCLASS_COMPOSITION_EVIDENCE;
+  test.skip(!file, "Run with the synthetic board exported from the web editor");
+  await context.route("**/*", r => ["127.0.0.1","localhost"].includes(new URL(r.request().url()).hostname)
+    ? r.continue() : r.abort());
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await page.getByLabel("Import RIDOC file").setInputFiles(file!);
+  const view = page.locator('.ProseMirror [data-type=interactive-visual-block]').first().frameLocator("iframe").frameLocator("iframe");
+  const slider = view.getByRole("slider", {name:"Mass"});
+  await expect(slider).toHaveValue("2");
+  await slider.press("End");
+  await expect(view.locator(".bp-metric")).toContainText("64");
+  await page.reload();
+  await expect(slider).toHaveValue("2");
+  await expect(view.locator(".bp-metric")).toContainText("16");
+});
