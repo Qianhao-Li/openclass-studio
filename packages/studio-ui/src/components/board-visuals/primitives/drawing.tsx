@@ -198,13 +198,16 @@ export function Node({
   radius?: number;
   label: string;
 }) {
+  const lines = label.split("\n");
   return (
     <Group at={at}>
       <Circle at={[0, 0]} r={radius} color={color} fill={color} alpha={0.14} />
       <Circle at={[0, 0]} r={radius} color={color} weight={1.5} />
-      <Annotation at={[0, 0]} color={color}>
-        {label}
-      </Annotation>
+      {lines.map((line, i) => (
+        <Annotation key={i} at={[0, (i - (lines.length - 1) / 2) * 15]} color={color}>
+          {line}
+        </Annotation>
+      ))}
     </Group>
   );
 }

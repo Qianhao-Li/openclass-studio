@@ -149,10 +149,13 @@ const citationJumpKey = new PluginKey<number | null>("citationJump");
 function citationJumpPlugin() {
   let frame: number | undefined;
   let highlight: number | undefined;
+  let tracking: AbortController | undefined;
 
   function cancelJump() {
     if (frame !== undefined) window.cancelAnimationFrame(frame);
     window.clearTimeout(highlight);
+    tracking?.abort();
+    tracking = undefined;
   }
 
   function jumpToReference(view: EditorView, label: string) {
@@ -160,21 +163,34 @@ function citationJumpPlugin() {
     if (target === null) return false;
     cancelJump();
     view.dispatch(expandCitationReferenceGroup(view.state, target).setMeta(citationJumpKey, target));
-    // Expanding a group grows the sheet. Let useBoardZoom's ResizeObserver
-    // update its scroll range before the browser clamps the destination.
-    frame = window.requestAnimationFrame(() => {
-      frame = window.requestAnimationFrame(() => {
-        if (view.isDestroyed) return;
-        const pos = citationJumpKey.getState(view.state);
-        if (pos == null || view.state.doc.nodeAt(pos)?.type.name !== "citationReference") return;
-        const element = view.nodeDOM(pos);
-        if (!(element instanceof HTMLElement)) return;
-        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-          element.closest(".profile-shell--reduce-motion");
-        element.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "center" });
-      });
+    // Lazy figures above the reference can grow after the initial scroll.
+    // Follow the mapped target only during the highlight, until the user takes over.
+    const activity = tracking = new AbortController();
+    const stop = () => activity.abort();
+    const { signal } = activity;
+    for (const event of ["wheel", "touchstart", "pointerdown", "keydown", "beforeinput"])
+      window.addEventListener(event, stop, { capture: true, passive: true, signal });
+    let first = true;
+    function center() {
+      if (view.isDestroyed || signal.aborted) return;
+      const pos = citationJumpKey.getState(view.state);
+      if (pos == null || view.state.doc.nodeAt(pos)?.type.name !== "citationReference") return stop();
+      const element = view.nodeDOM(pos);
+      if (!(element instanceof HTMLElement) || citationLabel(element) !== label) return stop();
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+        element.closest(".profile-shell--reduce-motion");
+      element.scrollIntoView({ behavior: first && !reduced ? "smooth" : "instant", block: "center" });
+      first = false;
+    }
+    // Wait for the zoom container to update the sheet's scroll extent.
+    const resized = new ResizeObserver(() => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => { frame = window.requestAnimationFrame(center); });
     });
+    signal.addEventListener("abort", () => resized.disconnect(), { once: true });
+    resized.observe(view.dom);
     highlight = window.setTimeout(() => {
+      stop();
       if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(citationJumpKey, null).setMeta("addToHistory", false));
     }, HIGHLIGHT_DURATION_MS);
     return true;

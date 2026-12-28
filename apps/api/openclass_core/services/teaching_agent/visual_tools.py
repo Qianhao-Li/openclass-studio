@@ -95,6 +95,16 @@ def offer(work, illustration, *, experiments, native):
         + """
 For an authorized lesson, actively illustrate important observable relationships beside the relevant text,
 even when the user did not name a component. You can mix write and illustrate calls in reading order.
+When choosing each view, consider what the learner could change, what should visibly respond and what
+that would explain. If exploring a boundary, varying a parameter, revealing a construction or switching
+cases helps the learner discover the rule, build that interaction in the first illustration. Prefer one
+meaningful control over separate snapshots. Keep a clear static view for lookup or direct comparison.
+Preserve the given problem and its solution. Keep observations fixed; label hypothetical changes and
+make the original case easy to restore. Bind the visible effect and any changing readout to the same input.
+Use exact critical values when available. Keep labels clear of lines and legible on a narrow board.
+As you continue the explanation, if a concrete need to manipulate a just-drawn static figure emerges,
+you may read and revise that single figure in place within scope. No routine review pass. Keep a useful
+original if an optional enhancement fails; do not repeat it or escalate it to a custom experiment.
 For a single interactive figure, include the teaching point in markdown, then attach figure
 {title,purpose,description,engine:"json-render",payload_json:...} to illustrate. Don't output JSON in Markdown.
 For modifications read_board first and match a unique component_id. read_board(visual_id=...) gives its full

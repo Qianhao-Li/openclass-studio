@@ -21,6 +21,13 @@
   margin-inline: auto;
   max-height: 540px;
 }
+.oc-composition .bp-plane > text,
+.oc-composition .bp-plane > g:not([transform]) > text {
+  paint-order: stroke fill;
+  stroke: var(--bp-card);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
 .oc-composition .bp-box {
   max-width: 100%;
 }

@@ -4,6 +4,7 @@ import { z } from "zod/v4";
 import { compileCalculation } from "../math-expression";
 import { part, read, bind, row, stack } from "./builder";
 import { validateComposition } from "./validate";
+import { equationLabel, pointLabel } from "./plot-labels";
 
 const text = z.string().trim().min(1).max(200);
 const num = z.number().min(-1e9).max(1e9);
@@ -102,8 +103,8 @@ function plot(data: z.infer<typeof curve>, title: string): Spec {
   const children = ["heading", "formula", "plane"];
   const elements: Spec["elements"] = {
     heading: part("Heading", { text: title }),
-    formula: part("Text", { text: "y = " + formula }),
-    plane: part("Plane", { label: "y = " + formula, width: width + 64, height: height + 44 }, ["graph"]),
+    formula: part("Text", { text: equationLabel(formula) }),
+    plane: part("Plane", { label: equationLabel(formula), width: width + 64, height: height + 44 }, ["graph"]),
     graph: part("Group", { at: [40, 12] }, layers),
   };
   function add(id: string, el: Spec["elements"][string]) {
@@ -173,7 +174,7 @@ function plot(data: z.infer<typeof curve>, title: string): Spec {
       throw Error("Marked point outside view");
     add("point" + i, part("Point", { at: [px(u), py(v)], r: 4, color: "amber" }));
     children.push("value" + i);
-    elements["value" + i] = part("Text", { text: "(" + u + ", " + Number(v.toPrecision(7)) + ")" });
+    elements["value" + i] = part("Text", { text: pointLabel(u, v, test) });
   });
   parameters.forEach(({ name, label, min, max, step }, i) => {
     const k = "p" + i;
@@ -185,6 +186,24 @@ function plot(data: z.infer<typeof curve>, title: string): Spec {
   });
   elements.root = stack(children);
   return { root: "root", elements, state: vars };
+}
+
+// Fit the corners of a wrapped label inside its node. A long root label
+// should not force a simple two-way comparison off a phone screen.
+function treeLabel(text: string) {
+  const lines = [""];
+  let width = 0, max = 0;
+  for (const c of text.trim().replace(/\s+/g, " ")) {
+    const w = c.codePointAt(0)! > 255 ? 13 : 8;
+    if (width + w > 64) {
+      lines.push("");
+      width = 0;
+    }
+    lines[lines.length - 1] += c;
+    width += w;
+    max = Math.max(max, width);
+  }
+  return { label: lines.join("\n"), radius: Math.ceil(Math.hypot(max / 2, lines.length * 7.5) + 5) };
 }
 
 /** A compact contour layout preserves the left/right slot even for unary parents. */
@@ -226,11 +245,8 @@ function binary(data: z.infer<typeof tree>, title: string): Spec {
   if (layout.coords.length !== byId.size) throw Error("Unreachable cycle");
   const min = Math.min(...layout.left),
     span = Math.max(...layout.right) - min;
-  const labels = data.nodes.map((n) => n.label ?? n.id);
-  const radius = Math.max(
-    16,
-    ...labels.map((s) => Array.from(s).reduce((w, c) => w + (c.codePointAt(0)! > 255 ? 6.5 : 4), 7)),
-  );
+  const labels = data.nodes.map((n) => treeLabel(n.label ?? n.id));
+  const radius = Math.max(16, ...labels.map((n) => n.radius));
   if (radius > 118) throw Error("Use short node labels and describe long names beside the diagram");
   const step = 2 * radius + 14,
     dy = 2 * radius + 29;
@@ -243,8 +259,8 @@ function binary(data: z.infer<typeof tree>, title: string): Spec {
     edges: string[] = [];
   const elements: Spec["elements"] = {
     root: stack(["heading", "viewport"]),
-    viewport: part("Scroll", { label: title, height: 520 }, ["rail"]),
-    rail: part("Rail", { label: title }, ["plane"]),
+    viewport: part("Scroll", { label: title, height: 520 }, [w <= 360 ? "plane" : "rail"]),
+    ...(w > 360 ? { rail: part("Rail", { label: title }, ["plane"]) } : {}),
     heading: part("Heading", { text: title }),
     plane: part("Plane", { label: title, width: Math.max(230, w * factor), height: h * factor }, ["tree"]),
     tree: part("Group", { at: [Math.max(0, (230 - w * factor) / 2), 0], scale: factor }, ["links", "nodes"]),
@@ -253,7 +269,7 @@ function binary(data: z.infer<typeof tree>, title: string): Spec {
   };
   for (const [i, n] of data.nodes.entries()) {
     const at = coords.get(n.id);
-    elements["n" + i] = part("Node", { label: labels[i], at, radius });
+    elements["n" + i] = part("Node", { label: labels[i].label, at, radius });
     nodes.push("n" + i);
     for (const child of [n.left, n.right])
       if (child) {
