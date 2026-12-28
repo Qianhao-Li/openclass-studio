@@ -130,7 +130,7 @@ The platform saves the final answer and changes together. No separate review or 
                 result["visuals"] = [n.get("attrs", {}).get("componentId") for n in
                                      self.document.content_json["content"] if n.get("type") == "interactiveVisualBlock"]
                 if name == "revise_visual":
-                    result.update(diff="Updated visual " + data.component_id)
+                    result.update(diff="Updated visual " + data.component_id, **self.visual_change)
             return result
         else:
             return super().execute(name, data)
