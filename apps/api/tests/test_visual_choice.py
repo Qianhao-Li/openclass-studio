@@ -48,6 +48,52 @@ def blocks(doc):
     return [n["attrs"] for n in doc.content_json["content"] if n["type"] == "interactiveVisualBlock"]
 
 
+def test_curve_labels_do_not_change_formula_or_erase_a_small_signal():
+    formula = "sin(2*x+0.7853981633974483)"
+    request = dict(kind="curve", formula=formula, x=[-1, 3], y=[-2, 2], marks=[1.1780972450961724])
+    items = oc.compile_payload(request, "Observe")["elements"]
+    assert items["curve"]["props"]["formula"] == formula
+    assert "π/4" in items["formula"]["props"]["text"]
+    assert items["value0"]["props"]["text"] == "(3π/8, ≈0)"
+    small = oc.compile_payload(dict(request, formula="1e-16"), "Observe")["elements"]
+    assert small["value0"]["props"]["text"].endswith("1e-16)")
+
+
+def test_two_branch_comparison_keeps_short_lines_and_both_children():
+    root = "库存及两种不同的入库情况"
+    request = dict(kind="tree", nodes=[
+        dict(id="root", label=root, left="a", right="b"),
+        dict(id="a", label="转入一种货品"), dict(id="b", label="转入另一种货品"),
+    ])
+    items = oc.compile_payload(request, "Compare")["elements"]
+    assert items["plane"]["props"]["width"] <= 320
+    assert items["n0"]["props"]["label"].replace("\n", "") == root
+    assert items["n1"]["props"]["at"][0] < items["n0"]["props"]["at"][0] < items["n2"]["props"]["at"][0]
+
+
+@pytest.mark.parametrize("valid", [False, True])
+def test_optional_same_turn_upgrade_keeps_one_usable_figure(classroom, pair, valid):
+    send, calls = classroom
+    fixed = dict(CURVE, formula="2*x^2-3*x+1", parameters=[])
+
+    def replace(data):
+        (entry,) = data["observations"][-1]["result"]["visuals"]
+        return dict(component_id=entry["component_id"],
+                    replacement=figure(CURVE if valid else dict(CURVE, formula="x*x")))
+
+    _, doc, nodes = send(
+        "在板书讲一个具体的二次函数，再说明系数的影响。", show(fixed),
+        ("read_board", {}), ("revise_visual", replace), chat("观察这幅图。"),
+    )
+    (block,) = blocks(doc)
+    store, package = pair
+    book = store.load_archive("owner", package_id=package.id)
+    spec = parse_artifact(book.assets[block["artifactHash"]], block["artifactHash"]).spec
+    assert spec.payload["state"] == ({"a": 2} if valid else {})
+    assert [n.kind for n in nodes] == ["C", "M", "C"]
+    assert len(calls) == 4
+
+
 def test_registry_and_geometry():
     assert len(oc.catalog()) == 92
     assert all(k + " " in oc.guide() for k in oc.catalog())

@@ -67,11 +67,15 @@ Use the student's actual inputs. Place each figure with its explanation. Do not 
 
 QUICK = """json-render payload_json encodes ONE of these objects. Give labels in the learner's language.
 curve: {kind:"curve",formula:"a*x^2-1",x:[-3,3],y:[-4,5],parameters:[{name:"a",initial:1,min:-2,max:2,step:0.1}]}.
-Use explicit multiplication and ^. For fixed curves omit parameters and optionally give marks:[x1,x2] to evaluate.
+Use explicit multiplication, ^, pi and sqrt(2) instead of long decimals. For fixed curves omit parameters
+and optionally give marks:[x1,x2] to evaluate.
 tree: {kind:"tree",nodes:[{id:"a",label:"A",right:"b"},{id:"b",label:"B"}]}. Use left/right child IDs, omit missing slots.
 wave: {kind:"wave",formula:"sin(x-t)",x:[0,12],y:[-1.5,1.5],duration:6.28}. x,t are model coordinates.
 bars: {kind:"bars",unit:"s",rows:[{label:"A",value:2},{label:"B",value:3}]} for comparable quantities.
-Or supply a flat OC tree {root,elements,state}. Never send code or HTML. Change the examples to match the task."""
+Or supply a flat OC tree {root,elements,state}. For a reveal, set state.show=false, give OCToggle
+props {label:"…",value:{"$bindState":"/show"}} and set visible:{"$state":"/show","eq":true} on the
+dependent element, outside its props. Use visual_guide for other bindings. Never send code or HTML.
+Change the examples to match the task."""
 
 GRAMMAR = """OC tree: root is an element id. elements maps ids to {type:"OC…",props:{...},children:[ids]}.
 Use identifiers beginning with letters. Containers accept child IDs; put drawing elements inside OCPlane.

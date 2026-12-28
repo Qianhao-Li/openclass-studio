@@ -5,7 +5,9 @@ import {
   createContext,
   createElement,
   useContext,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
   type ElementType,
@@ -24,6 +26,7 @@ import * as P from "../primitives";
 
 import { functions, shapes, controls, drawing, type Kind, type Props } from "./catalog";
 import { validateComposition } from "./validate";
+import { watchPlane } from "./plane-labels";
 import "../primitives/primitives.css";
 import "./composition.css";
 import "katex/dist/katex.css";
@@ -111,17 +114,23 @@ const fields = {
   Fold: P.Fold,
 };
 type Custom = Exclude<Kind, keyof typeof plain | keyof typeof fields>;
+function BoardPlane({ children, ...props }: Props<"Plane"> & { children: ReactNode }) {
+  const wrapper = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const svg = wrapper.current?.querySelector("svg");
+    if (svg) return watchPlane(svg);
+  }, [props.width, props.height]);
+  return (
+    <div ref={wrapper} className="oc-board-plane"
+      style={{ "--oc-natural-width": (props.width ?? 280) + "px" } as React.CSSProperties}>
+      <P.Plane {...props}>{children}</P.Plane>
+    </div>
+  );
+}
 const views: {
   [K in Custom]: (props: Props<K>, children: ReactNode, set: (v: unknown) => void, media: Media) => ReactNode;
 } = {
-  Plane: (props, children) => (
-    <div
-      className="oc-board-plane"
-      style={{ "--oc-natural-width": (props.width ?? 280) + "px" } as React.CSSProperties}
-    >
-      <P.Plane {...props}>{children}</P.Plane>
-    </div>
-  ),
+  Plane: (props, children) => <BoardPlane {...props}>{children}</BoardPlane>,
   Table: ({ columns, rows, caption }) => (
     <P.Table caption={caption} columns={columns}>
       {rows.map((row, i) => (
