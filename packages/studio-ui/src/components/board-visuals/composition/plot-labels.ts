@@ -1,5 +1,5 @@
 // Display only. The evaluator, point positions and saved values retain full precision.
-function symbol(value: number) {
+export function exactSymbol(value: number) {
   if (!Number.isFinite(value) || value === 0) return;
   const close = (n: number) => Math.abs(n - value) <= Number.EPSILON * Math.abs(value) * 2;
   for (let denominator = 1; denominator <= 24; denominator++) {
@@ -15,7 +15,7 @@ function symbol(value: number) {
 
 function reading(value: number) {
   if (value === 0) return "0";
-  const exact = symbol(Math.abs(value));
+  const exact = exactSymbol(Math.abs(value));
   if (exact) return (value < 0 ? "−" : "") + exact;
   const short = Number(value.toPrecision(9));
   return (short === value ? "" : "≈") + short;
@@ -41,7 +41,7 @@ export function equationLabel(source: string) {
     if (token === "*") return " × ";
     const value = Number(token);
     if (!Number.isFinite(value)) return token;
-    const pretty = symbol(value);
+    const pretty = exactSymbol(value);
     if (pretty) return pretty.includes("/") || /^\d/.test(pretty) ? "(" + pretty + ")" : pretty;
     return token;
   });

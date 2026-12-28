@@ -83,10 +83,25 @@ def test_curve_labels_do_not_change_formula_or_erase_a_small_signal():
     request = dict(kind="curve", formula=formula, x=[-1, 3], y=[-2, 2], marks=[1.1780972450961724])
     items = oc.compile_payload(request, "Observe")["elements"]
     assert items["curve"]["props"]["formula"] == formula
-    assert "π/4" in items["formula"]["props"]["text"]
+    assert items["formula"]["type"] == "OCMath"
+    assert r"\frac{\pi}{4}" in items["formula"]["props"]["tex"]
     assert items["value0"]["props"]["text"] == "(3π/8, ≈0)"
     small = oc.compile_payload(dict(request, formula="1e-16"), "Observe")["elements"]
     assert small["value0"]["props"]["text"].endswith("1e-16)")
+
+
+@pytest.mark.parametrize(("formula", "parameter", "expected"), [
+    ("abs(x^2-cos(x)-c^2)-c", "c", r"y=\left|x^{2}-\cos\left(x\right)-c^{2}\right|-c"),
+    ("(x+1)^2-4*exp(x-1)-k*x", "k", r"y=\left(x+1\right)^{2}-4 e^{x-1}-k x"),
+    ("sqrt(1+x^2)/(1+a*x)", "a", r"y=\frac{\sqrt{1+x^{2}}}{\left(1+a x\right)}"),
+])
+def test_plot_caption_typesets_the_same_expression_as_the_live_curve(formula, parameter, expected):
+    payload = dict(CURVE, formula=formula, parameters=[dict(CURVE["parameters"][0], name=parameter)])
+    items = oc.compile_payload(payload, "Explore")["elements"]
+    assert items["formula"]["type"] == "OCMath"
+    assert items["formula"]["props"] == {"display": True, "tex": expected}
+    assert items["curve"]["props"]["formula"] == formula
+    assert items["curve"]["props"]["parameters"][parameter] == {"$state": "/" + parameter}
 
 
 def test_two_branch_comparison_keeps_short_lines_and_both_children():

@@ -1,3 +1,4 @@
+import { readablePlot } from "./composition/plot-equation";
 import { captureView } from "./capture-view";
 import { captureMessage, readableView } from "./reading-snapshot";
 import { installFunctionProbe } from "./function-probe";
@@ -11,6 +12,7 @@ const config = scope.__OC_BOARD__ || scope.__OC_CONFIG;
 // The drawing buffer normally expires when the browser composites the frame. A course
 // with a WebGL surface needs its actual camera view, including older archived runtimes.
 const spec = config?.spec;
+if (spec?.engine === "json-render" && spec.payload?.elements) spec.payload = readablePlot(spec.payload);
 if (
   spec?.engine === "map" ||
   spec?.dimension === "3d" ||
