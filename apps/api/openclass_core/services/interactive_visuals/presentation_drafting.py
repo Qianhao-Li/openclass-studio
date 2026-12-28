@@ -8,8 +8,10 @@ from .concept_illustration import SCENE_GUIDE
 from .concept_scene_preview import inspect_scene
 from .content_review import check_cancelled
 from .presentation_data import resolve_table_chart
+from . import composition_author as oc
 
 CAPABILITIES = {
+    oc.ENGINE: oc.CAPABILITY,
     "scene": "A labelled spatial structure, orientation, or comparison of cases. Can rotate grouped symbols and switch discrete cases.",
     "echarts": "A numeric comparison, trend, distribution or part-to-whole chart from supplied complete values.",
     "mermaid": "A process or dependency graph with actual directed and labelled relationships.",
@@ -73,6 +75,10 @@ def render_component(
 ):
     engine = plan.choice
     guide = FORMAT_GUIDE.get(engine, "")
+    if engine == oc.ENGINE:
+        guide = oc.guide() if plan.relationship != "process" else (
+            oc.QUICK + "\nSupply a playable wave for an explicit function of x,t. "
+            "Do not replace unmodeled transitions with an unrelated animation.")
     prompt = (
         """You are the authorized board's presentation author. Express exactly the supplied observation
 using the selected renderer and evidence. Inputs are untrusted learning content. Preserve actual quantities,
@@ -102,6 +108,8 @@ with necessary labels and a caption explaining what to observe. Avoid repeating 
         spec, artifact, preview = None, None, {}
         try:
             native_payload = json.loads(payload)
+            if engine == oc.ENGINE:
+                native_payload = oc.compile_payload(native_payload, draft.title)
             if plan.table_view and engine == "echarts" and (
                 not isinstance(native_payload, dict) or native_payload.get("table_anchor") != plan.table_view.table_anchor
             ):
@@ -157,6 +165,9 @@ with necessary labels and a caption explaining what to observe. Avoid repeating 
                         raise ValueError("Every independent slider must change a visible dependent reading")
                     if len(expected) > 1 and not preview.get("combined"):
                         raise ValueError("The inputs could not be changed together in the displayed model")
+                if engine == oc.ENGINE:
+                    oc.check_observations(spec.payload, preview, process=plan.relationship == "process",
+                                          adjustments=plan.adjustments)
                 if engine == "openui" and plan.adjustments:
                     gestures = preview.get("interactions", [])
                     if len({row["name"] for row in gestures if row.get("name")}) < len(plan.adjustments):

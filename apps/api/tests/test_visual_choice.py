@@ -1,0 +1,166 @@
+"""Real Pi tools, retained artifacts and browser rendering with a scripted final provider."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from openclass_core.services.interactive_visuals import composition_author as oc
+from openclass_core.services.interactive_visuals.assets import parse_artifact
+from openclass_core.services.interactive_visuals.presentation_drafting import (
+    CAPABILITIES,
+    render_component,
+    PresentationDraft,
+)
+from openclass_core.services.interactive_visuals.presentation_interaction import interaction_choice
+from openclass_core.services.interactive_visuals.presentation_reflection import PresentationChoice
+from test_course_work_v3 import pair
+from test_native_classroom import chat, classroom, local_preferences
+from test_presentation_reflection import choice
+
+TREE = dict(kind="tree", nodes=[{"id": "A", "right": "B"}, {"id": "C"}, {"id": "B", "left": "C"}])
+CURVE = dict(
+    kind="curve",
+    formula="a*x^2-3*x+1",
+    x=[-2, 3],
+    y=[-2, 7],
+    parameters=[dict(name="a", initial=2, min=-2, max=2, step=0.1)],
+)
+WAVE = dict(kind="wave", formula="sin(x-t)", x=[0, 12], y=[-1.5, 1.5], duration=6.28)
+BARS = dict(kind="bars", unit="s", rows=[dict(label="First", value=20), dict(label="Second", value=35)])
+
+
+def figure(value, title="Explore"):
+    return dict(
+        title=title,
+        description="Observe the result",
+        purpose="Understand the change",
+        engine="json-render",
+        payload_json=json.dumps(value),
+    )
+
+
+def show(value, title="Explore"):
+    return ("illustrate", dict(markdown="Observe the relationship.", figure=figure(value, title)))
+
+
+def blocks(doc):
+    return [n["attrs"] for n in doc.content_json["content"] if n["type"] == "interactiveVisualBlock"]
+
+
+def test_registry_and_geometry():
+    assert len(oc.catalog()) == 92
+    assert all(k + " " in oc.guide() for k in oc.catalog())
+    assert "OCCurve" in oc.guide(["math"]) and "OCEdge" not in oc.guide(["math"])
+    tree = oc.compile_payload(TREE, "Structure")["elements"]
+    at = {v["props"]["label"]: v["props"]["at"] for v in tree.values() if v["type"] == "OCNode"}
+    assert at["A"][0] < at["B"][0] and at["C"][0] < at["B"][0]
+    assert at["A"][1] < at["B"][1] < at["C"][1]
+    plot = oc.compile_payload(
+        dict(kind="curve", formula="2*x^2-3*x+1", x=[-1, 3], y=[-2, 4], marks=[0.5, 1]), "Find zeros"
+    )
+    assert plot["elements"]["value0"]["props"]["text"] == "(0.5, 0)"
+    assert plot["elements"]["value1"]["props"]["text"] == "(1, 0)"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"kind": "tree", "nodes": [{"id": "a", "left": "a"}]},
+        {"kind": "tree", "nodes": [{"id": "a", "left": "b", "right": "b"}, {"id": "b"}]},
+        {"kind": "tree", "nodes": [{"id": "a", "right": "missing"}]},
+        {"kind": "tree", "nodes": [{"id": "a"}, {"id": "b"}]},
+        dict(CURVE, formula="x*x"),
+        dict(WAVE, formula="sin(x)"),
+        dict(WAVE, formula="process.exit(1)"),
+        dict(BARS, rows=[dict(label="A", value="missing")]),
+        {
+            "root": "r",
+            "elements": {"r": {"type": "OCText", "props": {"text": "a"}, "on": {"click": "write"}}},
+        },
+    ],
+)
+def test_invalid_author_input_never_becomes_a_program(value):
+    with pytest.raises(ValueError):
+        oc.compile_payload(value, "Invalid")
+
+
+@pytest.mark.parametrize(
+    "name,relation,adjust,clock,want",
+    [
+        ("scene", "spatial", False, False, "scene"),
+        ("scene", "spatial", True, False, oc.ENGINE),
+        ("scene", "computed", True, False, "calculator"),
+        ("scene", "process", False, False, "experiment"),
+        ("existing", "process", False, True, "existing"),
+        ("quiz", "process", True, False, "quiz"),
+        (oc.ENGINE, "process", False, False, oc.ENGINE),
+        (oc.ENGINE, "spatial", True, False, oc.ENGINE),
+        (oc.ENGINE, "computed", True, False, oc.ENGINE),
+        (oc.ENGINE, "spatial", False, False, oc.ENGINE),
+    ],
+)
+def test_selection(name, relation, adjust, clock, want):
+    plan = PresentationChoice(
+        **choice(1, name, "Observe"),
+        relationship=relation,
+        existing_anchor=2 if clock else None,
+        adjustments=[dict(change="parameter", observe="visible result")] if adjust else [],
+    )
+    out = interaction_choice(plan, [], {2: {"representation": {"timeline": {"duration": 20}}}}, CAPABILITIES)
+    assert out.choice == want
+    if name == oc.ENGINE:
+        extra = plan.model_copy(
+            update={"missing_behavior": "Conditional entry through an aperture after a collision"}
+        )
+        assert interaction_choice(extra, [], {}, CAPABILITIES).choice == "experiment"
+        assert interaction_choice(extra, [], {}, {oc.ENGINE: "registered"}).choice == "text"
+
+
+def test_classroom_draw_and_revise_same_figure(classroom, pair):
+    send, calls = classroom
+    _, doc, nodes = send("在板书讲二次项系数变化时的图像。", show(CURVE), chat("调节 a。"))
+    assert calls[-1][0]["observations"][-1]["result"].get("applied"), calls[-1][0]["observations"][-1][
+        "result"
+    ]
+    assert [n.kind for n in nodes] == ["C", "M", "C"]
+    (original,) = blocks(doc)
+    assert "json-render" in calls[0][1]
+
+    def revise(data):
+        (entry,) = data["observations"][-1]["result"]["visuals"]
+        assert entry["defaults"]["a"] == 2
+        return {"component_id": entry["component_id"], "state_json": '{"a":0}'}
+
+    _, after, nodes = send(
+        "把刚才图的 a 默认值改成 0。", ("read_board", {}), ("revise_visual", revise), chat("已更改。")
+    )
+    (current,) = blocks(after)
+    assert (
+        original["componentId"] == current["componentId"]
+        and original["artifactHash"] != current["artifactHash"]
+    )
+    assert [n.kind for n in nodes] == ["C", "M", "C", "M", "C"]
+    store, pkg = pair
+    book = store.load_archive("owner", package_id=pkg.id)
+    for attrs, expected in [(original, 2), (current, 0)]:
+        art = parse_artifact(book.assets[attrs["artifactHash"]], attrs["artifactHash"])
+        assert art.spec.payload["state"]["a"] == expected
+        assert art.spec.payload["elements"]["curve"]["props"]["formula"] == CURVE["formula"]
+    _, protected, _ = send(
+        "在板书中改成 1。",
+        ("revise_visual", {"component_id": current["componentId"], "state_json": '{"a":1}'}),
+        chat("请确定图形。"),
+    )
+    assert blocks(protected) == [current] and calls[-1][0]["observations"][-1]["result"]["error"]
+
+
+def test_classroom_wave_tree_and_readonly(classroom):
+    send, calls = classroom
+    _, doc, _ = send(
+        "写一节课，讲行波和树形结构。", [show(WAVE, "Motion"), show(TREE, "Family")], chat("观察两幅图。")
+    )
+    assert len(blocks(doc)) == 2, calls[-1][0]["observations"][-2:]
+    _, saved, _ = send("只在聊天里回答，不要改板书。", chat("可以。"), board_visual_mode="on_request")
+    assert blocks(doc) == blocks(saved)
+    assert "Use_illustrate" not in str(calls[-1][2].model_json_schema())

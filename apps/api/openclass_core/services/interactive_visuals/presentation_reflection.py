@@ -21,6 +21,8 @@ from .presentation_data import ChartFromTable
 
 
 class PresentationChoice(BaseModel):
+    missing_behavior: str = Field(default="", max_length=500,
+        description="Only for an essential new computation, event or transition unavailable in registered views.")
     model_id: str | None = Field(default=None, max_length=80, description="Use the same id for linked independent inputs with one evidenced result")
     _linked_goals: list[int] = PrivateAttr(default_factory=list)
 
@@ -126,8 +128,11 @@ For each core observation check which feature must be perceptible. For trends or
 comparable measurements prefer a labelled bar or line chart next to its table. For composition
 verify a common whole. A table is well suited to exact lookup. Preserve partial periods separately.
 For manipulable numeric relationships whose outputs are explicit from the evidence choose calculator.
-Select experiment when continuous motion, construction or a spatial simulation is needed. A process
-must visibly show its intermediate states. Use scene for a static spatial configuration or case switch.
+If json-render is available, prefer its registered curves, binary trees, bars, travelling waves and
+linked diagrams when they cover the requested observation. A process must show intermediate states.
+Use scene for static structure or switching cases. Choose experiment for necessary behavior that cannot be
+expressed by available views. Describe the unmet computation or transition in missing_behavior.
+Do not infer an unknown transition from missing evidence. Never request custom code just for a slider.
 Give generation instructions with the actual objects, relationships, values and required observables.
 Use only the supplied content as factual evidence. References identify sources, not permission to fetch.
 """
@@ -160,6 +165,19 @@ def describe_representation(artifact, *, rendered=None):
             for c in spec.controls
         ]
         result["observations"] = [g.description for g in spec.goals]
+    elif spec.engine == "json-render":
+        from .composition_author import is_oc, summary
+        if is_oc(spec.payload):
+            info = summary(spec.payload)
+            observed = (rendered or {}).get("interactions", [])
+            by_name = {row["name"]: row for row in observed if row.get("name")}
+            for item in info["controls"]:
+                reading = by_name.get(item["label"])
+                if reading:
+                    item["observable"] = reading.get("after") or reading.get("geometry_changed")
+            result.update(info, interactions=observed)
+            if not rendered or not rendered.get("playback"):
+                result["timeline"] = None
     elif spec.engine in {"openui", "activity", "parameter"} and rendered:
         gestures = rendered.get("interactions", [])
         result["interactions"] = gestures
@@ -410,7 +428,7 @@ def reflect_presentations(
         ):
             return
         result = attempt(lambda: render(plan, evidence), "generation_unavailable")
-        if not result and plan.choice == "experiment" and plan.adjustments and "openui" in capabilities:
+        if not result and plan.choice == "experiment" and not plan.missing_behavior and plan.adjustments and "openui" in capabilities:
             # A coordinated declarative view can still teach the same supported relationship.
             alternative = plan.model_copy(update={"choice": "openui"})
             if all(allowed(section, labels, alternative.choice) for section in sections):
@@ -436,7 +454,7 @@ def reflect_presentations(
             node,
             {**decision, "component_id": identifier, "representation": proof},
         )
-        if first_verified_ms is None and plan.choice in {"experiment", "openui", "calculator", "quiz"}:
+        if first_verified_ms is None and plan.choice in {"experiment", "json-render", "openui", "calculator", "quiz"}:
             first_verified_ms = round(1000 * (monotonic() - started))
         record("retained", renderer=plan.choice, anchor=plan.anchor)
 

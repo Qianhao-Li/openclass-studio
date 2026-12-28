@@ -43,3 +43,27 @@ for (const engine of ["markmap", "mermaid", "echarts", "activity"]) {
     define: { "process.env.NODE_ENV": '"production"' }, legalComments: "inline",
   });
 }
+// Local authors and the Web editor exchange the same OC component tree in RIDOC.
+const board = fileURLToPath(new URL("packages/studio-ui/src/components/board-visuals", root));
+const out = fileURLToPath(new URL(".cache/interactive-visuals/components", root));
+const { buildBoardAgent } = await import("./build-board-agent.mjs");
+await buildBoardAgent(board, out);
+await build({
+  stdin: {
+    contents: 'import {start} from "./source-figure-runtime"; import {Composition} from "./composition/renderer"; start(({spec})=><Composition document={spec.payload} description={spec.description} media={spec.media}/>);',
+    resolveDir: board, loader: "tsx",
+  },
+  outfile: resolve(out, "json-render.js"),
+  bundle: true, minify: true, jsx: "automatic", format: "iife", target: "es2022",
+  define: { "process.env.NODE_ENV": '"production"' }, legalComments: "inline",
+  plugins: [{
+    name: "offline-math-fonts",
+    setup(builder) {
+      builder.onLoad({filter:/katex[\\/]dist[\\/]katex\.css$/}, async ({path}) => ({
+        contents:(await readFile(path,"utf8")).replace(/(src: url\([^)]*\.woff2\) format\("woff2"\)),.*;/g, "$1;"),
+        loader:"css", resolveDir:dirname(path)
+      }));
+    },
+  }],
+  loader: {".woff2":"dataurl",".woff":"dataurl",".ttf":"dataurl"},
+});

@@ -93,7 +93,9 @@ async function render(html, readings = false) {
           const visible = Array.from(el.querySelectorAll("canvas,svg path,svg rect,svg circle,img")).filter(node => {
             const box = node.getBoundingClientRect(); return box.width > 0 && box.height > 0;
           });
-          return { graphics: visible.length, overflow: el.scrollWidth > innerWidth + 2,
+          return { graphics: visible.length,
+            ...(el.querySelector(".oc-composition .bp-error,.oc-composition [role=alert]") ? { invalid: true } : {}),
+            overflow: el.scrollWidth > innerWidth + 2,
             reading: window.__ocReadView?.() ?? null };
         });
         if (process.argv.includes("--presentation-images")) {
@@ -107,6 +109,34 @@ async function render(html, readings = false) {
       const activity = inspectPresentation ? await body.evaluate(
         () => window.__OC_BOARD__?.spec?.engine === "activity" ? window.__OC_BOARD__.spec.payload.kind : null,
       ) : null;
+      let playback;
+      if (inspectPresentation && await body.locator("[data-oc-wave]").count()) {
+        playback = true;
+        for (const wave of await body.locator("[data-oc-wave]").all()) {
+          const motion = wave.locator("svg.bp-plane path").last();
+          const slider = wave.locator('input[type="range"]');
+          const play = wave.locator("button").first();
+          const reset = wave.locator("button").last();
+          const start = await motion.getAttribute("d");
+          await play.click({timeout: 1500});
+          await wave.evaluate(el => new Promise(resolve => {
+            const seek = el.querySelector('input[type="range"]');
+            const end = performance.now()+1200;
+            function tick() {
+              if (Number(seek.value)>0 || performance.now()>end) resolve();
+              else requestAnimationFrame(tick);
+            }
+            requestAnimationFrame(tick);
+          }));
+          await play.click({timeout: 1500});
+          playback &&= Number(await slider.inputValue()) > 0 && (await motion.getAttribute("d")) !== start;
+          await reset.click({timeout: 1500});
+          await slider.press("ArrowRight");
+          playback &&= Number(await slider.inputValue()) > 0 && (await motion.getAttribute("d")) !== start;
+          await reset.click({timeout: 1500});
+          playback &&= Number(await slider.inputValue()) === 0;
+        }
+      }
       const feedback = activity === "quiz" ? await readQuizFeedback(body) : null;
       const interactions = inspectPresentation ? await readParameterChanges(body,page) : [];
       const combined = activity === "calculator" ? await readCombinedInputs(body, interactions) : null;
@@ -127,7 +157,7 @@ async function render(html, readings = false) {
             .catch(() => {});
         }
       }
-      return inspectPresentation ? { initial, switched, viewports, images, interactions, ...(combined && { combined }), ...(feedback && { feedback }) } : { initial, switched };
+      return inspectPresentation ? { initial, switched, viewports, images, interactions, ...(playback !== undefined && {playback}), ...(combined && { combined }), ...(feedback && { feedback }) } : { initial, switched };
     } else {
       await body.evaluate(async (el) => {
         await document.fonts.ready;

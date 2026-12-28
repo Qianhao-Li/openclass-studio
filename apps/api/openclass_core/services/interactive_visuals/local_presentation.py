@@ -129,34 +129,17 @@ def add_initial_presentations(document, requirement, request, **inputs):
     return add_presentations(document, requirement, request, **inputs)
 
 
-def add_presentations(
-    document,
-    requirement,
-    request,
-    *,
-    owner,
-    lesson_id,
-    adapter,
-    on_activity,
-    is_cancelled,
-    original=None,
-    authorized_span=None,
-):
-    stage = current_staged_board_assets()
-    mode = request.board_visual_mode or "proactive"
-    policy = resolve_directives(mode, directives(request.message))
-    if (
-        not stage
-        or stage.owner_user_id != owner
-        or not adapter
-        or mode != "proactive"
-        or not policy.permitted
-        or policy.plain_document
-        or requirement
-        and requirement.output_preference == "single_sentence"
-        or not _enabled()
-    ):
-        return document
+def store_view(stage, resources, artifact):
+    raw = artifact_bytes(artifact)
+    digest = hashlib.sha256(raw).hexdigest()
+    payload = {digest: raw}
+    if isinstance(artifact, ComponentArtifact):
+        payload.update({h: resources[h] for h in artifact.dependencies.values()})
+    stage.figure_payloads[digest] = payload
+    return digest
+
+
+def local_runtime(stage, adapter):
     resources = {}
 
     def build(_owner, spec):
@@ -169,14 +152,14 @@ def add_presentations(
         digest = hashlib.sha256(data).hexdigest()
         resources[digest] = data
         dependencies = {"script": digest}
-        if spec.engine == "activity":
+        if spec.engine in {"activity", "json-render"}:
             style = path.with_suffix(".css").read_bytes()
             dependencies["style"] = hashlib.sha256(style).hexdigest()
             resources[dependencies["style"]] = style
         return ComponentArtifact(spec=spec, dependencies=dependencies)
 
     def validate(value, _activity, _cancel):
-        if value["engine"] not in {"echarts", "mermaid", "markmap", "activity"}:
+        if value["engine"] not in {"echarts", "mermaid", "markmap", "activity", "json-render"}:
             raise ValueError("The local renderer was not selected")
         return ComponentSpec.model_validate(value)
 
@@ -210,6 +193,39 @@ def add_presentations(
             raise ValueError("The local presentation did not render")
         return json.loads(rendered.stdout)
 
+    return resources, build, validate, inspect
+
+
+def add_presentations(
+    document,
+    requirement,
+    request,
+    *,
+    owner,
+    lesson_id,
+    adapter,
+    on_activity,
+    is_cancelled,
+    original=None,
+    authorized_span=None,
+):
+    stage = current_staged_board_assets()
+    mode = request.board_visual_mode or "proactive"
+    policy = resolve_directives(mode, directives(request.message))
+    if (
+        not stage
+        or stage.owner_user_id != owner
+        or not adapter
+        or mode != "proactive"
+        or not policy.permitted
+        or policy.plain_document
+        or requirement
+        and requirement.output_preference == "single_sentence"
+        or not _enabled()
+    ):
+        return document
+    resources, build, validate, inspect = local_runtime(stage, adapter)
+
     def describe(node):
         digest = node.get("attrs", {}).get("artifactHash", "")
         raw = stage.archive.assets.get(digest) if getattr(stage, "archive", None) else None
@@ -218,7 +234,7 @@ def add_presentations(
             from .presentation_reflection import describe_representation
 
             rendered = None
-            if getattr(artifact.spec, "engine", None) in {"openui", "activity", "parameter"}:
+            if getattr(artifact.spec, "engine", None) in {"openui", "activity", "parameter", "json-render"}:
                 try:
                     rendered = inspect(owner, artifact, is_cancelled)
                 except (KeyError, RuntimeError, ValueError, TimeoutError, subprocess.TimeoutExpired):
@@ -230,11 +246,15 @@ def add_presentations(
     if os.getenv("OPENCLASS_INTERACTIVE_VISUALS_ENABLED", "true").lower() not in {"1", "true", "yes"}:
         capabilities.pop("experiment")
 
+    from . import composition_author as oc
+    if not oc.enabled():
+        capabilities.pop(oc.ENGINE, None)
+
     def allowed(section, labels, choice):
         if choice in {"text", "existing"}:
             return True
         local = policy.for_section(section)
-        media = {"chart", "interactive"} if choice in {"experiment", "calculator", "quiz"} else {"chart"}
+        media = {"chart", "interactive"} if choice in {"json-render", "experiment", "calculator", "quiz"} else {"chart"}
         return local.allows_section(section) and local.permits_fragment(labels, media)
 
     def permit_result(plan, draft, payload):
@@ -297,12 +317,7 @@ def add_presentations(
                 permit_result=permit_result,
             )
         check_cancelled(is_cancelled)
-        raw = artifact_bytes(artifact)
-        digest = hashlib.sha256(raw).hexdigest()
-        payload = {digest: raw}
-        if isinstance(artifact, ComponentArtifact):
-            payload.update({h: resources[h] for h in artifact.dependencies.values()})
-        stage.figure_payloads[digest] = payload
+        digest = store_view(stage, resources, artifact)
         identity = (
             "reflection_"
             + hashlib.sha256((document.id + str(plan.anchor) + digest).encode()).hexdigest()[:24]

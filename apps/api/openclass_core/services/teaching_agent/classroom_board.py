@@ -56,6 +56,8 @@ def offer(work):
     work.tools["write"] = (Write, "Create, append or insert after a unique heading or paragraph.")
     work.tools["format_text"] = (FormatText, "Style specified text without replacing its content.")
     work.tools["edit"] = (Edit, "Make one local edit or a group of dependent edits to the current document.")
+    from .classroom_visual import offer_visual
+    offer_visual(work)
 
 
 def validate_text(text, *, bound=False):
@@ -269,6 +271,11 @@ def apply(work, name, action):
     used = {str(a["label"]) for a in _footnotes(blocks)}
     created = []
     for name, data in changes:
+        if name == "revise_visual":
+            from .visual_tools import revise
+            if error := revise(work, data, blocks):
+                return error
+            continue
         if isinstance(data, Style):
             if data.mark == "color" and data.enabled and not re.fullmatch(r"#[0-9a-fA-F]{6}", data.color):
                 return "Use a six-digit hex color."
@@ -297,6 +304,10 @@ def apply(work, name, action):
                 pos = next(i+1 for i, block in enumerate(basis) if block is matches[0])
                 while pos < len(order) and order[pos] is None:
                     pos += 1
+            if name == "illustrate":
+                from .classroom_visual import insert
+                if issue := insert(work, data, addition, blocks[:pos] + incoming, pos + len(incoming)):
+                    return issue
             body = [n for n in incoming if n["type"] != "citationReference"]
             blocks[pos:pos] = body
             blocks.extend(n for n in incoming if n["type"] == "citationReference")
