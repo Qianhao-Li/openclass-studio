@@ -76,7 +76,6 @@ const plain = {
   Legend: P.Legend,
   Arc: P.Arc,
   Matrix: P.Matrix,
-  Plane: P.Plane,
   Group: P.Group,
   Layer: P.Layer,
   Path: P.Path,
@@ -115,6 +114,14 @@ type Custom = Exclude<Kind, keyof typeof plain | keyof typeof fields>;
 const views: {
   [K in Custom]: (props: Props<K>, children: ReactNode, set: (v: unknown) => void, media: Media) => ReactNode;
 } = {
+  Plane: (props, children) => (
+    <div
+      className="oc-board-plane"
+      style={{ "--oc-natural-width": (props.width ?? 280) + "px" } as React.CSSProperties}
+    >
+      <P.Plane {...props}>{children}</P.Plane>
+    </div>
+  ),
   Table: ({ columns, rows, caption }) => (
     <P.Table caption={caption} columns={columns}>
       {rows.map((row, i) => (
@@ -189,17 +196,19 @@ const views: {
   Wave: ({ label, duration, labels, x, y, formula, color }) => {
     const f = P.Compute(formula, ["x", "t"]);
     return (
-      <P.Clock duration={duration} loop>
-        {(clock) => (
-          <P.Stack>
-            <P.Plane label={label}>
-              <P.Mesh />
-              <P.Curve x={x} y={y} fn={(x) => f({ x, t: clock.time })} color={color} />
-            </P.Plane>
-            <P.Playback clock={clock} labels={labels} />
-          </P.Stack>
-        )}
-      </P.Clock>
+      <div data-oc-wave="">
+        <P.Clock duration={duration} loop>
+          {(clock) => (
+            <P.Stack>
+              <P.Plane label={label}>
+                <P.Mesh />
+                <P.Curve x={x} y={y} fn={(x) => f({ x, t: clock.time })} color={color} />
+              </P.Plane>
+              <P.Playback clock={clock} labels={labels} />
+            </P.Stack>
+          )}
+        </P.Clock>
+      </div>
     );
   },
 };

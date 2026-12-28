@@ -33,7 +33,7 @@
 .oc-composition .bp-spacer {
   flex-shrink: 1;
 }
-.oc-composition .bp-flex:has(> .bp-plane) {
+.oc-composition .bp-flex:has(> .oc-board-plane) {
   align-items: stretch;
 }
 .oc-composition .bp-grid > .bp-flex {
@@ -56,4 +56,14 @@
 }
 .oc-composition .bp-text {
   line-height: 1.6;
+}
+
+/* Scroll large diagrams at their natural scale rather than shrinking all labels. */
+.oc-composition .bp-rail > .oc-board-plane {
+  width: var(--oc-natural-width);
+  max-width: none;
+  margin-inline: auto;
+}
+.oc-composition .bp-rail > .oc-board-plane > .bp-plane {
+  max-height: none;
 }

@@ -43,10 +43,11 @@ class Chat(Input):
 class BoardRead(Input):
     quote: str = Field(default="", description="Optional exact words from this request.")
     query: str = Field(default="", max_length=220, description="Optional passage to locate.")
+    visual_id: str = Field(default="", max_length=160, description="Return the data of a specific component_id")
     offset: int = Field(default=0, ge=0)
 
 
-BOARD_TOOLS = ("write", "edit", "format_text")
+BOARD_TOOLS = ("write", "edit", "format_text", "illustrate", "revise_visual")
 
 
 class Teacher(Workspace):
@@ -100,8 +101,13 @@ The platform saves the final answer and changes together. No separate review or 
             end = min(len(text), start + 12000)
             # An entire read covers visible text spanning several Markdown marks.
             self.read_ranges.append((None if start == 0 and end == len(text) else text[start:end], self.provider_calls))
-            return {"markdown": text[start:end], "next_offset": end if end < len(text) else None,
+            from . import visual_tools
+            visuals = visual_tools.read(self, data.visual_id) if hasattr(self, "visual_reads") else {}
+            return {"markdown": text[start:end], "next_offset": end if end < len(text) else None, **visuals,
                     **({"matches": text.count(data.query)} if data.query else {})}
+        if name == "visual_guide":
+            from . import visual_tools
+            return visual_tools.guide(data)
         if name in ("list_sources", "search_sources", "read_pages"):
             return self.sources.browse(self, name, data)
         if name == "chat":
@@ -119,7 +125,13 @@ The platform saves the final answer and changes together. No separate review or 
             self.changed = board.document_changed(self.initial_document, self.document)
             self.version += 1
             self.context["document_empty"] = is_document_empty(self.document)
-            return board.receipt(before, self.document)
+            result = board.receipt(before, self.document)
+            if name in ("illustrate", "revise_visual"):
+                result["visuals"] = [n.get("attrs", {}).get("componentId") for n in
+                                     self.document.content_json["content"] if n.get("type") == "interactiveVisualBlock"]
+                if name == "revise_visual":
+                    result.update(diff="Updated visual " + data.component_id)
+            return result
         else:
             return super().execute(name, data)
         self.submission = data
@@ -138,7 +150,9 @@ def eligible(request):
     from openclass_core.services.interactive_visuals.presentation_intent import directives, resolve_directives
     policy = resolve_directives(request.board_visual_mode or "on_request", directives(request.message))
     if policy.explicit:
-        return False
+        from openclass_core.services.interactive_visuals.composition_author import enabled
+        if not enabled():
+            return False
     # Simple marks are supported by Pi alongside text edits. Leave page layout to the editor.
     layout = re.sub(r"加粗|粗体|斜体|下划线|删除线|\b(?:bold|italic|underline|strikethrough)\b", " ", request.message, flags=re.I)
     return not formatting_request(layout)

@@ -18,6 +18,15 @@ def interaction_choice(plan, outline, rows, capabilities):
     process = plan.relationship == "process" or (
         goal.get("needs_process") and plan.relationship != "computed" and plan.adjustments != []
     )
+    # Preserve an explicitly chosen registered view. The author must still
+    # demonstrate its controls and trajectory before the result can be retained.
+    if plan.choice == "json-render" and "json-render" in capabilities:
+        if plan.missing_behavior:
+            if "experiment" not in capabilities:
+                return plan.model_copy(update={"choice": "text", "adjustments": []})
+            return plan.model_copy(update={"choice": "experiment", "adjustments": adjustments})
+        return plan.model_copy(update={"adjustments": adjustments,
+                                      "relationship": "process" if process else plan.relationship})
     if process and "experiment" in capabilities:
         retained = rows.get(plan.existing_anchor, {}).get("representation", {})
         if plan.choice != "existing" or not retained.get("timeline"):
@@ -40,6 +49,9 @@ def interaction_choice(plan, outline, rows, capabilities):
         and set(plan.existing_controls) <= control_ids
     ):
         return plan.model_copy(update={"adjustments": adjustments})
+    if (plan.choice == "scene" and plan.relationship == "spatial" and "json-render" in capabilities
+            and not plan.missing_behavior):
+        return plan.model_copy(update={"choice": "json-render", "adjustments": adjustments})
     if plan.relationship == "computed" and "calculator" in capabilities:
         choice = "calculator"
     elif choice not in {"experiment", "openui", "calculator"}:
@@ -54,7 +66,7 @@ def coordinated_choices(choices, sections, allowed):
         section = sections.get(plan.anchor)
         key = (section, plan.model_id, plan.relationship, plan.choice)
         if (not plan.model_id or not plan.model_id.strip() or not plan.adjustments
-                or plan.choice not in {"calculator", "experiment", "openui"}
+                or plan.choice not in {"calculator", "experiment", "openui", "json-render"}
                 or section is None or any(sections.get(a) != section for a in plan.evidence)
                 or not allowed(section, [plan.observation, plan.instruction], plan.choice)):
             result.append(plan)
@@ -85,10 +97,13 @@ def coordinated_choices(choices, sections, allowed):
 
 
 def interaction_instruction(plan):
+    instruction = plan.instruction
+    if plan.missing_behavior:
+        instruction += "\nRequired behavior beyond registered views: " + plan.missing_behavior
     if not plan.adjustments:
-        return plan.instruction
+        return instruction
     return (
-        plan.instruction + "\nOperate these independent inputs in the same scene. Each change must produce "
+        instruction + "\nOperate these independent inputs in the same scene. Each change must produce "
         "the specified dependent result while preserving fixed conditions.\n"
         + json.dumps([a.model_dump() for a in plan.adjustments], ensure_ascii=False)
     )

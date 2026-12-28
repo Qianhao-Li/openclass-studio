@@ -2207,3 +2207,31 @@ test("import a web energy composition and replay it offline after reopening", as
   await expect(slider).toHaveValue("2");
   await expect(view.locator(".bp-metric")).toContainText("16");
 });
+test("reopen an Agent board with a revised curve, an animated wave and sparse tree", async ({ page, context }) => {
+  const file = process.env.OPENCLASS_AGENT_BOARD_FIXTURE;
+  test.skip(!file, "Needs the synthetic multi-turn Agent lesson");
+  await context.route("**/*", r => ["127.0.0.1", "localhost"].includes(new URL(r.request().url()).hostname)
+    ? r.continue() : r.abort());
+  await page.goto("/studio");
+  await openLocalCourses(page);
+  await page.getByLabel("Import RIDOC file").setInputFiles(file!);
+  const blocks = page.locator(".ProseMirror [data-type=interactive-visual-block]");
+  await expect(blocks).toHaveCount(3);
+  const inside = (i:number) => blocks.nth(i).frameLocator("iframe").first().frameLocator("iframe").first();
+  const input = inside(0).getByRole("slider",{name:"a",exact:true});
+  await expect(input).toHaveValue("0");
+  await input.press("End");
+  await expect(input).toHaveValue("2");
+  await blocks.nth(1).scrollIntoViewIfNeeded();
+  const wave = inside(1);
+  await wave.getByRole("button",{name:/播放|Play/}).click();
+  await expect.poll(async()=>Number(await wave.getByRole("slider").inputValue())).toBeGreaterThan(0);
+  await wave.getByRole("button",{name:/暂停|Pause/}).click();
+  await blocks.nth(2).scrollIntoViewIfNeeded();
+  const centers = await inside(2).locator("svg text").evaluateAll(labels=>Object.fromEntries(labels.map(el=>[el.textContent,el.getBoundingClientRect().x])));
+  expect(centers.B).toBeGreaterThan(centers.A);
+  expect(centers.C).toBeLessThan(centers.B);
+  await page.reload();
+  await expect(blocks).toHaveCount(3);
+  await expect(input).toHaveValue("0");
+});
