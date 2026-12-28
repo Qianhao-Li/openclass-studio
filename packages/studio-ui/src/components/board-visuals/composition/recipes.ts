@@ -5,6 +5,7 @@ import { compileCalculation } from "../math-expression";
 import { part, read, bind, row, stack } from "./builder";
 import { validateComposition } from "./validate";
 import { equationLabel, pointLabel } from "./plot-labels";
+import { plotEquation } from "./plot-equation";
 
 const text = z.string().trim().min(1).max(200);
 const num = z.number().min(-1e9).max(1e9);
@@ -103,7 +104,7 @@ function plot(data: z.infer<typeof curve>, title: string): Spec {
   const children = ["heading", "formula", "plane"];
   const elements: Spec["elements"] = {
     heading: part("Heading", { text: title }),
-    formula: part("Text", { text: equationLabel(formula) }),
+    formula: plotEquation(formula, vars),
     plane: part("Plane", { label: equationLabel(formula), width: width + 64, height: height + 44 }, ["graph"]),
     graph: part("Group", { at: [40, 12] }, layers),
   };
