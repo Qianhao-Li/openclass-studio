@@ -48,6 +48,36 @@ def blocks(doc):
     return [n["attrs"] for n in doc.content_json["content"] if n["type"] == "interactiveVisualBlock"]
 
 
+@pytest.mark.parametrize("available", [True, False])
+def test_solid_geometry_guidance_preserves_static_sections(classroom, monkeypatch, available):
+    monkeypatch.setenv("OPENCLASS_INTERACTIVE_VISUALS_ENABLED", str(available).lower())
+    send, calls = classroom
+    section = {
+        "root": "plot",
+        "elements": {
+            "plot": {"type": "OCPlane", "props": {"label": "Section"}, "children": ["face"]},
+            "face": {"type": "OCPolygon", "props": {"points": [[30, 120], [130, 20], [230, 120]]}},
+        },
+    }
+    _, doc, nodes = send("在板书画四面体的三角形截面，只要二维静态图。",
+                         show(section, "Section"), chat("已画出截面。"))
+    prompt = calls[0][1]
+    assert "rotatable 3D" in prompt and "static" in prompt
+    assert ("connected edges or faces" in prompt) is available
+    assert ("missing_behavior" in str(calls[0][2].model_json_schema())) is available
+    assert len(calls) == 2 and len(blocks(doc)) == 1
+    assert [n.kind for n in nodes] == ["C", "M", "C"]
+
+
+def test_geometry_explanation_without_board_edit_has_no_illustration_tool(classroom):
+    send, calls = classroom
+    _, doc, nodes = send("只在聊天里解释如何观察二面角，不要改板书。",
+                         chat("沿公共棱观察垂直截面。"), board_visual_mode="on_request")
+    assert "Use_illustrate" not in str(calls[0][2].model_json_schema())
+    assert not blocks(doc) and len(calls) == 1
+    assert [n.kind for n in nodes] == ["C", "M"]
+
+
 def test_curve_labels_do_not_change_formula_or_erase_a_small_signal():
     formula = "sin(2*x+0.7853981633974483)"
     request = dict(kind="curve", formula=formula, x=[-1, 3], y=[-2, 2], marks=[1.1780972450961724])

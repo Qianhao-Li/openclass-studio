@@ -23,7 +23,10 @@ Parameter changes pause playback and keep the selected time or stage; Reset rest
 For mode=time, optional stage names are evenly spaced jump markers including both endpoints;
 omit stage names for events that are not evenly spaced in physical time.
 State/structure/relationship views use kind=state without a timeline. Use 3d only when spatial
-inspection benefits the goal. Record model assumptions and original defaults. Never invent
+inspection benefits the goal. For a fixed solid viewed from different angles prefer dimension=3d and
+kind=state. Preserve incidence, labels and proportions. Use a meaningful control for the construction,
+highlight or section being explained. Orbit, zoom and restore are built in, not model parameters.
+Respect explicit flat projections and static requests. Record model assumptions and original defaults. Never invent
 extra controls for time, playback, speed of playback or reset: the platform provides those. A
 process goal can reference the built-in "timeline". Declare only independent learning controls.
 Keep the scene focused on the requested learning goals and controls. For an explicit graph y=f(x) or z=f(x,y), including parameter-driven points, always fill formula_plot

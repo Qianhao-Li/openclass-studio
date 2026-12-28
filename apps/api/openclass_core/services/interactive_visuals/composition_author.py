@@ -38,12 +38,12 @@ GROUPS = {
         "Choice Select Tabs Input Entry Slider Button Toggle Check Fold Draggable Hotspot Timeline",
     ),
     "diagram": (
-        "Use Plane for a spatial diagram. Paths, nodes, labels and arrows belong in its SVG layers.",
+        "Plane draws a flat diagram, projection or cross-section. Its SVG layers cannot orbit a solid.",
         "Plane Layer Group Rect Circle Ellipse Path Line Arrow Region Polygon Polyline CircularArc "
         "Point Vector Pin Annotation Callout Node Edge Mesh Axis",
     ),
     "math": (
-        "Plot expressions or spatial data. A Wave already has playback and seeking.",
+        "Surface and Cloud have a 3D camera for height fields and point sets. Wave includes playback.",
         "Curve Surface Cloud Wave",
     ),
     "media": (
@@ -58,6 +58,10 @@ CAPABILITY = (
     "Use a custom experiment only for missing behaviour such as event-based dynamics."
 )
 SELECTION = """Choose per observation, not per topic. Honour text-only, static and source constraints.
+For solid geometry prefer a rotatable 3D model when changing viewpoint helps inspect spatial relations,
+such as lines and planes, sections, distances or dihedral angles. Keep the given labels, proportions and
+incidences fixed while orbiting. Start near the source view. A flat section can clarify a proof.
+Prefer a clear 2D view when it suffices or reliable 3D is unavailable. Never infer lengths from perspective.
 Keep or update a suitable existing figure. Use native prose for short explanations, a table for lookup.
 Prefer registered json-render for functions, trees with empty slots, waves, comparisons and linked cases.
 A moving diagram or slider alone never requires a custom program. Use experiment only for necessary

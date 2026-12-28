@@ -29,6 +29,9 @@ The following keyed primitives are created, updated and hidden automatically eve
 view.point(key, xyz, color, radius); view.line(key, arrayOfXYZ, color);
 view.arrow(key, xyzOrigin, vectorWithLength, color); view.label(key, xyz, text, color, height).
 XYZ and vectors are [x,y,z] arrays, radii and heights are in scene units, colors are CSS color strings.
+On geometric solids, keep vertex letters legible at the initial mobile view. Use a label height
+around one tenth of the largest span of the solid, with clear contrast and offsets away from edges.
+Choose a starting direction that separates the key vertices. Distinguish givens from auxiliary lines.
 Use a few meaningful objects, labels, direction arrows and a sampled curve where appropriate.
 Call report({learnerFacingLabel: formattedValue, ...}) for the visible quantitative feedback.
 The host lays these values beside the canvas when there is room and next to it in the reading order
