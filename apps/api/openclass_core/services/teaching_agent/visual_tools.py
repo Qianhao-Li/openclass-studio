@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from typing import Literal
 
@@ -52,6 +53,12 @@ class Revise(BoardAction):
     state_json: str = Field(
         default="", max_length=5000, description="JSON object of existing initial values to change"
     )
+    description: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=1200,
+        description="With state_json, keep the caption consistent with the new defaults. Prefer an invariant explanation.",
+    )
     replacement: Composition | None = Field(
         default=None, description="Complete replacement only for structural changes. Preserve unrelated data."
     )
@@ -92,6 +99,12 @@ For a single interactive figure, include the teaching point in markdown, then at
 {title,purpose,description,engine:"json-render",payload_json:...} to illustrate. Don't output JSON in Markdown.
 For modifications read_board first and match a unique component_id. read_board(visual_id=...) gives its full
 data. Use revise_visual to change its defaults or replace only that block. Ask if the target is ambiguous.
+Write an invariant caption for controls. State current values in bound readouts, and in prose describe
+explicit parameter examples rather than tying a worked solution to an initial setting. When using
+state_json review the caption, supplying description if prior constants occur. Keep related text
+consistent within the allowed scope. If text must stay unchanged, mention the prior case in chat.
+In read_board Markdown, doubled backslashes in table cells can encode a single LaTeX backslash.
+Do not rewrite a correct equation solely to change this escaping.
 """
         + oc.QUICK
     )
@@ -195,6 +208,20 @@ def checked(work, fig, blocks, pos, *, markdown=""):
     return host.compose(work, fig, payload)
 
 
+def references_previous_value(description, state, changes):
+    """Flag potentially stale captions. Never edit prose by replacing digits."""
+    for name, value in changes.items():
+        previous = state[name]
+        if previous == value or type(previous) not in (str, int, float):
+            continue
+        if isinstance(previous, str):
+            if previous.strip() and previous in description:
+                return True
+        elif re.search(r"(?<![\d.])" + re.escape(str(previous)) + r"(?!\d|\.\d)", description):
+            return True
+    return False
+
+
 def revise(work, data, blocks):
     from .classroom_visual import load_spec
 
@@ -208,6 +235,8 @@ def revise(work, data, blocks):
         return "Read the current visual first and choose one unique component_id."
     if bool(data.state_json) == bool(data.replacement):
         return "Supply either state_json or replacement."
+    if data.description is not None and data.replacement:
+        return "Provide the caption inside replacement."
     pos, attrs = matches[0]
     try:
         old = load_spec(work, attrs["artifactHash"])
@@ -219,10 +248,17 @@ def revise(work, data, blocks):
             changes = json.loads(data.state_json)
             if not isinstance(changes, dict) or not changes or not changes.keys() <= state.keys():
                 return "Change only existing state keys. For new controls, use replacement."
+            if (
+                data.description is None or data.description == old.description
+            ) and references_previous_value(old.description, state, changes):
+                return (
+                    "The figure description mentions a previous value. Supply a revised description together "
+                    "with state_json, preserving unrelated facts and labeling any fixed worked example."
+                )
             payload = {**old.payload, "state": {**state, **changes}}
             fig = Composition(
                 title=old.title,
-                description=old.description,
+                description=data.description or old.description,
                 purpose=old.purpose,
                 engine=oc.ENGINE,
                 payload_json=json.dumps(payload, ensure_ascii=False),
@@ -231,6 +267,12 @@ def revise(work, data, blocks):
         if key == attrs["artifactHash"]:
             return "The visual is unchanged."
         attrs.update(artifactHash=key, title=fig.title)
+        work.visual_change = {"description": fig.description}
+        if data.state_json:
+            work.visual_change.update(
+                changed_defaults=changes,
+                scope="Only this figure was changed. Check any separate worked example.",
+            )
         return None
     except (ValueError, OSError, RuntimeError, subprocess.TimeoutExpired, RecursionError) as exc:
         return issue(exc)

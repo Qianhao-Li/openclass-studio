@@ -164,3 +164,28 @@ def test_classroom_wave_tree_and_readonly(classroom):
     _, saved, _ = send("只在聊天里回答，不要改板书。", chat("可以。"), board_visual_mode="on_request")
     assert blocks(doc) == blocks(saved)
     assert "Use_illustrate" not in str(calls[-1][2].model_json_schema())
+
+
+def test_caption_with_old_value_is_reviewed_without_changing_protected_text(classroom):
+    send, calls = classroom
+    request = show(CURVE)
+    request[1]["figure"]["description"] = "Initial a = 2. Keep the intercept."
+    _, doc, _ = send("Add an adjustable curve to the board.", request, chat("Ready."))
+    (block,) = blocks(doc)
+    args = {"component_id": block["componentId"], "state_json": '{"a":0}'}
+    replacement = "Move a to see the changing curve. Keep the intercept."
+    _, after, nodes = send(
+        "Set the default to zero. Keep the prose unchanged.",
+        ("read_board", {}),
+        ("revise_visual", args),
+        ("revise_visual", {**args, "description": replacement}),
+        chat("Done."),
+    )
+    result = calls[-1][0]["observations"]
+    assert "previous value" in result[-2]["result"]["error"]
+    assert result[-1]["result"]["changed_defaults"] == {"a": 0}
+    assert result[-1]["result"]["description"] == replacement
+    assert [n.kind for n in nodes] == ["C", "M", "C", "M", "C"]
+    assert after.content_text == doc.content_text
+    assert blocks(after)[0]["componentId"] == block["componentId"]
+    assert blocks(after)[0]["artifactHash"] != block["artifactHash"]
