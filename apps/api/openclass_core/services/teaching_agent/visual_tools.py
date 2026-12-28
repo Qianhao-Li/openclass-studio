@@ -118,7 +118,16 @@ Do not rewrite a correct equation solely to change this escaping.
 """
         + oc.QUICK
     )
-    if not experiments:
+    if experiments:
+        work.instruction += """
+For a labelled solid needing connected edges or faces that rotate together, prefer one experiment
+on first insertion. OCPlane is flat and OCCloud only shows points. In missing_behavior identify the
+spatial relationship to inspect. In rules request a 3D scene, give grounded vertex coordinates or
+constraints, edges and a useful reveal (e.g. a section or auxiliary lines). The host provides drag/touch
+orbit, zoom and reset. Keep the proof readable independently. If optional 3D fails, continue with a
+faithful projection and the solution; describe only the interactions actually delivered.
+"""
+    else:
         work.instruction += "\nCustom simulation is unavailable in this turn. Explain any essential gap."
 
 
